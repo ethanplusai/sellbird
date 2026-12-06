@@ -69,6 +69,7 @@ sellbird discover               # go
 | **Serper** | ~$0.30–1.00 / 1,000 | 2,500 free, no card | The easiest paid one to try. |
 | **Scavio Google Maps** | $0.01 / page (up to 20 listings) | 50 credits, no card | Google Maps listings around each city: phone, website, category, rating and reviews, including businesses with no website. |
 | **Scavio Google Search** | ~$0.03 / depth-30 search | same 50 credits | Rank as the signal, on the same key as Scavio Google Maps. |
+| **Crawlora Google Maps** | ~$0.0023 / search (up to 20 listings) | 2,000 credits a month | Google Maps listings for each phrase and city: phone, website, category, rating and reviews, including businesses with no website. |
 
 **Selling to startups?** Sellbird has a built-in startup skill, made of three
 parts:
