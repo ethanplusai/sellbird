@@ -1881,17 +1881,21 @@ async function loadLogs() {
 function brainCallChips(data) {
   const chip = (label, n) => '<span class="chip">' + label + ' calls today <b>' + escHtml(String(n || 0)) + '</b></span>';
   const codex = data.codex_calls_today || 0;
+  const gemini = data.gemini_calls_today || 0;
   const st = data.brain_status || {};
   // A paused brain must not look healthy: say so, and why.
   const paused = st.status === 'paused'
     ? '<span class="chip" title="' + escHtml(st.reason || '') + '">' +
-      escHtml(st.provider === 'codex' ? 'Codex' : 'Brain') + ' <b>paused</b>: ' +
+      escHtml(st.provider === 'codex' ? 'Codex' : st.provider === 'gemini' ? 'Gemini' : 'Brain') + ' <b>paused</b>: ' +
       escHtml((st.reason || '').slice(0, 120)) + '</span>'
     : '';
-  if (data.brain_provider === 'codex') {
-    return paused + chip('Codex', codex) + (data.claude_calls_today ? chip('Claude', data.claude_calls_today) : '');
+  if (data.brain_provider === 'gemini') {
+    return paused + chip('Gemini', gemini) + (data.claude_calls_today ? chip('Claude', data.claude_calls_today) : '') + (codex ? chip('Codex', codex) : '');
   }
-  return paused + chip('Claude', data.claude_calls_today) + (codex ? chip('Codex', codex) : '');
+  if (data.brain_provider === 'codex') {
+    return paused + chip('Codex', codex) + (data.claude_calls_today ? chip('Claude', data.claude_calls_today) : '') + (gemini ? chip('Gemini', gemini) : '');
+  }
+  return paused + chip('Claude', data.claude_calls_today) + (codex ? chip('Codex', codex) : '') + (gemini ? chip('Gemini', gemini) : '');
 }
 
 function fmtTokens(n) {
@@ -1919,6 +1923,9 @@ function emailTag(p) {
 function quotaCardHtml(data) {
   const provider = data && data.quota_provider;
   if (!provider) return '';
+  if (provider === 'gemini') {
+    return '<h2>Gemini API</h2><p class="muted">Running on GEMINI_API_KEY (no subscription quota windows; daily limits use Sellbird\'s call counter).</p>';
+  }
   const title = provider === 'codex' ? 'Codex (ChatGPT plan) Quota' : 'Claude Subscription Quota';
   let html = '<h2>' + escHtml(title) + '</h2>';
   if (!data.quota || !Object.keys(data.quota).length) {
