@@ -59,6 +59,31 @@ def _no_installed_humanizer(monkeypatch, tmp_path):
     monkeypatch.setattr(sellbird.humanize, "SKILL_PATH", tmp_path / "no-humanizer.md")
 
 
+# The dashboard's setup checks ask "is this key set?" of both the checkout's
+# .env and the process environment, which sellbird.config fills from that same
+# file. A developer with real keys exported would otherwise see steps already
+# done that CI (no .env) sees open. These are every service key those checks
+# read; tests that need one set it themselves. The .env file itself is
+# redirected by the dashboard test clients (tests/test_dashboard_signals.py,
+# tests/test_dashboard_live_status.py), not here: sellbird.home derives the
+# default env_file from dash.ENV_FILE, and test_workspace_home asserts it.
+_SETUP_CHECK_KEYS = (
+    "GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "M365_CLIENT_ID",
+    "SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD",
+    "INSTANTLY_API_KEY",
+    "REOON_API_KEY", "ZEROBOUNCE_API_KEY", "HUNTER_API_KEY",
+    "DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD",
+    "TRULYINBOX_API_KEY", "TRULYINBOX_WORKSPACE_ID",
+)
+
+
+@pytest.fixture(autouse=True)
+def _no_ambient_service_keys(monkeypatch):
+    """Setup-status tests never see the developer's exported service keys."""
+    for key in _SETUP_CHECK_KEYS:
+        monkeypatch.delenv(key, raising=False)
+
+
 # Every CLI command seeds the home folder first (sellbird.home). Tests that
 # call cli.main() would create the checkout's data/, so seeding is a no-op
 # here; tests of seeding itself call the real function.

@@ -9,6 +9,14 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **A Gmail rate limit no longer costs a whole cycle's sending.** Gmail answers
+  a client reading too fast with 429, a 5xx, or a 403 saying the per-user quota
+  is spent. None were retried, so one of them aborted the complete 7-day inbox
+  read, which held the send phase for that cycle — on a busy mailbox, every
+  cycle. Those answers are now retried with jittered exponential backoff (to a
+  32s ceiling, four attempts), honouring `Retry-After`. A 403 that is a real
+  refusal still fails at once, a send is never retried, and the optional
+  Message-ID lookup after a send never waits out a backoff.
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading
   as empty.** A refused IMAP login (a Gmail account that wants an app
   password, a changed password) was logged and then reported as "no new

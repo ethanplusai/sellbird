@@ -989,11 +989,46 @@ async def test_every_mirror_failing_is_an_error_that_names_the_cause(monkeypatch
         return httpx.Response(next(statuses), text="")
 
     provider = D.OpenStreetMap()
-    with pytest.raises(RuntimeError, match="unavailable or throttling"):
+    with pytest.raises(RuntimeError, match="unavailable, throttling or serving errors"):
         async with _client(handler) as client:
             await provider.fetch(client, {}, D.DiscoveryQuery(
                 term="roofer", coordinate="39.7,-104.9,40"))
     assert seen == list(D.OpenStreetMap.ENDPOINTS), "every mirror should be tried"
+
+
+@pytest.mark.asyncio
+async def test_a_mirror_answering_200_without_json_is_not_the_end_of_the_walk(monkeypatch):
+    """A mirror whose database is unmounted answers 200 with an OSM3S error
+    page. Judging it by the status alone accepted it, left the mirror walk,
+    and then died parsing the body — so one broken mirror hid every healthy
+    one behind it."""
+    monkeypatch.setattr(D.OpenStreetMap, "BACKOFF", 0.0)
+    seen = []
+
+    def handler(request):
+        seen.append(str(request.url))
+        if len(seen) == 1:
+            return httpx.Response(200, text=(
+                "<html><body><p>Error: Dispatcher_Client::request_read_and_idx"
+                "::timeout</p></body></html>"))
+        return httpx.Response(200, json={"elements": [{
+            "type": "node", "id": 1, "tags": {
+                "name": "Kestrel Exteriors", "website": "https://kestrel.example"}}]})
+
+    provider = D.OpenStreetMap()
+    async with _client(handler) as client:
+        out = await provider.fetch(client, {}, D.DiscoveryQuery(
+            term="roofer", coordinate="39.7,-104.9,40"))
+    assert [b.name for b in out] == ["Kestrel Exteriors"]
+    assert seen == list(D.OpenStreetMap.ENDPOINTS[:2]), "the healthy mirror should have been tried"
+
+
+def test_an_overpass_fault_is_summarised_for_the_log():
+    assert D._overpass_fault(
+        "<html><p>Error: Dispatcher_Client::timeout</p></html>"
+    ) == "Dispatcher_Client::timeout"
+    assert D._overpass_fault("<html><h1>502 Bad Gateway</h1></html>") == "502 Bad Gateway"
+    assert D._overpass_fault("") == "empty response"
 
 
 @pytest.mark.asyncio

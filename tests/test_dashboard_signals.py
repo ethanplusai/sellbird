@@ -25,6 +25,8 @@ def client(monkeypatch):
         db = Path(tmp) / "sellbird.db"
         monkeypatch.setattr(dash, "DB_PATH", db)
         monkeypatch.setattr(dash, "WEB_DIR", Path(__file__).resolve().parent.parent / "sellbird" / "web")
+        # Setup checks also read the checkout's .env: use an empty one, never the developer's.
+        monkeypatch.setattr(dash, "ENV_FILE", Path(tmp) / ".env")
         dash.token_store.configure(Path(tmp) / "data" / "dashboard-token")
         token = dash.token_store.get()
         with TestClient(dash.app, base_url="http://127.0.0.1:5555",
