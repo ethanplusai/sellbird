@@ -769,6 +769,13 @@ class WriterConfig(BaseModel):
     # missed), so check a draft's claim against the site before approving it.
     # false = the Writer never sees them.
     site_facts: bool = True
+    # true = emails 2 and 3 are also written for each person from their own
+    # facts (two more brain calls per prospect), instead of one template per
+    # campaign batch. A follow-up that can't be written falls back to the template.
+    personal_follow_ups: bool = False
+    # true = write for one person per company; a colleague stays parked as
+    # "new" once anyone else at their company has been written to.
+    one_per_company: bool = False
     # true = write a first email only for a prospect with something concrete to
     # build its one tip on: a finding from site_facts, a startup fact, a signal
     # or the Scout's research notes. Anyone without is marked "no_tip" and not

@@ -7,8 +7,36 @@ minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **Follow-ups written for each person** (`writer.personal_follow_ups`, off by
+  default). Emails 2 and 3 are written from that prospect's own facts and
+  staged in the Outbox, instead of one template per batch. A follow-up that
+  can't be written falls back to the template.
+- **One person per company** (`writer.one_per_company`, off by default). The
+  Writer writes for one prospect per company and parks their colleagues, so
+  the model budget reaches more companies. It prefers a manager or head over
+  a C-level title.
+
+### Changed
+
+- **"I've left the company" replies no longer stop the company.** A reply
+  saying the person has moved on closes that conversation, marks them lost and
+  suppresses the address, but their colleagues can still be emailed (and
+  `one_per_company` doesn't count them).
+- **Over the usage limit, Sellbird still reads replies and sends approved
+  mail** with a native provider, instead of sleeping the whole loop for an
+  hour. Only writing and prospecting wait for the quota.
+- **The Writer starts no new batch after 150 seconds in a cycle**, so the
+  heartbeat's cycle timeout never cancels a half-written batch.
+
 ### Fixed
 
+- **A bounce that says a domain can't take mail blocks the whole domain.**
+  Refused connections and non-existent domains mark everyone at that domain
+  invalid and cancel what's queued to them. A missing-mailbox bounce still
+  blocks only that address, and shared providers like gmail.com are never
+  blocked.
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading
   as empty.** A refused IMAP login (a Gmail account that wants an app
   password, a changed password) was logged and then reported as "no new

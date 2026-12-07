@@ -182,6 +182,25 @@ def looks_like_bounce(from_email: str, subject: str) -> bool:
     return any(m in f for m in BOUNCE_SENDERS) or any(m in s for m in BOUNCE_SUBJECTS)
 
 
+# Bounce wording that means the whole domain can't take mail: its server
+# refuses connections, or the domain has no mail records at all. Anyone else
+# at that domain would bounce the same way. A missing mailbox ("5.1.1",
+# "user unknown") is about one address and matches none of these.
+DOMAIN_WIDE_BOUNCE = re.compile(
+    r"connection to the remote server couldn.?t be made"
+    r"|did not accept our requests to connect"
+    r"|domain \S+ couldn.?t be found"
+    r"|responded with code nxdomain"
+    r"|host or domain name not found",
+    re.IGNORECASE,
+)
+
+
+def bounce_is_domain_wide(body: str) -> bool:
+    """Whether a bounce says the recipient's whole domain is unreachable."""
+    return bool(DOMAIN_WIDE_BOUNCE.search(body or ""))
+
+
 class MailProvider(ABC):
     """A mailbox Sellbird can send from and read replies out of."""
 

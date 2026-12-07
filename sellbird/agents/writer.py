@@ -12,7 +12,8 @@ design). Every draft still passes the deterministic pre-send gate.
 import json
 import logging
 import re
-from datetime import datetime, timezone
+import time
+from datetime import datetime, timedelta, timezone
 
 from sellbird.brain import Brain
 from sellbird.config import EmailRulesError, SellbirdConfig, compliance_of, load_email_rules
@@ -23,7 +24,7 @@ from sellbird.email_style import (
 from sellbird.humanize import humanize, humanizer_enabled
 from sellbird.integrations.mail_provider import NATIVE_PROVIDERS
 from sellbird.models.campaign import Campaign, EmailStep
-from sellbird.state import WRITABLE_EMAIL_STATUSES, StateManager
+from sellbird.state import LEFT_COMPANY_KEY, WRITABLE_EMAIL_STATUSES, StateManager
 from sellbird.sending_mode import sync_sending_mode
 from sellbird.site_facts import site_facts
 from sellbird.startups import startup_facts
@@ -84,6 +85,9 @@ def _names(prospect) -> list[str]:
 # Native mode: one Claude call per prospect for email 1, so batches stay
 # small — the rest of the 'new' pool is picked up on later cycles.
 NATIVE_BATCH_CAP = 8
+# Start no new batch after this long in one cycle (main.CYCLE_TIMEOUT_SECONDS
+# is 600; a native batch with personal follow-ups takes about 4 minutes).
+WRITER_CYCLE_BUDGET_SECONDS = 150
 LEGACY_BATCH_CAP = 50
 
 # The built-in "how" lines each prompt ends with: email 1 is an observation
@@ -270,6 +274,15 @@ class Writer:
             )
             return
 
+        # writer.one_per_company: write for one person per company, so the
+        # model budget reaches more companies. A colleague stays "new" (parked)
+        # once anyone else at their company has been written to.
+        if getattr(getattr(self.config, "writer", None), "one_per_company", False):
+            prospects_with_email = await self._one_per_company(prospects_with_email)
+            if not prospects_with_email:
+                logger.info("Writer: everyone left works at a company already being emailed.")
+                return
+
         # channels.email.min_write_score: a prospect scored below it stays
         # 'new' and is never written for. 0 (the default) keeps everyone.
         min_score = self._min_write_score()
@@ -308,9 +321,16 @@ class Writer:
         # Batch prospects into campaign groups (by industry/title for relevance)
         batches = self._group_prospects(prospects_with_email)
 
+        started = time.monotonic()
         for batch_name, prospects in batches.items():
             if not prospects:
                 continue
+            # Leave the rest for the next cycle well before the heartbeat's
+            # cycle timeout, which would cancel this batch half-written and
+            # the reply check with it (and no reply check means no sending).
+            if time.monotonic() - started > WRITER_CYCLE_BUDGET_SECONDS:
+                logger.info("Writer: leaving the remaining batches for the next cycle.")
+                break
 
             logger.info(
                 f"Writer: Creating campaign '{batch_name}' for "
@@ -368,6 +388,34 @@ class Writer:
                 f"Writer: Campaign '{batch_name}' created with "
                 f"{len(sequence)} emails for {len(prospects)} prospects."
             )
+
+    async def _one_per_company(self, prospects: list) -> list:
+        """At most one prospect per company, skipping companies where someone
+        already has a campaign or an email (any prospect not 'new'). Prefers a
+        manager or head over a C-level title, who rarely runs sponsorships."""
+        def rank(p):
+            t = (p.title or "").lower()
+            return 1 if ("chief" in t or "cmo" in t.split() or "ceo" in t) else 0
+
+        chosen: dict[str, object] = {}
+        for p in sorted(prospects, key=rank):
+            key = p.company_id or (p.email.split("@")[-1] if p.email else p.id)
+            if key in chosen:
+                continue
+            if p.company_id:
+                others = await self.state.get_contacts_for_company(p.company_id)
+                # Someone who replied that they left doesn't count: the
+                # company hasn't been reached yet.
+                reached = False
+                for o in others:
+                    if (o.id != p.id and o.status != "new"
+                            and not await self.state.get_setting(LEFT_COMPANY_KEY + o.id)):
+                        reached = True
+                        break
+                if reached:
+                    continue
+            chosen[key] = p
+        return list(chosen.values())
 
     def _min_write_score(self) -> int:
         """channels.email.min_write_score, or 0 when the config has none."""
@@ -488,12 +536,47 @@ class Writer:
             )
             if item_id:
                 drafted += 1
+                if not getattr(getattr(self.config, "writer", None), "personal_follow_ups", False):
+                    continue
+                await self._personalize_follow_ups(
+                    campaign_id, prospect, draft, status=status, provider=provider,
+                    require_approval=require_approval)
 
         if drafted:
             logger.info(
                 f"Writer: drafted {drafted} personalized first email(s) "
                 f"({'awaiting approval' if require_approval else 'approved'})."
             )
+
+    async def _personalize_follow_ups(self, campaign_id: str, prospect, first: dict, *,
+                                      status: str, provider: str, require_approval: bool):
+        """Write emails 2 and 3 for this one person from their own facts, and
+        stage them in the outbox so the campaign template never fills those
+        slots. A step that fails stays empty and falls back to the template.
+        The Sender re-times each follow-up from when the email before it
+        actually went out, so send_at here is only the planned spacing."""
+        earlier = [first]
+        planned = datetime.now(timezone.utc).replace(tzinfo=None)
+        for step, gap_days in ((2, 3), (3, 4)):
+            planned += timedelta(days=gap_days)
+            try:
+                draft = await self._write_personal_email(prospect, step=step,
+                                                         earlier=tuple(earlier))
+            except Exception as e:
+                logger.warning(f"Writer: personal email {step} failed for {prospect.email}: {e}")
+                return
+            if not draft:
+                return
+            draft = await self._keep_to_rules(draft, step=step, names=_names(prospect))
+            if draft is None:
+                return
+            await self.state.add_outbox_item(
+                prospect_id=prospect.id, campaign_id=campaign_id, step=step,
+                to_email=prospect.email, subject=draft["subject"], body=draft["body"],
+                send_at=planned.isoformat(), status=status, provider=provider,
+                approved_by="" if require_approval else "autopilot",
+            )
+            earlier.append(draft)
 
     async def _startup(self, company_id) -> list[str] | None:
         """Fact lines when the company is a startup (YC, another accelerator,
@@ -548,8 +631,12 @@ class Writer:
             + lines
         )
 
-    async def _write_personal_email(self, prospect) -> dict | None:
-        """One grounded draft for one person. Facts in, one email out."""
+    async def _write_personal_email(self, prospect, step: int = 1,
+                                    earlier: tuple = ()) -> dict | None:
+        """One grounded draft for one person. Facts in, one email out.
+
+        ``step`` 2 or 3 writes that follow-up for this person, given the
+        ``earlier`` emails of their sequence ({"subject", "body"} dicts)."""
         inbox_rule = ""
         if prospect.is_company_inbox:
             facts = [
@@ -613,19 +700,33 @@ class Writer:
         rules = getattr(self, "email_rules", "")
         prompt += offer_block(self.config)
         prompt += operator_rules_block(rules)
+        which = "this first email" if step == 1 else f"email {step}"
         if rules:
             shape = (
-                "- Follow the OPERATOR'S EMAIL RULES above for this first email: its length,\n"
+                f"- Follow the OPERATOR'S EMAIL RULES above for {which}: its length,\n"
                 "  structure, what it says about the product, links and subject line.\n"
                 "- Write the actual text (no merge variables: you know their name/company).")
             strict = "- Follow every STRICT EMAIL RULE above that the operator's rules don't replace."
-        else:
+        elif step == 1:
             shape = PERSONAL_SHAPE
             strict = "- Follow every STRICT EMAIL RULE above."
+        else:
+            shape = (SEQUENCE_SHAPE + f"\n- Write only email {step}."
+                     "\n- Write the actual text (no merge variables: you know their name/company).")
+            strict = "- Follow every STRICT EMAIL RULE above."
+
+        if step == 1:
+            task = "Write ONE cold email (the very first touch) to this specific person."
+        else:
+            task = (f"Write email {step} of their 3-email sequence to this specific person. They\n"
+                    "haven't replied to the emails below. Use a different fact or angle from the\n"
+                    "FACTS than those emails did, and never repeat their lines:\n"
+                    + fence(json.dumps(list(earlier), ensure_ascii=False, indent=2),
+                            "earlier emails"))
 
         prompt += f"""
 
-Write ONE cold email (the very first touch) to this specific person.
+{task}
 
 FACTS: everything you know about them, gathered from their website and
 the web. Every claim about the prospect in your email must come from these
@@ -644,7 +745,7 @@ Return ONLY JSON: {{"subject": "...", "body": "..."}}"""
 
         result = await self.brain.think_json(
             prompt, session_id="sellbird-writer",
-            agent="writer", task="personal_email",
+            agent="writer", task="personal_email" if step == 1 else f"personal_email_{step}",
         )
         if not isinstance(result, dict):
             return None

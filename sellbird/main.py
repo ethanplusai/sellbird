@@ -385,22 +385,37 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
 
             # 3. Check usage budget (real subscription quota when readable,
             # else Sellbird's own call counter)
+            over_budget = False
             if not await brain.is_within_budget(
                 max_calls, max_percent=config.usage.max_daily_claude_percent
             ):
+                if not sender.is_native:
+                    logger.info(
+                        f"{brain.provider_label} usage limit reached "
+                        f"({config.usage.max_daily_claude_percent}% of quota or "
+                        f"{max_calls} calls). Sleeping 1h, then re-checking."
+                    )
+                    if await _interruptible_sleep(3600, stop_event):
+                        break
+                    continue
+                # Approved mail is already written: sending it costs no model
+                # call. Only writing and prospecting wait for the quota. Replies
+                # are still read first, so stop-on-reply holds; if the brain
+                # can't read them, the send phase below holds the mail.
                 logger.info(
                     f"{brain.provider_label} usage limit reached "
                     f"({config.usage.max_daily_claude_percent}% of quota or "
-                    f"{max_calls} calls). Sleeping 1h, then re-checking."
+                    f"{max_calls} calls). Writing waits; still reading replies "
+                    "and sending what's approved."
                 )
-                if await _interruptible_sleep(3600, stop_event):
-                    break
-                continue
+                over_budget = True
+                send_only = True
 
             # 4. Decide what to do (in quiet hours: only read replies and send)
             if send_only:
-                logger.info("Quiet hours: reading replies, then sending what's due "
-                            "in recipients' own time zones.")
+                if not over_budget:
+                    logger.info("Quiet hours: reading replies, then sending what's due "
+                                "in recipients' own time zones.")
                 summary = {}
                 action = "quiet_hours_send"
             else:
