@@ -1220,6 +1220,8 @@ class Scout:
         """
         if not (first_name and last_name and domain):
             return "", "invalid"
+        if people_mod.people_ja.is_japanese_name(first_name, last_name):
+            return await self._published_inbox(domain)
         # What the company's own site published: this person's exact address
         # if it's there, and the default to guess with when nothing is.
         evidence = getattr(self, "_site_evidence", {}).get(self._host(domain), {})
@@ -1235,6 +1237,26 @@ class Scout:
             logger.debug(f"find_email failed for {domain}: {e}")
             return "", "invalid"
         return result.email, result.status
+
+    async def _published_inbox(self, domain: str) -> tuple[str, str]:
+        """(address, status) of the company's own published inbox, for a
+        person named in Japanese. Kanji have no single romanisation, so an
+        address pattern (taro.yamada@) can't be built from the name: the
+        person is reached at the address the company prints on its own site,
+        or not at all. Never a guess."""
+        try:
+            email = await self._find_inbox_address(domain)
+        except Exception as e:
+            logger.debug(f"Inbox lookup failed for {domain}: {e}")
+            email = ""
+        if not email:
+            return "", "invalid"
+        try:
+            status = await verify_published_address(email, env=self.env)
+        except Exception as e:
+            logger.debug(f"Inbox verification failed for {email}: {e}")
+            status = "guess"
+        return email, status
 
     async def _score_contacts(self, contacts: list[Prospect]) -> list[Prospect]:
         """Use Claude to score and add personalization notes to found contacts.
@@ -2180,6 +2202,9 @@ Respond ONLY with the JSON array."""
         """Infer seniority level from a job title."""
         if not title:
             return ""
+        if people_mod.people_ja.has_japanese(title):
+            rank = people_mod.people_ja.owner_rank_ja(title)
+            return {100: "c_suite", 95: "c_suite", 70: "c_suite", 60: "vp", 40: "manager"}.get(rank, "individual")
         t = fold_accents(title).lower()
         # "Directeur général adjoint", "Adjointe à la présidence": below the top.
         deputy = re.search(r"\b(?:adjointe?|assistante?|sous-\w+)\b", t)
