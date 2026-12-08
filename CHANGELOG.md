@@ -7,6 +7,20 @@ minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **People finding reads Japanese company sites.** On a Japanese small
+  business's 会社概要 page Scout found nobody, since it only read English and
+  French names and titles. It now finds the representative in the shapes a
+  company profile uses ("代表取締役 山田 太郎", the title then the name, the
+  代表者 label then the name, staff cards), follows menu links to 会社概要,
+  代表挨拶 and スタッフ紹介, and skips a group company's representative, the
+  company history and former holders (元社長). 代表取締役, 社長 and 代表者 count
+  as owner titles, and Japanese ICP titles match them (副社長 doesn't satisfy
+  社長). A Japanese name has no single romanisation, so no address pattern is
+  built from it: the person gets the company's own published inbox, or no
+  address. Names read family name first.
+
 ### Fixed
 
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading
