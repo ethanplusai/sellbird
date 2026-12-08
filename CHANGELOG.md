@@ -189,6 +189,13 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **Warmup bounces no longer pause sending.** The bounce-rate kill switch
+  counted every bounce notice in the inbox, including ones for warmup-service
+  mail and Gmail's "Delivery Status Notification (Delay)" retries, so a
+  warmed-up mailbox could pause itself with none of Sellbird's own emails
+  bounced. Now only a bounce matched to an email Sellbird sent counts, and a
+  delay notice is ignored (the server is still retrying). If sending was paused
+  this way, `sellbird sending resume` resets the counter.
 - **Instantly's daily cap counts your local day, not UTC** (from #177 by
   @solvejet-team), so the cap resets at your midnight.
 
