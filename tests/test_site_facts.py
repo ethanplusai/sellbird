@@ -50,7 +50,7 @@ async def test_a_missing_schema_is_a_fact(state):
 @pytest.mark.asyncio
 async def test_a_signal_checked_and_found_fine_is_not_a_fact(state):
     cid = await company_with(
-        state, NO_SCHEMA_MARKUP=0, BLOCKS_AI_CRAWLERS=0)
+        state, NO_SCHEMA_MARKUP=0, BLOCKS_AI_CRAWLERS=0, NO_ONLINE_BOOKING=1)
     assert await site_facts(state, cid) == []
 
 
@@ -62,10 +62,26 @@ async def test_blocked_crawlers_are_a_fact(state):
 
 @pytest.mark.asyncio
 async def test_no_online_booking_is_never_passed_on(state):
-    # A homepage read misses booking widgets that load late, so this signal
-    # stays out of the writer's facts however it was observed.
+    # A homepage read misses booking widgets that load late, so "no booking"
+    # stays out of the writer's facts.
     cid = await company_with(state, NO_ONLINE_BOOKING=1)
     assert await site_facts(state, cid) == []
+
+
+@pytest.mark.asyncio
+async def test_booking_that_was_found_is_a_fact(state):
+    # The other direction: a booking tool or reservation link was really there.
+    cid = await company_with(state, NO_ONLINE_BOOKING=0)
+    facts = await site_facts(state, cid)
+    assert len(facts) == 2 and "already take bookings online" in facts[1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value, shown", [(1, True), (0, False)])
+async def test_booking_by_phone_is_a_fact_only_when_the_site_says_so(state, value, shown):
+    cid = await company_with(state, BOOKS_BY_PHONE=value)
+    facts = await site_facts(state, cid)
+    assert ("asks guests to phone or message them to book" in "\n".join(facts)) is shown
 
 
 @pytest.mark.asyncio

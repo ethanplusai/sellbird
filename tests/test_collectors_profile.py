@@ -148,6 +148,52 @@ def test_tech_and_ads_detection():
     assert c._any(html, __import__("sellbird.collectors.profile", fromlist=["META_PIXEL"]).META_PIXEL)
 
 
+@pytest.mark.parametrize("html", [
+    '<a href="https://www.opentable.com/r/acme-bistro">Book</a>',
+    '<script src="https://widget.thefork.com/acme-bistro.js"></script>',
+    '<a href="/reservations">Reservations</a>',
+    "<a href='https://acme.example/book-a-table'>Book a table</a>",
+    '<a href="/rezervasyon">Rezervasyon</a>',
+    '<a href="https://www.acme.example/masa-ay%C4%B1rt">Masa ayırt</a>',
+])
+def test_restaurant_booking_is_detected(html):
+    from sellbird.collectors.profile import BOOKING_HINTS
+    assert collector()._any(html, BOOKING_HINTS)
+
+
+@pytest.mark.parametrize("html", [
+    "<p>Reservations by phone only: 555 0100</p>",
+    "<footer>All rights reserved.</footer>",
+    '<a href="/menu">Menu</a>',
+])
+def test_text_about_reservations_is_not_booking(html):
+    from sellbird.collectors.profile import BOOKING_HINTS
+    assert not collector()._any(html, BOOKING_HINTS)
+
+
+@pytest.mark.parametrize("html", [
+    "<p>Call us to book a table: 555 0100</p>",
+    "<p>Reservations by phone only.</p>",
+    "<p>REZERVASYON İÇİN ARAYINIZ: 0555 000 00 00</p>",
+    "<p>Rezervasyon için lütfen bizi arayın</p>",
+    "<div>Rezervasyon Hattı: 0555 000 00 00</div>",
+    "<p>Rezervasyon: 0555 000 00 00</p>",
+    '<a href="https://wa.me/15550100"><span>WhatsApp ile rezervasyon</span></a>',
+])
+def test_booking_by_phone_is_read_from_what_the_site_says(html):
+    assert ProfileCollector.books_by_phone(html)
+
+
+@pytest.mark.parametrize("html", [
+    '<a href="https://wa.me/15550100">WhatsApp</a>',
+    "<p>Rezervasyon yapmak çok kolay</p>",
+    "<p>Call us for more information</p>",
+    '<script>var label = "call us to book";</script>',
+])
+def test_other_phone_or_booking_text_is_not_booking_by_phone(html):
+    assert not ProfileCollector.books_by_phone(html)
+
+
 def test_clean_page_has_no_false_tech():
     assert collector().detect_tech("<html><body><h1>Acme</h1></body></html>") == []
 

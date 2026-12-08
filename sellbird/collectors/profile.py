@@ -105,7 +105,32 @@ META_PIXEL = (r"connect\.facebook\.net/[^\"']*fbevents\.js", r"fbq\s*\(\s*['\"]i
 BOOKING_HINTS = (r"calendly\.com", r"acuityscheduling", r"schedulicity",
                  r"squareup\.com/appointments", r"setmore", r"book(ing)?[-_]?now",
                  r"schedule[-_]?(an?[-_])?(appointment|estimate|consultation)",
-                 r"housecallpro", r"getjobber\.com", r"servicetitan")
+                 r"housecallpro", r"getjobber\.com", r"servicetitan",
+                 # Restaurant table booking: the tools, then a link to the
+                 # site's own reservation page (English and Turkish paths;
+                 # "masa-ay" is "masa ayırt", percent-encoded or not).
+                 r"opentable\.", r"thefork\.", r"sevenrooms\.com", r"resy\.com",
+                 r"quandoo\.", r"tablein\.com", r"resmio\.", r"zenchef\.",
+                 r"formitable\.", r"eat\.app",
+                 r"href=[\"'][^\"']*(?:reservations?|reserve-a-table|book-a-table|"
+                 r"rezervasyon|masa-ay)")
+
+# The site saying, in its own words, that bookings go by phone or message.
+# Matched on visible text, except the WhatsApp link, whose anchor text has to
+# be about booking. Only recorded when no online booking was found.
+PHONE_BOOKING_TEXT = (
+    r"\b(?:call|phone|ring)\s+(?:us\s+)?(?:to|for)\s+(?:book|reserv)",
+    r"\breservations?\s+(?:by|via|over\s+the)\s+(?:phone|telephone|whatsapp)",
+    r"\b(?:book|reserve)\s+by\s+(?:phone|calling|whatsapp)",
+    r"rezervasyon(?:larınız)?\s+(?:için|icin)\s+(?:lütfen\s+)?(?:bizi\s+)?"
+    r"(?:arayın|arayınız|arayabilirsiniz|telefon|whatsapp)",
+    r"rezervasyon\s+(?:hattı|hatti|telefonu?|tel)\s*[:：]?\s*(?:\+?90|0)?\s*\(?\d",
+    r"rezervasyon\s*[:：]\s*(?:\+?90|0)\s*\(?\d",
+)
+PHONE_BOOKING_LINK = (
+    r"(?is)<a\b[^>]*href=[\"'][^\"']*(?:wa\.me|api\.whatsapp\.com)[^\"']*[\"'][^>]*>"
+    r"(?:(?!</a>).){0,200}?(?:rezervasyon|reserv|book)",
+)
 
 AI_CRAWLERS = ("gptbot", "google-extended", "ccbot", "anthropic-ai", "claudebot",
                "perplexitybot", "bytespider")
@@ -1049,6 +1074,12 @@ class ProfileCollector:
     def _any(html: str, patterns) -> bool:
         return any(re.search(p, html, re.I) for p in patterns)
 
+    @classmethod
+    def books_by_phone(cls, html: str) -> bool:
+        """The page says bookings go by phone or a WhatsApp message."""
+        visible = html_unescape(_text(html))
+        return cls._any(visible, PHONE_BOOKING_TEXT) or cls._any(_strip_code(html), PHONE_BOOKING_LINK)
+
     def detect_people(self, html: str, domain: str = "", site_name: str = "") -> list[dict]:
         """Names + titles from a team page. Conservative on purpose.
 
@@ -1173,7 +1204,9 @@ class ProfileCollector:
         add("NO_SCHEMA_MARKUP", num=0 if has_schema else 1)
 
         # Booking gap
-        add("NO_ONLINE_BOOKING", num=0 if self._any(home, BOOKING_HINTS) else 1)
+        books_online = self._any(home, BOOKING_HINTS)
+        add("NO_ONLINE_BOOKING", num=0 if books_online else 1)
+        add("BOOKS_BY_PHONE", num=1 if not books_online and self.books_by_phone(home) else 0)
 
         # The About page, fetched once for the startup signals below.
         about_page: list[tuple[str, str]] = []
