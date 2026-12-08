@@ -61,6 +61,10 @@ class Prospect(BaseModel):
 
     def full_name(self) -> str:
         name = f"{self.first_name} {self.last_name}".strip()
+        from sellbird.collectors.people_ja import is_japanese_name
+        if is_japanese_name(self.first_name, self.last_name):
+            # Japanese order: family name first ("山田 太郎").
+            name = f"{self.last_name} {self.first_name}".strip()
         if not name and self.is_company_inbox:
             return f"{self.company} team" if self.company else "the team"
         return name

@@ -22,6 +22,7 @@ import json
 import re
 from urllib.parse import unquote, urljoin, urlparse
 
+from sellbird.collectors import people_ja
 from sellbird.collectors.profile import (
     NON_NAME_WORDS, ROLE_HINT, _NOUN_SUFFIX, _reads_like_title, _strip_code, fold_accents, nfc,
 )
@@ -145,7 +146,11 @@ _OWNER_FAMILY = ("owner", "co-owner", "founder", "co-founder", "cofounder", "pre
                  "proprietor", "managing partner", "founding partner", "managing member",
                  "owner/operator", "owner-operator",
                  "proprietaire", "coproprietaire", "co-proprietaire", "pdg", "p.-d.g.", "p.d.g.", "president-directeur general", "fondateur",
-                 "cofondateur", "co-fondateur", "directeur general", "associe")
+                 "cofondateur", "co-fondateur", "directeur general", "associe",
+                 # Japanese: the representative director and the boss, by
+                 # any of the names a company profile gives them.
+                 "代表取締役", "代表取締役社長", "代表取締役会長", "代表者", "代表", "社長",
+                 "オーナー", "創業者", "代表社員", "代表理事", "代表執行役")
 # Titles are compared accent-folded, lower-case and in the masculine form, so
 # "Présidente" satisfies "Président" and "directrice générale" satisfies
 # "Directeur général".
@@ -213,6 +218,8 @@ _FORMER = re.compile(
 
 
 def is_owner_title(title: str) -> bool:
+    if people_ja.has_japanese(title):
+        return people_ja.is_owner_title_ja(title)
     title = fold_accents((title or "").strip())
     if not title or _SUBORDINATE.search(title) or _FORMER.search(title):
         return False
@@ -255,6 +262,11 @@ def title_matches(title: str, targets, owner: bool = False) -> bool:
     if not title:
         return False
     for t in targets:
+        if people_ja.has_japanese(t) or people_ja.has_japanese(title):
+            # Japanese has no word boundaries: see people_ja.title_matches_ja.
+            if people_ja.has_japanese(t) and people_ja.title_matches_ja(title, t):
+                return True
+            continue
         cleaned = _clean_for_target(title, t)
         if re.search(rf"(?<![\w-]){re.escape(t)}(?![\w])", cleaned):
             return True
@@ -263,6 +275,8 @@ def title_matches(title: str, targets, owner: bool = False) -> bool:
 
 def owner_rank(title: str, owner: bool = False) -> int:
     """How surely this title is the decision maker (higher first)."""
+    if people_ja.has_japanese(title):
+        return max(people_ja.owner_rank_ja(title), 90 if owner else 0)
     low = fold_accents(title or "").lower()
     if is_owner_title(title):
         if re.search(r"\b(?:co-?owner|owner|proprietor|co-?proprietaire|proprietaire)\b", low):
@@ -811,8 +825,10 @@ def find_people(pages: list[tuple[str, str]], domain: str, site_name: str = "") 
     detect = ProfileCollector(state=None).detect_people
     merged: dict[tuple[str, str], dict] = {}
     order = []
+    home_title = people_ja.home_title_of(pages[0][1]) if pages else ""
     for url, html in pages:
         batches = [
+            people_ja.people_from_japanese(html, domain, site_name, url=url, home_title=home_title),
             [dict(p, source="card", owner=False, evidence=f"{p['full_name']} — {p['title']}",
                   evidence_url=url) for p in detect(html, domain=domain, site_name=site_name)],
             people_from_schema(html, url=url),
@@ -874,6 +890,8 @@ _LINK_WEIGHTS = (
         r"a[- ]propos|apropos|histoire|entreprise|compagnie|famille"),
     (1, r"contact|nous[- ]joindre|joindre|coordonnees"),
 )
+# Japanese menu labels and slugs (会社概要, 代表挨拶, /gaiyou.html), same weights.
+_LINK_WEIGHTS = tuple((w, f"{p}|{ja}") for (w, p), (_, ja) in zip(_LINK_WEIGHTS, people_ja.LINK_WEIGHTS_JA))
 # A keyword counts in a whole path segment ("/our-team/", "/attorneys/",
 # "/meet-the-dentists.html") or a short menu label ("Meet the Team") — not
 # inside a practice-area slug ("/child-custody-lawyer-riverton/").
