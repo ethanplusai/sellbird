@@ -91,6 +91,18 @@ def test_a_friday_only_offers_the_next_week():
     assert "Saturday" not in text and "Sunday" not in text
 
 
+def test_suggested_times_follow_the_configured_weekend():
+    wednesday = datetime(2026, 11, 4, 14, 0, tzinfo=timezone.utc)
+    config = _cfg(booking_method="suggest_times")
+    config.channels.email.send_window = SendWindowConfig(
+        start="09:00", end="17:00", weekend_days=["friday", "saturday"])
+    text = booking_instruction(config, wednesday)
+    assert "Thursday, November 5" in text
+    assert "Sunday, November 8" in text
+    assert "Monday, November 9" in text
+    assert "Friday" not in text and "Saturday" not in text
+
+
 def test_the_window_hours_bound_the_suggested_times():
     config = _cfg(booking_method="suggest_times")
     config.channels.email.send_window = SendWindowConfig(start="07:30", end="09:30")

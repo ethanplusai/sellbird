@@ -7,6 +7,13 @@ minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **A weekend that isn't Saturday and Sunday.** `channels.email.send_window.weekend_days`
+  sets the days `weekdays_only` skips, for example `[friday, saturday]` for much
+  of the Middle East. The meeting times Sellbird suggests skip the same days, and
+  the dashboard's Limits page names them. Unset, it stays Saturday and Sunday.
+
 ### Fixed
 
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading

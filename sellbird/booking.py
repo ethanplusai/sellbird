@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 
 import pytz
 
-from sellbird.config import operator_timezone, send_window_of
+from sellbird.config import SendWindowConfig, operator_timezone, send_window_of
 
 import re
 
@@ -116,15 +116,16 @@ def _format(day: datetime, at: time) -> str:
 
 
 def _suggested_times(config, now: datetime) -> list[str]:
-    """Two or three upcoming weekday slots, starting tomorrow."""
-    window = send_window_of(config)
-    weekdays_only = window.weekdays_only if window is not None else True
+    """Two or three upcoming working-day slots, starting tomorrow. The
+    weekend is the send window's ``weekend_days`` (Saturday and Sunday
+    without a window)."""
+    window = send_window_of(config) or SendWindowConfig()
     times = _slot_times(config)
     day = now
     slots = []
     for offset in range(1, LOOKAHEAD_DAYS + 1):
         candidate = day + timedelta(days=offset)
-        if weekdays_only and candidate.weekday() >= 5:
+        if window.day_off(candidate.weekday()):
             continue
         slots.append(_format(candidate, times[len(slots) % len(times)]))
         if len(slots) == SUGGESTED_TIMES:

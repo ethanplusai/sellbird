@@ -4995,7 +4995,7 @@ function limitsHtml(d) {
       r('Per inbox, a day', 'A new inbox ramps up to this. <code>channels.email.per_inbox_daily_cap</code>', escHtml(String(d.per_inbox_daily_cap))) +
       r('Bounce limit', 'Past this share of bounces, all sending pauses by itself. <code>channels.email.max_bounce_rate</code>',
         escHtml(String(Math.round(d.max_bounce_rate * 1000) / 10)) + '%') +
-      r('Sending hours', w ? 'Their local time' + (w.weekdays_only ? ', weekdays only' : '') + '. <code>channels.email.send_window</code>'
+      r('Sending hours', w ? 'Their local time' + (w.weekdays_only && (w.weekend_days || []).length ? ', not on ' + escHtml(w.weekend_days.map(x => x.charAt(0).toUpperCase() + x.slice(1)).join(' or ')) : '') + '. <code>channels.email.send_window</code>'
                           : 'No window set. <code>channels.email.send_window</code>',
         w ? escHtml(w.start) + ' to ' + escHtml(w.end) : 'Any time') +
       r('Quiet hours', 'Sellbird does nothing in these hours, ' + escHtml(q.timezone || '') + '. <code>usage.quiet_hours</code>',

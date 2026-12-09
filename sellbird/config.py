@@ -156,12 +156,15 @@ class WarmupConfig(BaseModel):
         return min(ceiling, self.start_sends + (days - self.min_days) * self.daily_increase)
 
 
+WEEKDAY_NAMES = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
 class SendWindowConfig(BaseModel):
     """When cold email may go out, in each recipient's local time.
 
     Off unless ``channels.email.send_window`` is set. A cold email goes out
-    only between ``start`` and ``end`` (on weekdays, with ``weekdays_only``)
-    in the recipient's own time zone, worked out from what Sellbird knows
+    only between ``start`` and ``end`` (not on ``weekend_days``, with
+    ``weekdays_only``) in the recipient's own time zone, worked out from what Sellbird knows
     about them (see sellbird/send_window.py). Recipients whose zone can't be
     told get the window in ``usage.quiet_hours.timezone``; so does everyone
     with ``recipient_timezone: false``. Follow-ups keep their delay_days and
@@ -170,8 +173,35 @@ class SendWindowConfig(BaseModel):
 
     start: str = "08:00"
     end: str = "17:00"
-    weekdays_only: bool = True     # Monday to Friday, in every country
+    weekdays_only: bool = True     # skip weekend_days, in every country
+    weekend_days: list[str] = ["saturday", "sunday"]  # e.g. friday, saturday
     recipient_timezone: bool = True
+
+    @field_validator("weekend_days", mode="before")
+    @classmethod
+    def _valid_weekend(cls, v):
+        if v is None:
+            return ["saturday", "sunday"]
+        if isinstance(v, str):
+            v = [part for part in re.split(r"[,\s]+", v) if part]
+        days = []
+        for item in v:
+            name = str(item).strip().lower()
+            match = [d for d in WEEKDAY_NAMES if len(name) >= 3 and d.startswith(name)]
+            if len(match) != 1:
+                raise ValueError(
+                    f"send_window.weekend_days: '{item}' is not a day. "
+                    "Use day names, e.g. [friday, saturday]."
+                )
+            if match[0] not in days:
+                days.append(match[0])
+        if len(days) == len(WEEKDAY_NAMES):
+            raise ValueError("send_window.weekend_days can't be every day of the week.")
+        return sorted(days, key=WEEKDAY_NAMES.index)
+
+    def day_off(self, weekday: int) -> bool:
+        """Whether no cold email goes out on ``weekday`` (Monday is 0)."""
+        return bool(self.weekdays_only) and WEEKDAY_NAMES[weekday] in self.weekend_days
 
     @field_validator("start", "end", mode="before")
     @classmethod

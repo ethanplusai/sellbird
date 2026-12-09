@@ -4,8 +4,8 @@ With ``channels.email.send_window`` set, a cold email goes out only inside
 that window (08:00 to 17:00 on weekdays by default) in the recipient's local
 time, so a campaign that reaches New York and Oslo lands in office hours in
 both. Replies are never held by the window; in quiet hours they wait for
-the operator's own hours, as before. ``weekdays_only`` means Monday to
-Friday everywhere.
+the operator's own hours, as before. ``weekdays_only`` skips
+``weekend_days`` (Saturday and Sunday unless set) everywhere.
 
 The recipient's zone comes from what Sellbird already knows, in this order:
 
@@ -527,7 +527,7 @@ def in_window(at: datetime, zone: str, window) -> bool:
     """Whether ``at`` (naive UTC) falls inside the window in ``zone``."""
     tz = pytz.timezone(zone)
     local = pytz.utc.localize(at).astimezone(tz)
-    if window.weekdays_only and local.weekday() >= 5:
+    if window.day_off(local.weekday()):
         return False
     opens, closes = _bounds(tz, local.date(), window)
     return opens <= local < closes
@@ -542,7 +542,7 @@ def next_send_time(after: datetime, zone: str, window, rng=None) -> datetime:
     local = pytz.utc.localize(after).astimezone(tz)
     for offset in range(8):
         day = local.date() + timedelta(days=offset)
-        if window.weekdays_only and day.weekday() >= 5:
+        if window.day_off(day.weekday()):
             continue
         opens, closes = _bounds(tz, day, window)
         if local >= closes:

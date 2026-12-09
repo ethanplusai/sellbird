@@ -354,6 +354,16 @@ def test_weekends_wait_for_monday_unless_allowed():
     assert local(saturday, "Europe/Oslo").strftime("%a %H") == "Sat 08"
 
 
+def test_a_friday_and_saturday_weekend_sends_on_sunday():
+    thursday_evening = datetime(2026, 10, 15, 18, 0)  # after hours in Cairo
+    mena = SendWindowConfig(weekend_days=["friday", "saturday"])
+    sunday = next_send_time(thursday_evening, "Africa/Cairo", mena)
+    assert local(sunday, "Africa/Cairo").strftime("%a %H") == "Sun 08"
+    friday_morning = datetime(2026, 10, 16, 8, 0)  # 11:00 in Cairo
+    assert not in_window(friday_morning, "Africa/Cairo", mena)
+    assert in_window(friday_morning, "Africa/Cairo", WINDOW)  # Friday is a weekday by default
+
+
 def test_opening_time_is_spread_but_stays_near_the_start():
     class Highest:
         @staticmethod
@@ -433,6 +443,23 @@ def test_window_settings():
         SendWindowConfig(start="8am")
     with pytest.raises(ValidationError):
         SendWindowConfig(start="17:00", end="08:00")  # can't run past midnight
+
+
+def test_weekend_days_setting():
+    assert SendWindowConfig().weekend_days == ["saturday", "sunday"]
+    assert SendWindowConfig(weekend_days=["SAT", "Friday", "fri"]).weekend_days == ["friday", "saturday"]
+    assert SendWindowConfig(weekend_days="fri, sat").weekend_days == ["friday", "saturday"]
+    assert SendWindowConfig(weekend_days=None).weekend_days == ["saturday", "sunday"]
+    mena = SendWindowConfig(weekend_days=["friday", "saturday"])
+    assert [mena.day_off(d) for d in range(7)] == [False, False, False, False, True, True, False]
+    assert not SendWindowConfig(weekdays_only=False, weekend_days=["friday"]).day_off(4)
+    assert not any(SendWindowConfig(weekend_days=[]).day_off(d) for d in range(7))
+    with pytest.raises(ValidationError):
+        SendWindowConfig(weekend_days=["funday"])
+    with pytest.raises(ValidationError):
+        SendWindowConfig(weekend_days=["t"])  # too short to tell Tuesday from Thursday
+    with pytest.raises(ValidationError):
+        SendWindowConfig(weekend_days=["mon", "tue", "wed", "thu", "fri", "sat", "sun"])
     cfg = SellbirdConfig(**BASE, channels={"email": {
         "provider": "gmail", "send_window": {"start": "09:00", "end": "16:30"}}})
     assert cfg.channels.email.send_window.end == "16:30"
