@@ -265,6 +265,37 @@ def title_looks_like_role(text: str) -> bool:
     return bool(ROLE_HINT.search(fold_accents(text[:160])))
 
 
+def company_summary(html: str, limit: int = 320) -> str:
+    """A short presentation of a business from its own homepage: its meta
+    description, or failing that its title and main heading. Empty when the
+    page says nothing about itself. Plain text, cut at a word boundary."""
+    html = (html or "")[:400_000]
+
+    def clean(text: str) -> str:
+        return re.sub(r"\s+", " ", html_unescape(re.sub(r"(?s)<[^>]+>", " ", text or ""))).strip()
+
+    def meta(name: str) -> str:
+        for pattern in (
+            rf'(?is)<meta\b[^>]*?\b(?:name|property)\s*=\s*["\']{name}["\'][^>]*?\bcontent\s*=\s*["\']([^"\']*)["\']',
+            rf'(?is)<meta\b[^>]*?\bcontent\s*=\s*["\']([^"\']*)["\'][^>]*?\b(?:name|property)\s*=\s*["\']{name}["\']',
+        ):
+            m = re.search(pattern, html)
+            if m and clean(m.group(1)):
+                return clean(m.group(1))
+        return ""
+
+    def tag(name: str) -> str:
+        m = re.search(rf"(?is)<{name}\b[^>]*>(.*?)</{name}>", html)
+        return clean(m.group(1)) if m else ""
+
+    desc = meta("description") or meta("og:description")
+    parts = [desc] if desc else [p for p in (tag("title"), tag("h1")) if p]
+    text = " — ".join(dict.fromkeys(parts))
+    if len(text) > limit:
+        text = text[:limit].rsplit(" ", 1)[0].rstrip(" ,;:—-") + "…"
+    return text
+
+
 def _strip_code(html: str) -> str:
     """Remove script/style/comments BEFORE any text regex.
 
@@ -1157,6 +1188,11 @@ class ProfileCollector:
                 logger.info(f"profile: {domain} unreachable")
             return obs
         self.site_names[company_id] = site_name_from_html(home, domain)
+
+        # What the business says it does: shown on the Companies tab.
+        summary = company_summary(home)
+        if summary:
+            add("COMPANY_SUMMARY", text=summary)
 
         # Ads (they are spending TODAY — the strongest budget signal here)
         add("RUNNING_GOOGLE_ADS", num=1 if self._any(home, GOOGLE_ADS) else 0)

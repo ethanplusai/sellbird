@@ -985,6 +985,7 @@ async def get_companies():
             r = register.get(c["id"])
             if r:
                 c["fit"], c["fit_reasons"] = r["fit"], r["fit_reasons"]
+                c["summary"] = r.get("summary", "")
                 c["register_status"], c["register_why"] = r["status"], r["why_not_contacted"]
         rows.sort(key=lambda c: c.get("fit", 0), reverse=True)
     except Exception as e:
