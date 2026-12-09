@@ -219,6 +219,12 @@ def cmd_dashboard(args):
 
 def cmd_status(args):
     """Show current pipeline status."""
+    if getattr(args, "json", False):
+        import json
+        from sellbird.agent_cli import status_json_snapshot
+        print(json.dumps(status_json_snapshot(), indent=2, default=str))
+        return
+
     from sellbird.state import StateManager
 
     async def _status():
@@ -532,55 +538,9 @@ def cmd_microsoft(args):
 
 
 def cmd_outbox(args):
-    """Review and approve queued outgoing emails."""
-    from sellbird.state import StateManager
-
-    async def _outbox():
-        state = StateManager()
-        await state.init_db()
-
-        if args.approve_all:
-            n = await state.approve_outbox()
-            print(f"\n  Approved {n} email(s). They'll send on schedule.")
-            held = await state.count_held_for_review()
-            if held:
-                print(f"  {held} email(s) Sellbird held for review were left out: read each one,")
-                print("  then approve it with --approve <id>.")
-            print()
-            return
-        if args.approve:
-            n = await state.approve_outbox(args.approve)
-            print(f"\n  {'Approved.' if n else 'No pending item with that id.'}\n")
-            return
-        if args.reject:
-            n = await state.reject_outbox_item(args.reject)
-            print(f"\n  {'Rejected.' if n else 'Nothing waiting to send with that id (already sending or sent?).'}\n")
-            return
-
-        paused = await state.get_setting("sending_paused")
-        if paused:
-            print(f"\n  ⚠ SENDING PAUSED: {paused}")
-            print("  Resume with: sellbird sending resume")
-
-        pending = await state.get_outbox(status="pending_review", limit=50)
-        approved = await state.get_outbox(status="approved", limit=10)
-        print(f"\n  Outbox — {len(pending)} awaiting approval, "
-              f"{len(approved)}+ approved/scheduled")
-        print("  " + "=" * 60)
-        for item in pending:
-            print(f"\n  [{item['id']}] step {item['step']} ({item['kind']}) "
-                  f"→ {item['to_email']}  (send {item['send_at'][:16]})")
-            print(f"  Subject: {item['subject']}")
-            body_preview = (item["body"][:200] + "...") if len(item["body"]) > 200 else item["body"]
-            for line in body_preview.splitlines():
-                print(f"    {line}")
-        if pending:
-            print("\n  Approve: sellbird outbox --approve <id>   |   all: sellbird outbox --approve-all")
-            print("  Reject:  sellbird outbox --reject <id>\n")
-        else:
-            print("  Nothing awaiting review.\n")
-
-    asyncio.run(_outbox())
+    """Review, inspect, draft, edit, approve, or reject queued outgoing emails."""
+    from sellbird.agent_cli import cmd_outbox_enhanced
+    cmd_outbox_enhanced(args)
 
 
 def cmd_profile(args):
@@ -1385,6 +1345,7 @@ def main():
         help="Also check the configured brain now (Codex: CLI version, isolation "
              "and login; Claude: CLI isolation flags; no model call)",
     )
+    sub.add_argument("--json", action="store_true", help="Machine-readable JSON output")
     sub.set_defaults(func=cmd_status)
 
     # sellbird export
@@ -1421,10 +1382,30 @@ def main():
     sub.set_defaults(func=cmd_microsoft)
 
     # sellbird outbox
-    sub = subparsers.add_parser("outbox", help="Review/approve queued emails")
+    sub = subparsers.add_parser("outbox", help="Review, draft, edit, or approve queued emails")
     sub.add_argument("--approve", metavar="ID", default="", help="Approve one item")
     sub.add_argument("--approve-all", action="store_true", help="Approve all pending")
     sub.add_argument("--reject", metavar="ID", default="", help="Reject one item")
+    sub.add_argument("--review", action="store_true", help="Interactive terminal approval loop ([a]pprove/[r]eject/[e]dit/[s]kip/[q]uit)")
+    sub.add_argument("--show", metavar="ID", default="", help="Show full untruncated draft details")
+    sub.add_argument("--edit", metavar="ID", default="", help="Edit a pending_review draft's subject/body")
+    sub.add_argument("--draft", action="store_true", help="Queue a new email draft into pending_review (never auto-sends)")
+    sub.add_argument("--to", default="", help="Recipient email address (for --draft)")
+    sub.add_argument("--prospect-id", default="", help="Existing prospect ID (for --draft)")
+    sub.add_argument("--name", default="", help="Recipient full name if creating prospect (for --draft)")
+    sub.add_argument("--company", default="", help="Recipient company if creating prospect (for --draft)")
+    sub.add_argument("--title", default="", help="Recipient title if creating prospect (for --draft)")
+    sub.add_argument("--subject", default="", help="Email subject (for --draft or --edit)")
+    sub.add_argument("--body", default="", help="Email body text (for --draft or --edit)")
+    sub.add_argument("--body-file", default="", help="Read email body from file or '-' for stdin")
+    sub.add_argument("--step", type=int, default=1, help="Sequence step number (default: 1)")
+    sub.add_argument("--kind", default="sequence", help="Outbox kind: sequence | reply (default: sequence)")
+    sub.add_argument("--campaign-id", default="", help="Optional campaign ID (for --draft)")
+    sub.add_argument("--send-at", default="", help="Optional ISO-8601 send time (default: now)")
+    sub.add_argument("--status", default="pending_review", choices=["pending_review", "approved", "sent", "rejected", "all"],
+                     help="Filter outbox listing by status (default: pending_review)")
+    sub.add_argument("--limit", type=int, default=50, help="Max items to show/review (default: 50)")
+    sub.add_argument("--json", action="store_true", help="Machine-readable JSON output")
     sub.set_defaults(func=cmd_outbox)
 
     # sellbird sending pause|resume|status
@@ -1574,6 +1555,38 @@ def main():
     sub.add_argument("suppression_action", nargs="?", default="list", choices=["list", "add", "remove"])
     sub.add_argument("value", nargs="?", default="", help="add: an address or domain; remove: its id")
     sub.set_defaults(func=cmd_suppressions)
+
+    # Agent-first & human-in-the-loop CLI commands
+    from sellbird.agent_cli import cmd_prospects, cmd_replies, cmd_send
+
+    sub = subparsers.add_parser("prospects", help="List, inspect, or add prospects from the CLI")
+    sub.add_argument("--status", default="", help="Filter by status (e.g. new, contacted, replied)")
+    sub.add_argument("--search", default="", help="Search by email, name, company, or industry")
+    sub.add_argument("--limit", type=int, default=50, help="Max prospects to list (default: 50)")
+    sub.add_argument("--show", metavar="ID", default="", help="Inspect one prospect in full")
+    sub.add_argument("--add", action="store_true", help="Add a new prospect (never emails anyone)")
+    sub.add_argument("--email", default="", help="Prospect email (for --add)")
+    sub.add_argument("--name", default="", help="Prospect full name (for --add)")
+    sub.add_argument("--company", default="", help="Company name (for --add)")
+    sub.add_argument("--title", default="", help="Job title (for --add)")
+    sub.add_argument("--industry", default="", help="Industry (for --add)")
+    sub.add_argument("--phone", default="", help="Phone / WhatsApp number (for --add)")
+    sub.add_argument("--notes", default="", help="Personalization notes (for --add)")
+    sub.add_argument("--email-status", default="verified", help="Email status: verified|risky|guess (default: verified)")
+    sub.add_argument("--json", action="store_true", help="Machine-readable JSON output")
+    sub.set_defaults(func=cmd_prospects)
+
+    sub = subparsers.add_parser("replies", help="List or inspect prospect conversations/replies")
+    sub.add_argument("--status", default="", help="Filter by conversation status")
+    sub.add_argument("--limit", type=int, default=30, help="Max conversations to list (default: 30)")
+    sub.add_argument("--show", metavar="ID", default="", help="Read full conversation thread")
+    sub.add_argument("--json", action="store_true", help="Machine-readable JSON output")
+    sub.set_defaults(func=cmd_replies)
+
+    sub = subparsers.add_parser("send", help="Drain already-approved due emails through Sellbird's safety gate")
+    sub.add_argument("--dry-run", action="store_true", help="Preview approved due emails without sending")
+    sub.add_argument("--json", action="store_true", help="Machine-readable JSON output")
+    sub.set_defaults(func=cmd_send)
 
     # Commands that installed extensions add (sellbird.extensions). A name the
     # built-in CLI already uses is refused, so an extension never hides one.
