@@ -4,7 +4,7 @@
 
 This is the part that makes Sellbird different from a black box, and it is deliberately not skippable.
 
-Sellbird knows how to collect **29 signals** about a business. It does not collect any of them until you say so. On first run it *proposes* the catalog; you confirm, skip, or reject each one in the dashboard or from the terminal:
+Sellbird knows how to collect **30 signals** about a business. It does not collect any of them until you say so. On first run it *proposes* the catalog; you confirm, skip, or reject each one in the dashboard or from the terminal:
 
 ```bash
 sellbird signals                       # review the catalog
@@ -24,6 +24,7 @@ Every signal shows what it is in plain language, **what it costs**, and how many
 | **Profile** | `INCUMBENT_AGENCY` | Who currently has the account, credited in their own footer. Every detection builds a roster you can target as a whole book of business. |
 | | `RUNNING_GOOGLE_ADS` / `RUNNING_META_ADS` | They are spending on acquisition *today*. The strongest budget signal available for free. |
 | | `NO_ONLINE_BOOKING` | Leads have to phone in, so after-hours demand is lost. |
+| | `BOOKS_BY_PHONE` | The site itself says to phone or message to book, so an email can name it. |
 | | `NO_SCHEMA_MARKUP` | A concrete, checkable SEO gap you can name in an email. |
 | | `BLOG_STALE` | Content marketing started and abandoned. |
 | | `SITE_PAGE_COUNT`, `TECH_STACK`, `BLOCKS_AI_CRAWLERS` | Size, platform, AI-search visibility. |

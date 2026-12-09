@@ -202,6 +202,16 @@ SIGNAL_CATALOG: list[dict] = [
         "confidence_floor": 0.0,
     },
     {
+        "code": "BOOKS_BY_PHONE",
+        "label": "Takes bookings by phone",
+        "description": "The homepage itself tells visitors to phone or message to book (\"call to reserve\", \"rezervasyon için arayınız\", a WhatsApp booking link) and no online booking was found. The business says it, so an email can name it.",
+        "category": "profile",
+        "value_type": "bool",
+        "collector": "profile",
+        "cost_note": "free (homepage HTML)",
+        "confidence_floor": 0.0,
+    },
+    {
         "code": "SITE_PAGE_COUNT",
         "label": "Site size",
         "description": "Page count from sitemap.xml. A very thin site suggests little investment; a large stale one suggests neglect.",

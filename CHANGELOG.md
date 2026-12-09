@@ -7,6 +7,30 @@ minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **Restaurant booking is recognised, and a booking that was found reaches
+  the Writer.** The online-booking check only knew appointment tools for
+  service businesses, so a restaurant taking table reservations read as "no
+  online booking". It now also knows OpenTable, TheFork, SevenRooms, Resy,
+  Quandoo, Tablein, resmio, Zenchef, Formitable and Eat App, and a homepage
+  link to the site's own restaurant reservation page (`book-a-table`,
+  `masa-ayirt`, or a reservation link whose address names a restaurant or a
+  table). A bare `/reservations` or `/rezervasyon` link could be a hotel's
+  room booking, so it is treated as uncertain: nothing is recorded either way
+  and the Writer hears nothing. When a booking tool or link
+  is found, the Writer's site facts say they already take bookings online, so
+  a product that does bookings too can offer to bring them together. "No
+  booking found" still never reaches the Writer: a homepage read misses
+  widgets that load late.
+- **A new signal, `BOOKS_BY_PHONE`: the site says to phone or message to
+  book.** When no online booking is found and the homepage itself says so
+  ("call us to book", "reservations by phone", "rezervasyon için arayınız",
+  "Rezervasyon Hattı: …", or a WhatsApp link offering reservations), the
+  business is recorded as taking bookings by phone, and the Writer's site
+  facts say so. It is what the business states, not a guess from something
+  missing. Proposed like every signal: confirm it to collect it.
+
 ### Fixed
 
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading

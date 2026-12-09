@@ -12,12 +12,20 @@ says how it was found and that the check can miss things, so the writer
 hedges instead of presenting a scan as an audit. A signal checked and found
 absent is not a fact and is left out.
 
-NO_ONLINE_BOOKING is deliberately not here. A booking widget that loads late,
-or a "book" button on another page, is invisible to a read of the homepage
-HTML: against real sites it called a bookable business unbookable in about
-half of the cases checked, and an email telling an owner to add what they
-already have is the worst first impression. It stays a signal for cohorts and
-the dashboard, where a human reads it as a lead to check, not as a claim.
+"No online booking" (NO_ONLINE_BOOKING = 1) is deliberately not here. A
+booking widget that loads late, or a "book" button on another page, is
+invisible to a read of the homepage HTML: against real sites it called a
+bookable business unbookable in about half of the cases checked, and an email
+telling an owner to add what they already have is the worst first impression.
+It stays a signal for cohorts and the dashboard, where a human reads it as a
+lead to check, not as a claim.
+
+The other direction is safe: a booking tool or a link to a reservation page
+(NO_ONLINE_BOOKING = 0) was really there, so "they take bookings online" is
+passed on. A seller whose product does bookings too can offer to bring it
+together with what they sell. So is BOOKS_BY_PHONE: the site itself says to
+phone or message to book, which is what the business states, not a guess
+from something missing.
 """
 
 # A site nobody has changed for this long reads as neglected; a few weeks doesn't.
@@ -66,4 +74,12 @@ async def site_facts(state, company_id: str) -> list[str]:
         facts.append(
             "  - Their robots.txt blocks AI crawlers, so AI search answers can't "
             "read their site")
+    if current.get("NO_ONLINE_BOOKING") == 0:
+        facts.append(
+            "  - Their homepage links to an online booking or reservation page, or "
+            "loads a booking tool, so they already take bookings online")
+    if current.get("BOOKS_BY_PHONE") == 1:
+        facts.append(
+            "  - Their homepage asks guests to phone or message them to book; no "
+            "online booking was found on it")
     return [HEADER] + facts if facts else []
