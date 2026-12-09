@@ -72,8 +72,17 @@ def test_agy_runtime_check_cli_and_isolation(tmp_path, monkeypatch):
     with agy_runtime.isolated_cwd() as (cwd, settings_path):
         assert Path(cwd).is_dir()
         settings = json.loads(Path(settings_path).read_text(encoding="utf-8"))
+        assert settings["agentMode"] == ""
         assert settings["toolPermission"] == "strict"
-        assert "run_command" in settings["permissions"]["deny"]
+        assert settings["allowNonWorkspaceAccess"] is False
+        assert settings["permissions"]["deny"] == [
+            "command(*)",
+            "read_file(*)",
+            "write_file(*)",
+            "read_url(*)",
+            "execute_url(*)",
+            "mcp(*)",
+        ]
         cmd = agy_runtime.build_command(str(exe), model="m1", effort="high", settings_path=settings_path)
         assert cmd[:7] == [
             str(exe),
@@ -292,3 +301,115 @@ def test_agy_connect_refuses_foreign_entry(tmp_path):
     assert states[0]["state"] == "blocked"
     res = connect.apply_one("agy", "connect", home=tmp_path, env={}, which=lambda _n: None, platform="linux")
     assert res["success"] is False
+
+
+@pytest.mark.asyncio
+async def test_agy_think_json_does_not_log_prompt_or_response(tmp_path, monkeypatch, caplog):
+    import logging
+
+    sm = StateManager(str(tmp_path / "agy-private.db"))
+    await sm.init_db()
+    exe = _fake_agy_exe(tmp_path)
+    monkeypatch.setattr(agy_runtime, "check_cli", lambda env=None: str(exe))
+    prompt_secret = "PRIVATE_PROMPT_MARKER"
+    response_secret = "PRIVATE_RESPONSE_MARKER"
+
+    class _Proc:
+        returncode = 0
+
+        async def communicate(self, _data: bytes):
+            out = json.dumps({
+                "event": "result",
+                "result": {"status": "SUCCESS", "response": response_secret},
+            }) + "\n"
+            return out.encode(), b""
+
+        def kill(self):
+            pass
+
+        async def wait(self):
+            return 0
+
+    async def _fake_exec(*_cmd, **_kwargs):
+        return _Proc()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_exec)
+    caplog.set_level(logging.DEBUG, logger="sellbird.brain")
+
+    session_secret = "PRIVATE_SESSION_MARKER"
+    brain = Brain(sm, BrainConfig(provider="agy"))
+    assert await brain.think_json(prompt_secret, session_id=session_secret) is None
+    assert prompt_secret not in caplog.text
+    assert response_secret not in caplog.text
+    assert session_secret not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure_kind", ["stderr", "error_status"])
+async def test_agy_failure_logs_do_not_echo_cli_diagnostics(tmp_path, monkeypatch, caplog, failure_kind):
+    import logging
+
+    sm = StateManager(str(tmp_path / f"agy-private-{failure_kind}.db"))
+    await sm.init_db()
+    exe = _fake_agy_exe(tmp_path)
+    monkeypatch.setattr(agy_runtime, "check_cli", lambda env=None: str(exe))
+    diagnostic_secret = f"PRIVATE_{failure_kind.upper()}_MARKER"
+    session_secret = "PRIVATE_SESSION_MARKER"
+
+    class _Proc:
+        returncode = 1 if failure_kind == "stderr" else 0
+
+        async def communicate(self, _data: bytes):
+            if failure_kind == "stderr":
+                return b"", diagnostic_secret.encode()
+            out = json.dumps({
+                "event": "result",
+                "result": {
+                    "status": "ERROR",
+                    "response": diagnostic_secret,
+                    "error": diagnostic_secret,
+                },
+            }) + "\n"
+            return out.encode(), b""
+
+        def kill(self):
+            pass
+
+        async def wait(self):
+            return self.returncode
+
+    async def _fake_exec(*_cmd, **_kwargs):
+        return _Proc()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_exec)
+    caplog.set_level(logging.DEBUG, logger="sellbird.brain")
+
+    brain = Brain(sm, BrainConfig(provider="agy"))
+    assert await brain.think("PRIVATE_PROMPT_MARKER", session_id=session_secret, max_retries=0) == ""
+    assert diagnostic_secret not in caplog.text
+    assert "PRIVATE_PROMPT_MARKER" not in caplog.text
+    assert session_secret not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_agy_failure_logs_do_not_echo_subprocess_exception(tmp_path, monkeypatch, caplog):
+    import logging
+
+    sm = StateManager(str(tmp_path / "agy-private-error.db"))
+    await sm.init_db()
+    exe = _fake_agy_exe(tmp_path)
+    monkeypatch.setattr(agy_runtime, "check_cli", lambda env=None: str(exe))
+    secret = "PRIVATE_EXCEPTION_MARKER"
+    session_secret = "PRIVATE_SESSION_MARKER"
+
+    async def _fake_exec(*_cmd, **_kwargs):
+        raise RuntimeError(secret)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_exec)
+    caplog.set_level(logging.DEBUG, logger="sellbird.brain")
+
+    brain = Brain(sm, BrainConfig(provider="agy"))
+    assert await brain.think(secret, session_id=session_secret, max_retries=0) == ""
+    assert secret not in caplog.text
+    assert session_secret not in caplog.text
+    assert "RuntimeError" in caplog.text

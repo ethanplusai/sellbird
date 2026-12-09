@@ -554,13 +554,14 @@ class Brain:
         try:
             executable = await asyncio.to_thread(agy_runtime.check_cli)
         except agy_runtime.AgyRuntimeError as e:
-            logger.error(f"Antigravity call not sent: {e}")
+            logger.error("Antigravity call not sent (%s).", type(e).__name__)
             await self._mark_unavailable(e)
             return ""
         if self.unavailable:
             await self._mark_available()
 
-        logger.debug(f"Brain call via Antigravity (session={session_id}): {prompt[:100]}...")
+        # Prompts and session identifiers may contain sensitive data. Never log them.
+        logger.debug("Brain call via Antigravity")
         last_error = ""
         for attempt in range(max_retries + 1):
             if attempt > 0:
@@ -611,7 +612,9 @@ class Brain:
                         try:
                             await asyncio.wait_for(process.wait(), timeout=KILL_REAP_SECONDS)
                         except Exception as e:
-                            logger.warning(f"Antigravity child not reaped on shutdown: {e!r}")
+                            logger.warning(
+                                "Antigravity child not reaped on shutdown (%s).", type(e).__name__
+                            )
                         raise
                 if stdout is None:
                     last_error = "timeout"
@@ -623,7 +626,8 @@ class Brain:
 
                 if process.returncode != 0:
                     msg = (payload or {}).get("error") or err_text or raw
-                    logger.error(f"Antigravity exited with code {process.returncode}: {str(msg)[:300]}")
+                    # stderr/result errors can echo a prompt or credentials.
+                    logger.error("Antigravity exited with code %s.", process.returncode)
                     last_error = str(msg)
                     if "authentication required" in last_error.lower() or "not logged in" in last_error.lower():
                         await self._mark_unavailable(
@@ -637,7 +641,8 @@ class Brain:
 
                 if payload and payload.get("status") not in (None, "SUCCESS"):
                     msg = str(payload.get("error") or response or payload.get("status"))
-                    logger.error(f"Antigravity reported status {payload.get('status')}: {msg[:300]}")
+                    # Do not log model text or API diagnostics; they may repeat prompt data.
+                    logger.error("Antigravity reported an unsuccessful result status.")
                     last_error = msg
                     continue
 
@@ -646,9 +651,10 @@ class Brain:
                         payload, agent=agent, task=task, label=session_id or ""
                     )
                 except Exception as e:
-                    logger.warning(f"Failed to record Antigravity usage event: {e}")
+                    logger.warning(
+                        "Failed to record Antigravity usage event (%s).", type(e).__name__
+                    )
 
-                logger.debug(f"Brain response: {response[:200]}...")
                 return response
 
             except FileNotFoundError:
@@ -662,14 +668,12 @@ class Brain:
                         pass
                 raise
             except Exception as e:
-                logger.error(f"Antigravity brain error: {e}")
+                # Exception strings can include subprocess input/output.
+                logger.error("Antigravity brain call failed (%s).", type(e).__name__)
                 last_error = str(e)
                 continue
 
-        logger.error(
-            f"Antigravity call failed after {max_retries + 1} attempts. "
-            f"Last error: {str(last_error)[:200]}"
-        )
+        logger.error("Antigravity call failed after %s attempts.", max_retries + 1)
         return ""
 
     async def _record_agy_usage(
@@ -809,7 +813,10 @@ class Brain:
             return None
         parsed = self._extract_json(response)
         if parsed is None:
-            logger.error(f"Failed to parse JSON from brain: {response[:200]}")
+            if self.provider == "agy":
+                logger.error("Failed to parse JSON from Antigravity response.")
+            else:
+                logger.error(f"Failed to parse JSON from brain: {response[:200]}")
         return parsed
 
     @staticmethod

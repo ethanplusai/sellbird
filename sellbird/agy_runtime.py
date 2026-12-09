@@ -36,23 +36,23 @@ INSTALL_HINT = (
     "Install Antigravity CLI ('agy') and sign in by running 'agy' once in a terminal."
 )
 
-# Restrict all workspace/shell/network/MCP tools so untrusted prospect data
-# passed to Sellbird prompts cannot trigger side effects.
+# Restrict workspace/shell/url/MCP tools via Antigravity CLI's documented
+# action(*) rule syntax so untrusted prospect data cannot trigger them.
+# Note: Antigravity CLI currently has no flag to strip non-gated built-in
+# tools (e.g. search_web / invoke_subagent) from tool declarations.
 _ISOLATED_SETTINGS = {
+    "agentMode": "",
     "toolPermission": "strict",
     "enableTerminalSandbox": False,
+    "allowNonWorkspaceAccess": False,
     "permissions": {
         "deny": [
-            "run_command",
-            "write_file",
-            "edit_file",
-            "read_file",
-            "call_mcp_tool",
-            "invoke_subagent",
-            "search_web",
-            "list_resources",
-            "read_resource",
-            "swarm",
+            "command(*)",
+            "read_file(*)",
+            "write_file(*)",
+            "read_url(*)",
+            "execute_url(*)",
+            "mcp(*)",
         ]
     },
 }
