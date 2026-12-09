@@ -621,6 +621,10 @@ class Brain:
                     continue
 
                 raw = stdout.decode(errors="replace").strip()
+                if agy_runtime.has_unblocked_tool_step(raw):
+                    # Fail closed if any built-in/external tool step completed without ERROR.
+                    logger.error("Antigravity call aborted: unblocked tool step detected.")
+                    return ""
                 response, payload = agy_runtime.parse_stream_json(raw)
                 err_text = stderr.decode(errors="replace").strip()
 

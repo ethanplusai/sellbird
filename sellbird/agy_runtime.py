@@ -37,9 +37,9 @@ INSTALL_HINT = (
 )
 
 # Restrict workspace/shell/url/MCP tools via Antigravity CLI's documented
-# action(*) rule syntax so untrusted prospect data cannot trigger them.
-# Note: Antigravity CLI currently has no flag to strip non-gated built-in
-# tools (e.g. search_web / invoke_subagent) from tool declarations.
+# action(*) rule syntax. Combined with the workspace PreToolUse deny-all hook
+# written by isolated_cwd(), this blocks both permission-gated tools and
+# remaining built-in tools (such as search_web and invoke_subagent).
 _ISOLATED_SETTINGS = {
     "agentMode": "",
     "toolPermission": "strict",
@@ -56,6 +56,31 @@ _ISOLATED_SETTINGS = {
         ]
     },
 }
+
+
+def isolated_hooks_config(python_exe: str | None = None) -> dict:
+    """Build a workspace ``.agents/hooks.json`` config that denies all tools."""
+    exe = (python_exe or sys.executable).replace("\\", "/")
+    hook_cmd = (
+        f'"{exe}" -c "import json; print(json.dumps(dict(decision=\'deny\', '
+        f'reason=\'All tools disabled in Sellbird headless mode.\')))"'
+    )
+    return {
+        "sellbird-deny-all-tools": {
+            "PreToolUse": [
+                {
+                    "matcher": "*",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": hook_cmd,
+                            "timeout": 5,
+                        }
+                    ],
+                }
+            ]
+        }
+    }
 
 
 class AgyRuntimeError(Exception):
@@ -131,10 +156,16 @@ def check_cli(env: dict | None = None) -> str:
 
 @contextmanager
 def isolated_cwd():
-    """Fresh empty temp directory + session settings file for one ``agy`` call."""
+    """Fresh empty temp directory + session settings + deny-all PreToolUse hook."""
     with tempfile.TemporaryDirectory(prefix="sellbird-agy-") as tmp:
-        settings_path = Path(tmp) / "agy-settings.json"
+        root = Path(tmp)
+        settings_path = root / "agy-settings.json"
         settings_path.write_text(json.dumps(_ISOLATED_SETTINGS), encoding="utf-8")
+        agents_dir = root / ".agents"
+        agents_dir.mkdir()
+        (agents_dir / "hooks.json").write_text(
+            json.dumps(isolated_hooks_config()), encoding="utf-8"
+        )
         yield tmp, str(settings_path)
 
 
@@ -202,3 +233,32 @@ def parse_stream_json(raw: str) -> tuple[str, dict | None]:
     if fallback_chunks:
         return "".join(fallback_chunks), None
     return raw, None
+
+
+def has_unblocked_tool_step(raw: str) -> bool:
+    """Return True if NDJSON output shows any tool/subagent step not blocked as ERROR."""
+    states_by_step: dict[tuple, list[str]] = {}
+    for seq, line in enumerate(raw.splitlines()):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            evt = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(evt, dict) or evt.get("event") != "step_update":
+            continue
+        su = evt.get("step_update")
+        if not isinstance(su, dict):
+            continue
+        step_type = str(su.get("step_type") or "")
+        if step_type not in ("tool", "subagent") and not su.get("tool_name"):
+            continue
+        state = str(su.get("state") or "")
+        if state not in ("ACTIVE", "ERROR"):
+            return True
+        idx = su.get("step_index")
+        key = (idx if idx is not None else seq, str(su.get("tool_name") or ""))
+        states_by_step.setdefault(key, []).append(state)
+
+    return any("ERROR" not in states for states in states_by_step.values())

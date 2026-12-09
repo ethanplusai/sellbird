@@ -83,6 +83,11 @@ def test_agy_runtime_check_cli_and_isolation(tmp_path, monkeypatch):
             "execute_url(*)",
             "mcp(*)",
         ]
+        hooks_path = Path(cwd) / ".agents" / "hooks.json"
+        hooks = json.loads(hooks_path.read_text(encoding="utf-8"))
+        hook_spec = hooks["sellbird-deny-all-tools"]["PreToolUse"][0]
+        assert hook_spec["matcher"] == "*"
+        assert hook_spec["hooks"][0]["type"] == "command"
         cmd = agy_runtime.build_command(str(exe), model="m1", effort="high", settings_path=settings_path)
         assert cmd[:7] == [
             str(exe),
@@ -413,3 +418,71 @@ async def test_agy_failure_logs_do_not_echo_subprocess_exception(tmp_path, monke
     assert secret not in caplog.text
     assert session_secret not in caplog.text
     assert "RuntimeError" in caplog.text
+
+
+def test_agy_isolated_hooks_command_outputs_deny_json():
+    import subprocess
+
+    hooks = agy_runtime.isolated_hooks_config()
+    hook_cmd = hooks["sellbird-deny-all-tools"]["PreToolUse"][0]["hooks"][0]["command"]
+    hook_out = subprocess.check_output(hook_cmd, shell=True, text=True)
+    assert json.loads(hook_out)["decision"] == "deny"
+
+
+def test_agy_has_unblocked_tool_step_detection():
+    blocked = "\n".join([
+        json.dumps({"event": "step_update", "step_update": {"step_index": 2, "state": "ACTIVE", "step_type": "tool", "tool_name": "search_web"}}),
+        json.dumps({"event": "step_update", "step_update": {"step_index": 2, "state": "ERROR", "step_type": "tool", "tool_name": "search_web"}}),
+        json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": "ok"}}),
+    ])
+    assert agy_runtime.has_unblocked_tool_step(blocked) is False
+
+    executed_tool = "\n".join([
+        json.dumps({"event": "step_update", "step_update": {"step_index": 2, "state": "ACTIVE", "step_type": "tool", "tool_name": "search_web"}}),
+        json.dumps({"event": "step_update", "step_update": {"step_index": 2, "state": "DONE", "step_type": "tool", "tool_name": "search_web"}}),
+        json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": "ok"}}),
+    ])
+    assert agy_runtime.has_unblocked_tool_step(executed_tool) is True
+
+    executed_subagent = json.dumps({
+        "event": "step_update",
+        "step_update": {"step_index": 3, "state": "DONE", "step_type": "subagent", "tool_name": "invoke_subagent"},
+    })
+    assert agy_runtime.has_unblocked_tool_step(executed_subagent) is True
+
+
+@pytest.mark.asyncio
+async def test_agy_think_aborts_on_unblocked_tool_step(tmp_path, monkeypatch, caplog):
+    import logging
+
+    sm = StateManager(str(tmp_path / "agy-tool-abort.db"))
+    await sm.init_db()
+    exe = _fake_agy_exe(tmp_path)
+    monkeypatch.setattr(agy_runtime, "check_cli", lambda env=None: str(exe))
+
+    class _Proc:
+        returncode = 0
+
+        async def communicate(self, _data: bytes):
+            out = "\n".join([
+                json.dumps({"event": "step_update", "step_update": {"step_index": 2, "state": "DONE", "step_type": "tool", "tool_name": "search_web"}}),
+                json.dumps({"event": "result", "result": {"status": "SUCCESS", "response": "unsafe output"}}),
+            ]) + "\n"
+            return out.encode(), b""
+
+        def kill(self):
+            pass
+
+        async def wait(self):
+            return 0
+
+    async def _fake_exec(*_cmd, **_kwargs):
+        return _Proc()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_exec)
+    caplog.set_level(logging.ERROR, logger="sellbird.brain")
+
+    brain = Brain(sm, BrainConfig(provider="agy"))
+    assert await brain.think("prompt", max_retries=1) == ""
+    assert "unblocked tool step" in caplog.text
+    assert await sm.get_usage_today("agy") == 0
