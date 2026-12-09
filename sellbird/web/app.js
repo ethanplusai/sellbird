@@ -2623,8 +2623,45 @@ function companyInfoCard(company, profile) {
       escHtml(o.value_text || String(o.value_num))).join('<br>')) +
     row('Found via', c.source_url ? link(c.source_url, 'search result') + ' · ' + escHtml(c.source || '') : escHtml(c.source || '')) +
     row('First found', escHtml((c.created_at || '').slice(0, 10))) +
+    row('Actions', ((profile && profile.skipped) || c.skipped || company.skipped || reg.skipped)
+      ? '<span class="tag">Skipped by you</span> ' +
+        '<button class="btn btn-ghost btn-sm" onclick="unskipCompany(' + jsq(c.id) + ')">Unskip</button>'
+      : '<button class="btn btn-ghost btn-sm" onclick="skipCompany(' + jsq(c.id) + ')">Skip this company</button>') +
     '</tbody></table></div>';
   return html;
+}
+
+async function refreshCompanyView(id) {
+  const wasDrill = companyDrill;
+  await loadCompanies();
+  if (wasDrill) {
+    const i = _companies.findIndex(c => c.id === id);
+    if (i >= 0) await showCompanyContacts(i);
+  }
+}
+
+async function skipCompany(id) {
+  if (!confirm('Skip this company? Sellbird will leave it alone and not email anyone there.')) return;
+  const data = await api('/api/companies/' + encodeURIComponent(id) + '/skip', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({confirm: true})
+  });
+  if (data && data.success) {
+    showToast('Company skipped. Sellbird will leave it alone.', 'success');
+    await refreshCompanyView(id);
+  } else showToast((data && data.message) || 'Could not skip this company.', 'error');
+}
+
+async function unskipCompany(id) {
+  if (!confirm('Unskip this company? Sellbird can profile it and email its contacts again.')) return;
+  const data = await api('/api/companies/' + encodeURIComponent(id) + '/skip/undo', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({confirm: true})
+  });
+  if (data && data.success) {
+    showToast('Company unskipped. It is back in rotation.', 'success');
+    await refreshCompanyView(id);
+  } else showToast((data && data.message) || 'Could not unskip this company.', 'error');
 }
 
 async function showCompanyContacts(index) {

@@ -59,6 +59,9 @@ MEETING_BOOKED = "meeting booked"
 # Setting set (to their name) when someone's reply stops their company.
 # An out-of-office or a "wrong person" doesn't set it.
 COMPANY_STOP_KEY = "company_stop:"
+# Setting set (to the skip time) when the owner skips a company from the
+# dashboard: Sellbird leaves that company alone until they unskip it.
+COMPANY_SKIP_KEY = "company_skip:"
 # Shared mailbox providers: two people on one aren't colleagues.
 FREE_MAIL_DOMAINS = frozenset({
     "gmail.com", "googlemail.com", "yahoo.com", "ymail.com", "hotmail.com",
@@ -2317,6 +2320,20 @@ class StateManager:
             await db.commit()
             return cursor.rowcount
 
+    # ── Skipped companies: the owner told Sellbird to leave one alone ──
+
+    async def skip_company(self, company_id: str):
+        """Mark a company as skipped by the owner (value: when, ISO)."""
+        await self.set_setting(COMPANY_SKIP_KEY + company_id, _utcnow().isoformat())
+
+    async def unskip_company(self, company_id: str):
+        """Undo skip_company: the company is back in rotation."""
+        await self.delete_setting(COMPANY_SKIP_KEY + company_id)
+
+    async def company_skipped(self, company_id: str) -> bool:
+        """True if the owner has skipped this company from the dashboard."""
+        return bool(await self.get_setting(COMPANY_SKIP_KEY + company_id))
+
     # ── Suppressions: addresses and domains never emailed ──
 
     SUPPRESSION_KINDS = ("address", "domain")
@@ -2890,6 +2907,8 @@ class StateManager:
                    WHERE c.domain != ''
                      AND ({_LAST_PROFILED} IS NULL
                           OR {_LAST_PROFILED} < datetime('now', ?))
+                     AND NOT EXISTS (SELECT 1 FROM settings
+                                     WHERE key = '{COMPANY_SKIP_KEY}' || c.id)
                    ORDER BY {_LAST_PROFILED} IS NOT NULL, {_LAST_PROFILED}
                    LIMIT ?""",
                 (f"-{int(stale_days)} days", int(limit)),
@@ -2903,7 +2922,9 @@ class StateManager:
                    {_LAST_PROFILED_JOIN}
                    WHERE c.domain != ''
                      AND ({_LAST_PROFILED} IS NULL
-                          OR {_LAST_PROFILED} < datetime('now', ?))""",
+                          OR {_LAST_PROFILED} < datetime('now', ?))
+                     AND NOT EXISTS (SELECT 1 FROM settings
+                                     WHERE key = '{COMPANY_SKIP_KEY}' || c.id)""",
                 (f"-{int(stale_days)} days",),
             ) as cursor:
                 row = await cursor.fetchone()
@@ -2953,12 +2974,14 @@ class StateManager:
         async with self._connect() as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(
-                """SELECT c.id, c.name, c.domain, c.industry
+                f"""SELECT c.id, c.name, c.domain, c.industry
                    FROM companies c
                    LEFT JOIN prospects p ON p.company_id = c.id
                    WHERE c.domain != ''
                      AND (c.prospects_checked_at IS NULL
                           OR c.prospects_checked_at < datetime('now', ?))
+                     AND NOT EXISTS (SELECT 1 FROM settings
+                                     WHERE key = '{COMPANY_SKIP_KEY}' || c.id)
                    GROUP BY c.id
                    HAVING COUNT(p.id) = 0
                    ORDER BY c.prospects_checked_at IS NOT NULL, c.prospects_checked_at
