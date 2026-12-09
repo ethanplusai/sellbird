@@ -112,8 +112,16 @@ BOOKING_HINTS = (r"calendly\.com", r"acuityscheduling", r"schedulicity",
                  r"opentable\.", r"thefork\.", r"sevenrooms\.com", r"resy\.com",
                  r"quandoo\.", r"tablein\.com", r"resmio\.", r"zenchef\.",
                  r"formitable\.", r"eat\.app",
-                 r"href=[\"'][^\"']*(?:reservations?|reserve-a-table|book-a-table|"
-                 r"rezervasyon|masa-ay)")
+                 r"href=[\"'][^\"']*(?:reserve-a-table|book-a-table|masa-ay)",
+                 # A reservation link whose address names a restaurant or a table.
+                 r"href=[\"'][^\"']*(?:restaurant|restoran|lokanta|dining|table|masa)"
+                 r"[^\"']*(?:reservations?|booking|rezervasyon)",
+                 r"href=[\"'][^\"']*(?:reservations?|booking|rezervasyon)"
+                 r"[^\"']*(?:restaurant|restoran|lokanta|dining|table|masa)")
+
+# A reservation link that says nothing about food. On a hotel it is usually the
+# room booking, so it neither proves nor disproves that the restaurant takes bookings.
+BOOKING_UNSURE = (r"href=[\"'][^\"']*(?:reservations?|rezervasyon)",)
 
 # The site saying, in its own words, that bookings go by phone or message.
 # Matched on visible text, except the WhatsApp link, whose anchor text has to
@@ -1204,9 +1212,12 @@ class ProfileCollector:
         add("NO_SCHEMA_MARKUP", num=0 if has_schema else 1)
 
         # Booking gap
+        # A generic reservation link may be a hotel's room booking: record nothing
+        # either way rather than claim a restaurant booking (or its absence).
         books_online = self._any(home, BOOKING_HINTS)
-        add("NO_ONLINE_BOOKING", num=0 if books_online else 1)
-        add("BOOKS_BY_PHONE", num=1 if not books_online and self.books_by_phone(home) else 0)
+        if books_online or not self._any(home, BOOKING_UNSURE):
+            add("NO_ONLINE_BOOKING", num=0 if books_online else 1)
+            add("BOOKS_BY_PHONE", num=1 if not books_online and self.books_by_phone(home) else 0)
 
         # The About page, fetched once for the startup signals below.
         about_page: list[tuple[str, str]] = []

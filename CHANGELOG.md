@@ -14,8 +14,11 @@ minor versions can still change behaviour.
   service businesses, so a restaurant taking table reservations read as "no
   online booking". It now also knows OpenTable, TheFork, SevenRooms, Resy,
   Quandoo, Tablein, resmio, Zenchef, Formitable and Eat App, and a homepage
-  link to the site's own reservation page (`/reservations`, `book-a-table`,
-  or the Turkish `rezervasyon` and `masa-ayirt`). When a booking tool or link
+  link to the site's own restaurant reservation page (`book-a-table`,
+  `masa-ayirt`, or a reservation link whose address names a restaurant or a
+  table). A bare `/reservations` or `/rezervasyon` link could be a hotel's
+  room booking, so it is treated as uncertain: nothing is recorded either way
+  and the Writer hears nothing. When a booking tool or link
   is found, the Writer's site facts say they already take bookings online, so
   a product that does bookings too can offer to bring them together. "No
   booking found" still never reaches the Writer: a homepage read misses

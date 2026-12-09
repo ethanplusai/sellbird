@@ -151,9 +151,10 @@ def test_tech_and_ads_detection():
 @pytest.mark.parametrize("html", [
     '<a href="https://www.opentable.com/r/acme-bistro">Book</a>',
     '<script src="https://widget.thefork.com/acme-bistro.js"></script>',
-    '<a href="/reservations">Reservations</a>',
+    '<a href="/restaurant-reservations">Reservations</a>',
     "<a href='https://acme.example/book-a-table'>Book a table</a>",
-    '<a href="/rezervasyon">Rezervasyon</a>',
+    '<a href="/restoran-rezervasyon">Rezervasyon</a>',
+    '<a href="/masa-rezervasyonu">Rezervasyon</a>',
     '<a href="https://www.acme.example/masa-ay%C4%B1rt">Masa ayırt</a>',
 ])
 def test_restaurant_booking_is_detected(html):
@@ -165,10 +166,22 @@ def test_restaurant_booking_is_detected(html):
     "<p>Reservations by phone only: 555 0100</p>",
     "<footer>All rights reserved.</footer>",
     '<a href="/menu">Menu</a>',
+    '<a href="/reservations">Book your room</a>',
+    '<a href="/rezervasyon">Oda rezervasyonu</a>',
 ])
 def test_text_about_reservations_is_not_booking(html):
     from sellbird.collectors.profile import BOOKING_HINTS
     assert not collector()._any(html, BOOKING_HINTS)
+
+
+@pytest.mark.parametrize("html", [
+    '<a href="/reservations">Book your room</a>',
+    '<a href="/rezervasyon">Oda rezervasyonu</a>',
+])
+def test_generic_reservation_link_is_unsure_not_booking(html):
+    from sellbird.collectors.profile import BOOKING_HINTS, BOOKING_UNSURE
+    c = collector()
+    assert not c._any(html, BOOKING_HINTS) and c._any(html, BOOKING_UNSURE)
 
 
 @pytest.mark.parametrize("html", [
