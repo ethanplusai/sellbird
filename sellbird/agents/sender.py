@@ -617,6 +617,33 @@ class Sender:
         finally:
             self.inboxes = None
 
+    async def drain_approved_outbox(self):
+        """Drain already-approved due outbox items only — never stage or deploy campaigns."""
+        if not self.config.channels.email.enabled:
+            logger.info("Sender: Email channel disabled. Skipping.")
+            return
+        if not self.is_native:
+            logger.info("Sender: drain_approved_outbox applies to native outbox providers only.")
+            return
+        stale = await self.state.fail_stale_sending_outbox()
+        if stale:
+            logger.warning(
+                f"Sender: {stale} email(s) were interrupted mid-send and won't be "
+                "retried. Check your Sent folder; they're under Didn't send."
+            )
+        paused = await self.state.get_setting(KILL_SWITCH_KEY)
+        if paused:
+            logger.warning(
+                f"Sender: SENDING PAUSED ({paused}). Resume from the dashboard "
+                "or `sellbird sending resume` once the cause is fixed."
+            )
+            return
+        self.inboxes = await self._load_inboxes()
+        try:
+            await self._drain_due()
+        finally:
+            self.inboxes = None
+
     async def _load_inboxes(self) -> Inboxes:
         return await load_inboxes(self.state, self.config, self.env, self.provider,
                                   secrets=self.secrets, cache=self._inbox_providers)
