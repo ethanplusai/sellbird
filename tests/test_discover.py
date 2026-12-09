@@ -761,6 +761,127 @@ async def test_tinyfish_error_handling():
             await provider.fetch(client, {}, D.DiscoveryQuery(term="roofer"))
 
 
+FIRECRAWL_RESPONSE = {"success": True, "data": {"web": [
+    {"url": "https://summitroofing.example/services", "title": "Summit Roofing | Denver Roof Repair",
+     "description": "Roof repair and replacement."},
+    {"url": "https://directory.example/roofers", "title": "Best Roofers Near You",
+     "description": "A directory of roofers."},
+    {"url": "", "title": "No link"},
+    "not a result",
+]}}
+
+
+@pytest.mark.asyncio
+async def test_firecrawl_adapter():
+    provider = D.Firecrawl()
+    seen = []
+
+    def handler(request):
+        seen.append((str(request.url), request.headers.get("authorization"),
+                     json.loads(request.content)))
+        return httpx.Response(200, json=FIRECRAWL_RESPONSE)
+
+    async with _client(handler) as client:
+        out = await provider.fetch(client, {"firecrawl_api_key": "fc-key"},
+                                   D.DiscoveryQuery(term="roofer", location="Denver", depth=30))
+
+    url, auth, body = seen[0]
+    assert url == "https://api.firecrawl.dev/v2/search"
+    assert auth == "Bearer fc-key"
+    assert body["query"] == "roofer Denver"
+    assert body["limit"] == 30
+    assert len(seen) == 1
+    assert provider.last_cost == pytest.approx(6 * D.Firecrawl.CREDIT_PRICE)
+
+    assert len(out) == 2
+    assert out[0].domain == "summitroofing.example"
+    assert out[0].website == "https://summitroofing.example/services"
+    assert out[0].raw_title == "Summit Roofing | Denver Roof Repair"
+    assert out[0].location == "Denver"
+    assert out[0].keyword == "roofer Denver"
+    # Firecrawl's own ordering, not a Google position: never SERP_RANK.
+    assert out[0].rank is None
+    assert out[0].provider == "firecrawl"
+    assert out[1].domain == "directory.example"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("depth,limit", [(0, 1), (10, 10), (250, 100)])
+async def test_firecrawl_limit_follows_depth(depth, limit):
+    bodies = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"success": True, "data": {"web": []}})
+
+    async with _client(handler) as client:
+        out = await D.Firecrawl().fetch(client, {"firecrawl_api_key": "fc-key"},
+                                        D.DiscoveryQuery(term="roofer", depth=depth))
+    assert out == []
+    assert bodies[0]["limit"] == limit
+
+
+def test_firecrawl_estimate_and_menu():
+    provider = D.Firecrawl()
+    assert provider.kind == "serp" and provider.rank_codes == ()
+    assert provider.estimate([D.DiscoveryQuery(term="roofer", depth=30)] * 2) == pytest.approx(
+        12 * D.Firecrawl.CREDIT_PRICE)
+    assert D.PROVIDERS["firecrawl"] is not None
+    assert list(D.PROVIDERS).index("firecrawl") == list(D.PROVIDERS).index("serper") + 1
+    assert D.preset_problem("hiring", "firecrawl") is None
+    menu = {m["key"]: m for m in D.provider_menu({"firecrawl_api_key": "fc-key"})}
+    assert menu["firecrawl"]["configured"] is True
+    assert menu["firecrawl"]["env_keys"] == ["FIRECRAWL_API_KEY"]
+    assert menu["firecrawl"]["free_tier"] == "free plan, no card"
+    assert D.Firecrawl().missing_keys({}) == ["firecrawl_api_key"]
+
+
+@pytest.mark.asyncio
+async def test_firecrawl_waits_out_a_rate_limit(monkeypatch):
+    waits = []
+
+    async def fake_sleep(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr(D.asyncio, "sleep", fake_sleep)
+    responses = [httpx.Response(429, headers={"Retry-After": "3"}),
+                 httpx.Response(200, json=FIRECRAWL_RESPONSE)]
+    async with _client(lambda r: responses.pop(0)) as client:
+        out = await D.Firecrawl().fetch(client, {"firecrawl_api_key": "fc-key"},
+                                        D.DiscoveryQuery(term="roofer", depth=10))
+    assert waits == [3.0]
+    assert len(out) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status,message", [
+    (401, "invalid or missing API key"), (402, "out of credits"), (429, "rate limited"),
+])
+async def test_firecrawl_account_errors_stop_the_run(status, message, monkeypatch):
+    """An expired key or an empty balance raises: an empty list would read as
+    a market with nobody in it."""
+    async def no_sleep(seconds):
+        pass
+
+    monkeypatch.setattr(D.asyncio, "sleep", no_sleep)
+    with pytest.raises(D.ProviderExhausted, match=f"Firecrawl: {message}"):
+        async with _client(lambda r: httpx.Response(status, json={"success": False})) as client:
+            await D.Firecrawl().fetch(client, {"firecrawl_api_key": "fc-key"},
+                                      D.DiscoveryQuery(term="roofer"))
+
+
+@pytest.mark.asyncio
+async def test_firecrawl_needs_a_key_and_reports_failures():
+    async with _client(lambda r: httpx.Response(200, json={})) as client:
+        with pytest.raises(RuntimeError, match="needs FIRECRAWL_API_KEY in .env"):
+            await D.Firecrawl().fetch(client, {}, D.DiscoveryQuery(term="roofer"))
+    async with _client(lambda r: httpx.Response(
+            200, json={"success": False, "error": "bad query"})) as client:
+        with pytest.raises(RuntimeError, match="Firecrawl search failed: bad query"):
+            await D.Firecrawl().fetch(client, {"firecrawl_api_key": "fc-key"},
+                                      D.DiscoveryQuery(term="roofer"))
+
+
 @pytest.mark.asyncio
 async def test_dataforseo_errors_surface_the_message_not_just_the_code():
     """A bare status code costs several wrong guesses; the body usually makes

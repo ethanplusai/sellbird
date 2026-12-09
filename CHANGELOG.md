@@ -7,6 +7,12 @@ minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **Firecrawl discovery provider** (`firecrawl`). Finds companies by phrase
+  through Firecrawl Search, including for the startup and hiring presets, and
+  records no search rank. Set `FIRECRAWL_API_KEY`.
+
 ### Fixed
 
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading

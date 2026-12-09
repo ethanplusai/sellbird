@@ -857,6 +857,116 @@ class Serper(DiscoveryProvider):
         return out
 
 
+class Firecrawl(DiscoveryProvider):
+    """Firecrawl Search: web results for a phrase, with each result's URL,
+    title and description. Results come from no particular place, so like
+    TinyFish they find businesses but are not recorded as a Google rank.
+    """
+
+    key = "firecrawl"
+    label = "Firecrawl"
+    kind = "serp"
+    rank_codes = ()
+    blurb = ("Web search by phrase through Firecrawl Search. Finds companies, "
+             "including for the startup and hiring presets; records no search rank.")
+    cost_note = ("2 credits per 10 results; estimates use the Hobby plan's "
+                 "$19 for 5,000 credits")
+    free_tier = "free plan, no card"
+    signup_url = "https://www.firecrawl.dev/app"
+    env_keys = ("firecrawl_api_key",)
+    caveat = "No SERP_RANK: use Serper or DataForSEO SERP for rank signals."
+
+    ENDPOINT = "https://api.firecrawl.dev/v2/search"
+    CREDIT_PRICE = 19 / 5000
+    # The free plan allows a few searches a minute, so a 429 waits and retries
+    # before it stops the run.
+    RETRIES_ON_429 = 2
+    RETRY_WAIT = 6.0
+
+    @staticmethod
+    def _limit(query: DiscoveryQuery) -> int:
+        return max(1, min(query.depth, 100))
+
+    def _credits(self, query: DiscoveryQuery) -> int:
+        return 2 * -(-self._limit(query) // 10)
+
+    def estimate(self, queries):
+        return sum(self._credits(q) for q in queries) * self.CREDIT_PRICE
+
+    async def fetch(self, client, env, query):
+        api_key = (env.get("firecrawl_api_key") or "").strip()
+        if not api_key:
+            raise RuntimeError("Firecrawl needs FIRECRAWL_API_KEY in .env")
+        for attempt in range(self.RETRIES_ON_429 + 1):
+            try:
+                r = await client.post(
+                    self.ENDPOINT,
+                    headers={"Authorization": f"Bearer {api_key}"},
+                    json={"query": query.keyword(), "limit": self._limit(query),
+                          "origin": "sellbird"},
+                )
+            except httpx.HTTPError as e:
+                raise RuntimeError(f"Firecrawl search unreachable: {e}") from e
+            if r.status_code != 429 or attempt == self.RETRIES_ON_429:
+                break
+            try:
+                retry_after = float(r.headers.get("Retry-After", self.RETRY_WAIT))
+            except (TypeError, ValueError):
+                retry_after = self.RETRY_WAIT
+            await asyncio.sleep(min(60.0, max(1.0, retry_after)))
+
+        if r.status_code == 401:
+            raise ProviderExhausted(
+                "Firecrawl: invalid or missing API key (HTTP 401). Check "
+                "FIRECRAWL_API_KEY in .env or get a key at https://www.firecrawl.dev/app")
+        if r.status_code == 402:
+            raise ProviderExhausted(
+                "Firecrawl: out of credits (HTTP 402). Add credits or upgrade the "
+                "plan at https://www.firecrawl.dev/app")
+        if r.status_code == 429:
+            raise ProviderExhausted(
+                "Firecrawl: rate limited (HTTP 429). Try again later, or with "
+                "fewer phrases.")
+        r.raise_for_status()
+
+        try:
+            data = r.json()
+        except ValueError as e:
+            raise RuntimeError("Firecrawl sent an unexpected answer (not JSON)") from e
+        if not isinstance(data, dict):
+            raise RuntimeError("Firecrawl sent an unexpected answer (not an object)")
+        if data.get("success") is False:
+            raise RuntimeError(f"Firecrawl search failed: {data.get('error') or 'no reason given'}")
+        self.last_cost = self._credits(query) * self.CREDIT_PRICE
+
+        results = data.get("data") or {}
+        items = results.get("web") if isinstance(results, dict) else None
+        keyword = query.keyword()
+        out = []
+        for item in items or []:
+            if not isinstance(item, dict):
+                continue
+            url = item.get("url") or ""
+            domain = normalize_domain(url) if isinstance(url, str) else ""
+            if not domain:
+                continue
+            title = item.get("title")
+            title = title if isinstance(title, str) else ""
+            out.append(Business(
+                name=business_name(title, domain),
+                raw_title=title,
+                domain=domain,
+                website=url,
+                location=query.location,
+                rank=None,
+                has_website=True,
+                source_url=url,
+                provider=self.key,
+                keyword=keyword,
+            ))
+        return out
+
+
 class TinyFish(DiscoveryProvider):
     """TinyFish web search: free with a key, at 30 searches a minute and
     500 an hour. Results are TinyFish's own ordering for the phrase, from
@@ -1468,6 +1578,7 @@ PROVIDERS: dict[str, DiscoveryProvider] = {
         DataForSEOSerp(),
         DataForSEOMaps(),
         Serper(),
+        Firecrawl(),
         ScavioMaps(),
         ScavioSearch(),
     )
