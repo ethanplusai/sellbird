@@ -15,7 +15,9 @@ from pathlib import Path
 import pytest
 import pytest_asyncio
 
-from sellbird.config import ConfigError, load_config, refresh_sending_mode, set_require_approval
+from sellbird.config import (
+    ConfigError, load_config, refresh_sending_mode, set_email_flag, set_require_approval,
+)
 from sellbird.paths import PROJECT_ROOT
 from sellbird.state import MIGRATIONS, StateManager
 from tests.test_dashboard_signals import client  # noqa: F401  (fixture)
@@ -368,3 +370,12 @@ def test_quoted_and_spelled_values_count_as_they_do_at_startup(yaml_file, writte
     config = load_config(str(yaml_file))
     config.channels.email.require_approval = not expected
     assert refresh_sending_mode(config) is True and config.channels.email.require_approval is expected
+
+
+def test_set_email_flag_flips_trust_published_addresses(yaml_file):
+    before = load_config(str(yaml_file)).channels.email.require_approval
+    set_email_flag("trust_published_addresses", False, yaml_file)
+    assert load_config(str(yaml_file)).channels.email.trust_published_addresses is False
+    set_email_flag("trust_published_addresses", True, yaml_file)
+    email = load_config(str(yaml_file)).channels.email
+    assert email.trust_published_addresses is True and email.require_approval is before

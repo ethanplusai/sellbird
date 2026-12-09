@@ -5004,6 +5004,10 @@ function limitsHtml(d) {
         d.follow_ups ? escHtml(String(d.sequence_length)) + ' emails' : 'Off') +
       r('Catch-all addresses', 'Addresses that cannot be confirmed either way. <code>channels.email.send_to_risky</code>',
         d.send_to_risky ? 'Sent to' : 'Not sent to') +
+      r('Addresses printed on their site', 'An info@ or a named person\'s address the company itself publishes, sent to even when no verifier could check it. Pattern guesses stay blocked. <code>channels.email.trust_published_addresses</code>',
+        (d.trust_published_addresses ? 'Sent to ' : 'Not sent to ') +
+        '<button class="btn btn-ghost btn-sm" onclick="limitsTrustPublished(' + (d.trust_published_addresses ? 'false' : 'true') + ')">' +
+        (d.trust_published_addresses ? 'Turn off' : 'Turn on') + '</button>') +
       '<p class="w-f">Change these in ' + file + '. A running Sellbird picks them up on its next cycle.</p></div></section>' +
     (t ? '<section class="sec"><h2>Text limits</h2><div class="w">' +
       r('Texting', t.enabled ? 'Approved texts go out each cycle.' : 'Nothing sends while it is off.', t.enabled ? 'On' : 'Off', t.enabled ? 'good' : '') +
@@ -5019,6 +5023,16 @@ async function limitsToggle(action) {
   const res = await api('/api/sending/' + action, {method: 'POST'});
   if (res && res.success) showToast(action === 'pause' ? 'Sending paused.' : 'Sending is back on.', 'success');
   else showToast(failMsg(res, action === 'pause' ? 'Could not pause sending.' : 'Could not resume sending.'), 'error');
+  loadLimits();
+}
+
+async function limitsTrustPublished(on) {
+  if (on && !confirm('Sellbird will send to addresses printed on a company\'s own site (info@ or a named person) ' +
+      'even when no verifier could check them. Some may bounce. Turn it on?')) return;
+  const res = await api('/api/trust-published', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(on ? {value: true, confirm: 'published'} : {value: false})});
+  if (res && res.success) showToast(on ? 'Addresses printed on a company\'s site are now sent to.' : 'Back to verified addresses only.', 'success');
+  else showToast(failMsg(res, 'Could not change this setting.'), 'error');
   loadLimits();
 }
 

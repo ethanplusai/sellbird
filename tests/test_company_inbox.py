@@ -70,6 +70,43 @@ async def test_published_address_grading(monkeypatch, graded, expected):
     assert await ef.verify_published_address("info@acme.com") == expected
 
 
+@pytest.mark.parametrize("graded, expected", [
+    (None, "verified"),        # inconclusive: the site's own address is trusted
+    ("invalid", "invalid"),    # a verifier's invalid verdict still wins
+    ("risky", "risky"),
+])
+@pytest.mark.asyncio
+async def test_trust_published_addresses(monkeypatch, graded, expected):
+    async def mx(domain):
+        return "smtp.google.com"
+
+    async def check(email, mx_type, env):
+        return graded, False
+
+    monkeypatch.setattr(ef, "get_mx_host", mx)
+    monkeypatch.setattr(ef, "_verify_candidate", check)
+    assert await ef.verify_published_address("info@example.com", trust_published=True) == expected
+
+
+@pytest.mark.parametrize("trust, expected", [(True, "verified"), (False, "guess")])
+@pytest.mark.asyncio
+async def test_trust_published_only_for_the_persons_own_published_address(monkeypatch, trust, expected):
+    async def mx(domain):
+        return "smtp.google.com"
+
+    async def check(email, mx_type, env):
+        return None, False
+
+    monkeypatch.setattr(ef, "get_mx_host", mx)
+    monkeypatch.setattr(ef, "_verify_candidate", check)
+    known = [("jane.doe@example.com", "Jane", "Doe")]
+    published = await ef.find_email("Jane", "Doe", "example.com", known_emails=known, trust_published=trust)
+    assert published.email == "jane.doe@example.com" and published.status == expected
+    # a pattern guess for someone whose address isn't published stays a guess
+    guessed = await ef.find_email("John", "Roe", "example.com", known_emails=known, trust_published=trust)
+    assert guessed.status == "guess"
+
+
 @pytest.mark.asyncio
 async def test_published_address_without_mail_server_is_invalid(monkeypatch):
     async def no_mx(domain):
@@ -149,7 +186,7 @@ async def test_no_usable_address_means_no_inbox():
 
 @pytest.mark.asyncio
 async def test_inbox_prospect_carries_its_verification(monkeypatch):
-    async def graded(email, env=None):
+    async def graded(email, env=None, trust_published=False):
         return "verified"
 
     monkeypatch.setattr(scout_mod, "verify_published_address", graded)

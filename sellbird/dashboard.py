@@ -2538,6 +2538,7 @@ async def get_limits():
         "per_inbox_daily_cap": email.per_inbox_daily_cap,
         "max_bounce_rate": email.max_bounce_rate,
         "send_to_risky": bool(email.send_to_risky),
+        "trust_published_addresses": bool(email.trust_published_addresses),
         "follow_ups": bool(email.follow_ups),
         "sequence_length": config.writer.sequence_length,
         "quiet_hours": {"start": usage.quiet_hours.start, "end": usage.quiet_hours.end,
@@ -2852,6 +2853,36 @@ async def set_sending_mode(request: Request):
     if mode == "approval":
         out["requeued"] = requeued
     return out
+
+
+@app.post("/api/trust-published")
+async def set_trust_published(request: Request):
+    """Send to addresses a company prints on its own site even when no verifier
+    could check them. Turning it on is yours alone and needs {"confirm": "published"};
+    turning it off works at once."""
+    from sellbird.config import ConfigError, set_email_flag
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    value = body.get("value") if isinstance(body, dict) else None
+    if not isinstance(value, bool):
+        return _refuse('expected {"value": true, "confirm": "published"} or {"value": false}', 400)
+    refused = _yours_alone(request) if value else None
+    if refused:
+        return refused
+    if value and body.get("confirm") != "published":
+        return _refuse('Confirm to turn this on: addresses printed on a company\'s site will be '
+                       'sent to without a verifier check.', 400)
+    path = _resolve_config_file()
+    try:
+        set_email_flag("trust_published_addresses", value, path)
+    except ConfigError as e:
+        return _refuse(str(e), 409)
+    state = _state()
+    await state.init_db()
+    await state.log_action("trust_published_addresses", "dashboard", {"value": value, "file": path.name})
+    return {"success": True, "value": value}
 
 
 @app.post("/api/outbox/approve-all")
