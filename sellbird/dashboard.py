@@ -969,6 +969,20 @@ async def test_instantly(request: Request):
 COMPANIES_TAB_LIMIT = 2000
 
 
+SKIP_COMPANY_SOURCE = "dashboard:skip-company"
+
+
+async def _skipped_company_ids() -> set:
+    """Ids of companies the owner skipped from the dashboard (state.py)."""
+    from sellbird.state import COMPANY_SKIP_KEY
+    try:
+        rows = await query_db(
+            "SELECT key FROM settings WHERE key LIKE ?", (COMPANY_SKIP_KEY + "%",))
+        return {r["key"][len(COMPANY_SKIP_KEY):] for r in rows}
+    except Exception:
+        return set()
+
+
 @app.get("/api/companies")
 async def get_companies():
     """Companies with contact counts, fit score and register status, best fit first."""
@@ -977,6 +991,9 @@ async def get_companies():
             (SELECT COUNT(*) FROM prospects p WHERE p.company_id = c.id) as contact_count
         FROM companies c ORDER BY c.created_at DESC
     """)
+    skipped_ids = await _skipped_company_ids()
+    for c in rows:
+        c["skipped"] = c["id"] in skipped_ids
     try:
         from sellbird.config import load_config
         from sellbird.register import build_register
@@ -1031,7 +1048,12 @@ async def get_company_profile(company_id: str):
         register = next(iter(await build_register(query_db, load_config(), company_id)), {})
     except Exception as e:
         logger.warning(f"Company profile register unavailable: {e}")
-    return {"company": rows[0], "register": register, "observations": observations}
+    skipped = company_id in await _skipped_company_ids()
+    rows[0]["skipped"] = skipped
+    if register:
+        register["skipped"] = skipped
+    return {"company": rows[0], "register": register, "observations": observations,
+            "skipped": skipped}
 
 
 @app.get("/api/companies/{company_id}/contacts")
@@ -1042,6 +1064,59 @@ async def get_company_contacts(company_id: str):
         (company_id,),
     )
     return rows
+
+
+@app.post("/api/companies/{company_id}/skip")
+async def skip_company_api(company_id: str, request: Request):
+    """The owner skips this company: Sellbird leaves it alone from now on.
+
+    Sets the skip flag (so it drops out of profiling / contact-finding and
+    the register says "Skipped") and suppresses its domain, so nothing is
+    sent to anyone there. Needs {"confirm": true}. Owner-only: no agent
+    route is registered for this (see agent_policy.py)."""
+    body = await _json_body(request)
+    if body.get("confirm") is not True:
+        return _refuse('expected {"confirm": true}', 400)
+    rows = await query_db("SELECT id, domain FROM companies WHERE id = ?", (company_id,))
+    if not rows:
+        return _refuse("unknown company", 404)
+    state = _state()
+    await state.init_db()
+    await state.skip_company(company_id)
+    domain = (rows[0].get("domain") or "").strip()
+    if domain:
+        try:
+            await state.add_suppression("domain", domain, "manual",
+                                        source=SKIP_COMPANY_SOURCE)
+        except ValueError:
+            pass  # A domain that normalises to nothing can't be emailed anyway.
+    return {"success": True, "skipped": True}
+
+
+@app.post("/api/companies/{company_id}/skip/undo")
+async def unskip_company_api(company_id: str, request: Request):
+    """Undo a dashboard skip. Removes only the suppression the skip itself
+    added — a suppression the owner added separately stays. Needs
+    {"confirm": true}."""
+    body = await _json_body(request)
+    if body.get("confirm") is not True:
+        return _refuse('expected {"confirm": true}', 400)
+    rows = await query_db("SELECT id, domain FROM companies WHERE id = ?", (company_id,))
+    if not rows:
+        return _refuse("unknown company", 404)
+    state = _state()
+    await state.init_db()
+    if not await state.company_skipped(company_id):
+        return _refuse("This company isn't skipped.")
+    await state.unskip_company(company_id)
+    domain = (rows[0].get("domain") or "").strip()
+    if domain:
+        key = state.suppression_key("domain", domain)
+        for s in await state.list_suppressions(limit=1000):
+            if (s.get("kind") == "domain" and s.get("value") == key
+                    and s.get("source") == SKIP_COMPANY_SOURCE):
+                await state.remove_suppression(s["id"])
+    return {"success": True, "skipped": False}
 
 
 # ── Feedback ──

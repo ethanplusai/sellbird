@@ -7,6 +7,15 @@ minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **Skip a company from the dashboard.** The company card in the Companies
+  tab now has a "Skip this company" button: Sellbird leaves that company
+  alone — it drops out of profiling and contact-finding, its domain is
+  suppressed so nothing is sent to anyone there, and the company register
+  shows it as "Skipped". It is reversible with "Unskip", which removes only
+  the suppression the skip itself added.
+
 ### Fixed
 
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading

@@ -39,7 +39,7 @@ def _contacts(prospects: list[dict]) -> str:
 
 def company_status(company: dict, prospects: list[dict], outbox: list[dict],
                    observations: list[dict], dnc: list[str],
-                   send_to_risky: bool = False) -> tuple[str, str]:
+                   send_to_risky: bool = False, skipped: bool = False) -> tuple[str, str]:
     """(status, why) for one company. ``why`` says why nothing went out, or
     what happens next. ``send_to_risky`` is channels.email.send_to_risky."""
     domain = (company.get("domain") or "").lower()
@@ -50,6 +50,8 @@ def company_status(company: dict, prospects: list[dict], outbox: list[dict],
     if listed and len(listed) == len([p for p in prospects if p.get("email")]):
         return "Excluded", "Every contact here is on your do-not-contact list"
     prospects = [p for p in prospects if p not in listed]
+    if skipped:
+        return "Skipped", "Skipped by you from the dashboard"
     if any(p.get("status") == "opted_out" for p in prospects):
         return "Opted out", "A contact here asked not to be emailed"
 
@@ -125,12 +127,22 @@ async def build_register(query_db, config, company_id: str | None = None) -> lis
     dnc = _do_not_contact(config)
     channels = getattr(config, "channels", None)
     send_to_risky = bool(getattr(getattr(channels, "email", None), "send_to_risky", False))
+    # Companies the owner skipped from the dashboard (settings keys, state.py).
+    from sellbird.state import COMPANY_SKIP_KEY
+    skipped_ids = set()
+    try:
+        for s in await query_db(
+                "SELECT key FROM settings WHERE key LIKE ?", (COMPANY_SKIP_KEY + "%",)):
+            skipped_ids.add(s["key"][len(COMPANY_SKIP_KEY):])
+    except Exception:
+        pass  # No settings table yet: nothing can have been skipped.
     rows = []
     for c in companies:
         cid = c["id"]
         ps, obs = by_p.get(cid, []), by_obs.get(cid, [])
         fit, reasons = company_fit(c, ps, obs, config, dnc)
-        status, why = company_status(c, ps, by_o.get(cid, []), obs, dnc, send_to_risky)
+        status, why = company_status(c, ps, by_o.get(cid, []), obs, dnc, send_to_risky,
+                                     skipped=cid in skipped_ids)
         sector, area = c.get("industry") or "", c.get("location") or ""
         found = f"Found via {c['source']}" if c.get("source") else ""
         rows.append({
