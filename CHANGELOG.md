@@ -9,6 +9,11 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **The Docker image builds again.** `docker compose build` stopped at
+  `playwright install` with `libatomic.so.1: cannot open shared object file`,
+  because the Node runtime bundled with current Playwright needs `libatomic1`
+  and the `python:3.12-slim` base doesn't have it. The Dockerfile now installs
+  it with the other system packages.
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading
   as empty.** A refused IMAP login (a Gmail account that wants an app
   password, a changed password) was logged and then reported as "no new
