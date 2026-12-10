@@ -1082,6 +1082,9 @@ async function loadSetupStatus() {
   const steps = setupSteps(data) || [];
   const count = document.getElementById('today-setup-count');
   if (count) count.textContent = steps.filter(c => c.done).length + ' of ' + steps.length + ' done';
+  // TibiOS: a setup action taken on the Set up page refreshes that page too
+  const setupBody = document.getElementById('setup-body');
+  if (setupBody && setupBody.offsetParent !== null) loadSetup();
 }
 
 // A recommended service for a job: what is free, the one we recommend and why,
