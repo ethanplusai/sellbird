@@ -30,6 +30,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+import sys
 from dataclasses import dataclass, field, fields
 from datetime import date, datetime, timezone
 from typing import Literal
@@ -57,8 +58,9 @@ PER_INBOX_CAP_DEFAULT = 30
 _UNSENT = ("pending_review", "approved")
 _STARTED = ("sent", "sending")
 
-# Windows Credential Manager holds about 1280 characters. Only what a refresh
-# needs is stored; anything still too big is refused on every OS alike.
+# Windows Credential Manager holds about 1280 characters, so there only what
+# a refresh needs is stored and anything still too big is refused. The macOS
+# and Linux keychains have no such limit.
 MAX_KEYCHAIN_TOKEN_CHARS = 1200
 _KEPT_TOKEN_FIELDS = ("refresh_token", "tenant")
 
@@ -93,7 +95,7 @@ def keychain_token(token: dict, provider: str = "Microsoft") -> str:
     only, never the access token, scopes or expiry."""
     kept = {k: token[k] for k in _KEPT_TOKEN_FIELDS if token.get(k)}
     raw = json.dumps(kept, separators=(",", ":"))
-    if len(raw) > MAX_KEYCHAIN_TOKEN_CHARS:
+    if sys.platform == "win32" and len(raw) > MAX_KEYCHAIN_TOKEN_CHARS:
         raise TokenTooLarge(provider)
     return raw
 
