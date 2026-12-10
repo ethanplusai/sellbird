@@ -193,7 +193,7 @@ def test_a_gmail_sign_in_runs_in_the_background_and_connects(env, keychain, monk
     monkeypatch.setattr(inbox_routes, "_config_env", lambda: (Cfg(), GEnv()))
     seen = {}
 
-    def fake_sign_in(kind, address, env_, main=False):
+    def fake_sign_in(kind, address, env_, main=False, outcome=None):
         seen["args"] = (kind, address)
         return {"refresh_token": "rt-secret", "scope": "x", "obtained_at": 1}
     monkeypatch.setattr(inbox_routes, "_sign_in", fake_sign_in)
@@ -210,6 +210,35 @@ def test_a_gmail_sign_in_runs_in_the_background_and_connects(env, keychain, monk
     assert status["state"] == "connected", status
     assert seen["args"] == ("gmail", "g@side.co")
     assert "rt-secret" not in listed and "g@side.co" in listed
+
+
+def test_a_sign_in_as_another_address_fails_and_can_be_retried(env, keychain, monkeypatch):
+    class GEnv(Env):
+        gmail_client_id = "123456789-abc123.apps.googleusercontent.com"
+        gmail_client_secret = "secret"
+    monkeypatch.setattr(inbox_routes, "_config_env", lambda: (Cfg(), GEnv()))
+    attempts = []
+
+    def fake_sign_in(kind, address, env_, main=False, outcome=None):
+        attempts.append(address)
+        if outcome is not None:
+            outcome["signed_in_as"] = "someone@else.co"
+        return None
+    monkeypatch.setattr(inbox_routes, "_sign_in", fake_sign_in)
+    with _client(env["user"]) as c:
+        for attempt in (1, 2):
+            r = c.post("/api/inboxes/connect/gmail", json={"address": "g@side.co"})
+            assert r.status_code == 200 and r.json()["started"]
+            import time
+            for _ in range(100):
+                status = c.get("/api/inboxes/connect/status").json()
+                if status["state"] != "waiting":
+                    break
+                time.sleep(0.02)
+            assert status["state"] == "failed", status
+            assert "someone@else.co" in status["message"]
+            assert "g@side.co" in status["message"]
+    assert attempts == ["g@side.co", "g@side.co"]
 
 
 def test_main_mailbox_not_connected_says_how(env):
@@ -262,7 +291,7 @@ def test_the_main_mailbox_signs_in_from_the_dashboard(env, monkeypatch):
     monkeypatch.setattr(inbox_routes, "_config_env", lambda: (cfg, GEnv()))
     seen = {}
 
-    def fake_sign_in(kind, address, env_, main=False):
+    def fake_sign_in(kind, address, env_, main=False, outcome=None):
         seen["args"] = (kind, main)
         return {"main": True}
     monkeypatch.setattr(inbox_routes, "_sign_in", fake_sign_in)

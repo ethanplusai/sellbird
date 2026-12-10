@@ -148,3 +148,58 @@ def test_a_huge_part_is_only_decoded_as_far_as_sellbird_reads():
     body = "Please unsubscribe me. ".encode("iso-8859-1") + b"x" * 5_000_000
     text = GmailProvider._extract_text(_part(body, "text/plain; charset=iso-8859-1"))
     assert text.startswith("Please unsubscribe me.") and len(text) <= 200_000
+
+
+# ── the browser sign-in page ──
+
+def _fake_browser(monkeypatch, module, pages):
+    """The 'browser': follows the sign-in URL straight to the loopback
+    listener with the state it was given, and keeps the page it was shown."""
+    import urllib.parse
+    import urllib.request
+
+    def fake_open(url):
+        state = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["state"][0]
+        pages.append(urllib.request.urlopen(
+            f"http://localhost:{module.LOOPBACK_PORT}?state={state}&code=abc",
+            timeout=10).read().decode())
+    monkeypatch.setattr(module.webbrowser, "open", fake_open)
+
+
+def _token_ok(url, data=None, timeout=None):
+    import httpx
+    return httpx.Response(200, json={"refresh_token": "rt", "access_token": "at",
+                                     "scope": "s"})
+
+
+def test_a_wrong_address_sign_in_says_so_in_the_browser(monkeypatch):
+    from sellbird.integrations import gmail
+    pages = []
+    _fake_browser(monkeypatch, gmail, pages)
+    monkeypatch.setattr(gmail.httpx, "post", _token_ok)
+    monkeypatch.setattr(gmail, "authorized_address",
+                        lambda token, transport=None: "someone@else.co")
+    saved = []
+    outcome = {}
+    ok = gmail.run_auth_flow("client-id", "secret", save=saved.append,
+                             expected_address="owner@sender.example",
+                             outcome=outcome)
+    assert ok is False and saved == []
+    assert outcome["signed_in_as"] == "someone@else.co"
+    assert "Signed in as someone@else.co" in pages[0]
+    assert "owner@sender.example" in pages[0] and "Nothing was connected" in pages[0]
+    assert "connected to Gmail" not in pages[0]
+
+
+def test_a_sign_in_page_names_the_connected_address(monkeypatch):
+    from sellbird.integrations import gmail
+    pages = []
+    _fake_browser(monkeypatch, gmail, pages)
+    monkeypatch.setattr(gmail.httpx, "post", _token_ok)
+    monkeypatch.setattr(gmail, "authorized_address",
+                        lambda token, transport=None: "owner@sender.example")
+    saved = []
+    ok = gmail.run_auth_flow("client-id", "secret", save=saved.append,
+                             expected_address="Owner@sender.example")
+    assert ok is True and [r["refresh_token"] for r in saved] == ["rt"]
+    assert "Sellbird is connected to Gmail as owner@sender.example." in pages[0]

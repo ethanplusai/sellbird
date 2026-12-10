@@ -653,3 +653,55 @@ async def test_bad_later_page_holds_sends_and_handles_nothing(graph, tmp_path, o
     assert not await state.is_reply_processed("m3")
     assert (await state.get_prospect(pid)).status == "contacted"
     assert len(await state.get_outbox(status="approved")) == 1
+
+
+# ── the browser sign-in page ──
+
+def _fake_browser(monkeypatch, module, pages):
+    """The 'browser': follows the sign-in URL straight to the loopback
+    listener with the state it was given, and keeps the page it was shown."""
+    import urllib.parse
+    import urllib.request
+
+    def fake_open(url):
+        state = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["state"][0]
+        pages.append(urllib.request.urlopen(
+            f"http://localhost:{module.LOOPBACK_PORT}?state={state}&code=abc",
+            timeout=10).read().decode())
+    monkeypatch.setattr(module.webbrowser, "open", fake_open)
+
+
+def _token_ok(url, data=None, timeout=None):
+    return httpx.Response(200, json={"refresh_token": "rt", "access_token": "at",
+                                     "scope": "s"})
+
+
+def test_a_wrong_address_sign_in_says_so_in_the_browser(monkeypatch):
+    pages = []
+    _fake_browser(monkeypatch, microsoft, pages)
+    monkeypatch.setattr(microsoft.httpx, "post", _token_ok)
+    monkeypatch.setattr(microsoft, "authorized_address",
+                        lambda token, transport=None: "someone@else.co")
+    saved = []
+    outcome = {}
+    ok = microsoft.run_auth_flow("client-id", "tenant", save=saved.append,
+                                 expected_address="owner@sender.example",
+                                 outcome=outcome)
+    assert ok is False and saved == []
+    assert outcome["signed_in_as"] == "someone@else.co"
+    assert "Signed in as someone@else.co" in pages[0]
+    assert "owner@sender.example" in pages[0] and "Nothing was connected" in pages[0]
+    assert "connected to Microsoft 365" not in pages[0]
+
+
+def test_a_sign_in_page_names_the_connected_address(monkeypatch):
+    pages = []
+    _fake_browser(monkeypatch, microsoft, pages)
+    monkeypatch.setattr(microsoft.httpx, "post", _token_ok)
+    monkeypatch.setattr(microsoft, "authorized_address",
+                        lambda token, transport=None: "owner@sender.example")
+    saved = []
+    ok = microsoft.run_auth_flow("client-id", "tenant", save=saved.append,
+                                 expected_address="Owner@sender.example")
+    assert ok is True and [r["refresh_token"] for r in saved] == ["rt"]
+    assert "Sellbird is connected to Microsoft 365 as owner@sender.example." in pages[0]
