@@ -148,3 +148,18 @@ def test_a_huge_part_is_only_decoded_as_far_as_sellbird_reads():
     body = "Please unsubscribe me. ".encode("iso-8859-1") + b"x" * 5_000_000
     text = GmailProvider._extract_text(_part(body, "text/plain; charset=iso-8859-1"))
     assert text.startswith("Please unsubscribe me.") and len(text) <= 200_000
+
+
+@pytest.mark.parametrize("charset", ["windows-1256", "iso-8859-1", "windows-1252"])
+def test_utf8_bytes_under_a_legacy_label_stay_readable(charset):
+    # Gmail returns text parts as UTF-8 even when the header still says the
+    # sender's charset; decoding them as that charset garbles the reply.
+    text = "مرحبًا فريق المثال، خلّونا نبدأ الدراسة.\n"
+    part = _part(text.encode("utf-8"), f"text/plain; charset={charset}")
+    assert GmailProvider._extract_text(part) == text
+
+
+def test_real_windows_1256_bytes_still_decode():
+    text = "مرحبًا، نبدأ الدراسة."
+    part = _part(text.encode("windows-1256"), "text/plain; charset=windows-1256")
+    assert GmailProvider._extract_text(part) == text
