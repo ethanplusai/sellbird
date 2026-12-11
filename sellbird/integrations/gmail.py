@@ -14,6 +14,7 @@ Google Postmaster Tools. Sellbird's outbox pacing + kill switches handle the
 rest.
 """
 
+import asyncio
 import base64
 import codecs
 import json
@@ -60,8 +61,22 @@ MAX_DECODE_BYTES = 200_000
 # _request's answer for a 404 when the caller asked to know.
 _GONE = object()
 
+# Waits 4, 8, 16, 32, 60 s: past Gmail's one-minute quota window.
+RATE_LIMIT_RETRIES = 5
+
+
 class GmailError(RuntimeError):
     pass
+
+
+def _rate_limited(resp) -> bool:
+    """429, or the 403 Gmail sends for a usage limit (not a permission)."""
+    if resp.status_code == 429:
+        return True
+    if resp.status_code != 403:
+        return False
+    text = resp.text[:2000].lower()
+    return "ratelimitexceeded" in text or "quota exceeded" in text or "userratelimit" in text
 
 
 def _entry_id(entry, page: int) -> str:
@@ -204,9 +219,18 @@ class GmailProvider(MailProvider):
         headers = {"Authorization": f"Bearer {token}"}
         try:
             async with self._client() as client:
-                resp = await client.request(
-                    method, f"{API_BASE}{path}", headers=headers, **kwargs
-                )
+                for attempt in range(RATE_LIMIT_RETRIES + 1):
+                    resp = await client.request(
+                        method, f"{API_BASE}{path}", headers=headers, **kwargs
+                    )
+                    # Gmail's per-minute quota: wait it out rather than fail the
+                    # whole read (a 7-day inbox is one request per message).
+                    # Never for a send, whose outcome must stay unambiguous.
+                    if sending or attempt == RATE_LIMIT_RETRIES or not _rate_limited(resp):
+                        break
+                    wait = min(60, 2 ** (attempt + 2))
+                    logger.info(f"Gmail rate limit; waiting {wait}s before retrying.")
+                    await asyncio.sleep(wait)
         except httpx.HTTPError as e:
             logger.error(f"Gmail request failed ({path}): {e}")
             if sending:
@@ -549,6 +573,16 @@ class GmailProvider(MailProvider):
             # Sellbird keeps 5,000 characters of a body; decode no further than
             # that could need.
             raw = raw[:MAX_DECODE_BYTES]
+            # Gmail's API often hands text parts over already converted to
+            # UTF-8 while the header still names the original charset (Outlook's
+            # windows-1256 for Arabic, for one). Non-ASCII bytes that form valid
+            # UTF-8 are almost never real single-byte text, so trust them.
+            if max(raw, default=0) >= 0x80:
+                try:
+                    return raw.decode("utf-8")
+                except UnicodeDecodeError as e:
+                    if e.start >= len(raw) - 3 and len(raw) == MAX_DECODE_BYTES:
+                        return raw.decode("utf-8", errors="replace")  # cut mid-character
             try:
                 return raw.decode(charset, errors="replace")
             except (LookupError, ValueError):

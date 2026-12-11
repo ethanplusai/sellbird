@@ -9,6 +9,14 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **A busy Gmail inbox no longer stops sending.** Reading the week's inbox is
+  one request per message, so a large mailbox hit Gmail's per-minute quota,
+  the read failed and every cycle skipped sending. Sellbird now waits out
+  the limit and retries; permission errors and sends are never retried.
+- **Arabic (and other non-Latin) Gmail replies are readable.** Gmail hands
+  text over already converted to UTF-8 while the header still names the
+  sender's charset (Outlook's windows-1256), and decoding by that label
+  garbled the reply. UTF-8 text is now read as UTF-8.
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading
   as empty.** A refused IMAP login (a Gmail account that wants an app
   password, a changed password) was logged and then reported as "no new

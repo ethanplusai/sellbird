@@ -200,3 +200,46 @@ async def test_a_garbled_token_answer_is_no_token_not_a_crash(monkeypatch, expir
     assert token in (None, 't')
     if expires_in is None:
         assert token == 't'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('status,body', [
+    (429, '{}'),
+    (403, '{"error": {"message": "Quota exceeded for quota metric \'Total Query Cost\'"}}'),
+])
+async def test_rate_limit_is_waited_out_not_a_failed_read(monkeypatch, status, body):
+    import httpx
+    import sellbird.integrations.gmail as gmail
+    calls = []
+
+    def answer(request):
+        calls.append(request)
+        if len(calls) == 1:
+            return httpx.Response(status, text=body)
+        return httpx.Response(200, json={'id': 'm1'})
+
+    client = httpx.AsyncClient
+    transport = httpx.MockTransport(answer)
+    monkeypatch.setattr(gmail.httpx, 'AsyncClient',
+                        lambda **kwargs: client(transport=transport, **kwargs))
+    monkeypatch.setattr(gmail.asyncio, 'sleep', AsyncMock())
+    p = GmailProvider(SimpleNamespace(), SimpleNamespace())
+    p._token = AsyncMock(return_value='synthetic-token')
+    assert await p._request('GET', '/messages/m1') == {'id': 'm1'}
+    assert len(calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_permission_403_is_not_retried(monkeypatch):
+    import httpx
+    import sellbird.integrations.gmail as gmail
+    calls = []
+    client = httpx.AsyncClient
+    transport = httpx.MockTransport(
+        lambda r: calls.append(r) or httpx.Response(403, text='{"error": "insufficientPermissions"}'))
+    monkeypatch.setattr(gmail.httpx, 'AsyncClient',
+                        lambda **kwargs: client(transport=transport, **kwargs))
+    p = GmailProvider(SimpleNamespace(), SimpleNamespace())
+    p._token = AsyncMock(return_value='synthetic-token')
+    assert await p._request('GET', '/messages/m1') is None
+    assert len(calls) == 1
