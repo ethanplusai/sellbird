@@ -17,6 +17,15 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **A site's page count no longer comes from its sitemap index.** Most
+  WordPress SEO plugins serve `sitemap.xml` as an index of other sitemaps, and
+  Sellbird counted those as pages, so a 90-page site read as 2 and the Writer
+  told the business its site was tiny. Sellbird now follows the index to its
+  child sitemaps on the same site (up to 10) and counts their pages. When a
+  child can't be read it records no count, never a low one. Content freshness
+  comes from the pages' dates too. Profile a company again to replace an old
+  count.
+
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All
