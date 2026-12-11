@@ -12,12 +12,14 @@ import csv
 import io
 
 from sellbird.config import ComplianceConfig, live_do_not_contact
+from sellbird.contacts import phones_for
 from sellbird.fit import company_fit, current_roles
 from sellbird.gate import do_not_contact_match
 
 COLUMNS = [
     "company", "website", "sector", "area", "fit", "why_selected",
-    "status", "why_not_contacted", "contacts", "contact_form", "hiring",
+    "status", "why_not_contacted", "contacts", "phone", "phone_type", "whatsapp",
+    "site_emails", "instagram", "whatsapp_button", "contact_form", "hiring",
     "found_via", "first_found",
 ]
 LIVE = {"new", "queued"}
@@ -114,7 +116,9 @@ async def build_register(query_db, config, company_id: str | None = None) -> lis
     observations = await query_db(
         "SELECT company_id, signal_code, value_text, value_num, observed_at FROM observations "
         "WHERE signal_code IN "
-        "('DECISION_MAKER_TITLE', 'CONTACT_FORM_URL', 'HIRING_ROLE')" + one.format(col="company_id"), args)
+        "('DECISION_MAKER_TITLE', 'CONTACT_FORM_URL', 'HIRING_ROLE', 'WHATSAPP_NUMBER', "
+        "'PHONE_LANDLINE', 'SITE_EMAIL', 'INSTAGRAM_URL', 'WHATSAPP_WIDGET')"
+        + one.format(col="company_id") + " ORDER BY observed_at DESC", args)
     by_p: dict[str, list] = {}
     by_o: dict[str, list] = {}
     by_obs: dict[str, list] = {}
@@ -132,6 +136,9 @@ async def build_register(query_db, config, company_id: str | None = None) -> lis
         fit, reasons = company_fit(c, ps, obs, config, dnc)
         status, why = company_status(c, ps, by_o.get(cid, []), obs, dnc, send_to_risky)
         sector, area = c.get("industry") or "", c.get("location") or ""
+        phone, ptype, whatsapp = phones_for(c, obs)
+        if whatsapp and status in ("Not contacted", "Not processed yet"):
+            why += " WhatsApp number on file (Sellbird doesn't message WhatsApp yet)."
         found = f"Found via {c['source']}" if c.get("source") else ""
         rows.append({
             # id and fit_reasons are for the dashboard; the CSV leaves them out.
@@ -146,6 +153,18 @@ async def build_register(query_db, config, company_id: str | None = None) -> lis
             "status": status,
             "why_not_contacted": why,
             "contacts": _contacts(ps),
+            "phone": phone,
+            "phone_type": ptype,
+            "whatsapp": whatsapp,
+            "site_emails": "; ".join(dict.fromkeys(
+                o["value_text"] for o in obs
+                if o.get("signal_code") == "SITE_EMAIL" and o.get("value_text"))),
+            "instagram": next((o["value_text"] for o in obs
+                               if o.get("signal_code") == "INSTAGRAM_URL"
+                               and o.get("value_text")), ""),
+            "whatsapp_button": next(
+                (("yes" if o.get("value_num") else "no") for o in obs
+                 if o.get("signal_code") == "WHATSAPP_WIDGET"), ""),
             "contact_form": next((o.get("value_text") or "" for o in obs
                                   if o.get("signal_code") == "CONTACT_FORM_URL"), ""),
             "hiring": "; ".join(dict.fromkeys(

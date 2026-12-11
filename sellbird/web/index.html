@@ -573,6 +573,24 @@
     </div>
   </div>
 
+  <div class="subhead">Data tools <span class="hint">Finding businesses and reading websites</span></div>
+  <div class="card">
+    <div class="settings-row">
+      <div>
+        <h3>Apify, Nimbleway and Sellbird</h3>
+        <p class="desc">Apify finds the businesses. Nimbleway reads websites that block Sellbird or hide their contacts. Sellbird does the rest.</p>
+        <div id="tools-status" class="rec"></div>
+      </div>
+      <div class="fields">
+        <div class="form-group"><label class="form-label" for="apify-token">Apify token <span id="apify-status" class="email-tag"></span></label>
+          <input type="password" class="form-input" id="apify-token" placeholder="Apify API token" autocomplete="off"></div>
+        <div class="form-group"><label class="form-label" for="nimble-key">Nimbleway API key <span id="nimble-status" class="email-tag"></span></label>
+          <input type="password" class="form-input" id="nimble-key" placeholder="Nimbleway API key" autocomplete="off"></div>
+        <button class="btn btn-primary btn-sm" onclick="saveDataTools()">Save data tools</button>
+      </div>
+    </div>
+  </div>
+
   <div class="subhead">Email verification <span class="hint">Strongly recommended</span></div>
   <div class="card">
     <div class="settings-row">
@@ -777,6 +795,8 @@
 </div>
 </div>
 
+<script src="/static/i18n-es.js"></script>
+<script src="/static/i18n.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

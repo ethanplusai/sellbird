@@ -161,7 +161,7 @@ function formatDate(d) {
     if (/^\d{4}-\d\d-\d\dT/.test(t) && !/[zZ]$|[+-]\d\d:?\d\d$/.test(t)) t += 'Z';  // stored UTC
     const dt = new Date(t);
     if (isNaN(dt)) return escHtml(d);
-    return dt.toLocaleString('en-US', {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+    return dt.toLocaleString(uiLocale(), {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
   } catch { return escHtml(d); }
 }
 
@@ -200,7 +200,7 @@ function relTime(d) {
   if (mins >= 60 * 24 && mins < 60 * 48) return 'Yesterday';
   const opts = {month: 'short', day: 'numeric'};
   if (dt.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
-  return dt.toLocaleDateString('en-US', opts);
+  return dt.toLocaleDateString(uiLocale(), opts);
 }
 
 function dayLabel(d) {
@@ -211,12 +211,12 @@ function dayLabel(d) {
   const diff = Math.round((today - that) / 86400000);
   if (diff === 0) return 'Today';
   if (diff === 1) return 'Yesterday';
-  return dt.toLocaleDateString('en-US', {weekday: 'long', month: 'short', day: 'numeric'});
+  return dt.toLocaleDateString(uiLocale(), {weekday: 'long', month: 'short', day: 'numeric'});
 }
 
 function timeOfDay(d) {
   const dt = parseTs(d);
-  return isNaN(dt) ? '' : dt.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
+  return isNaN(dt) ? '' : dt.toLocaleTimeString(uiLocale(), {hour: 'numeric', minute: '2-digit'});
 }
 
 // Columns of a tiny bar chart; the last day is "today".
@@ -1714,6 +1714,34 @@ async function loadSettings() {
   tag('reoon-status', data.reoon_api_key_set, 'set');
   tag('zerobounce-status', data.zerobounce_api_key_set, 'set');
   tag('hunter-status', data.hunter_api_key_set, 'set');
+  tag('apify-status', data.apify_token_set, 'set');
+  tag('nimble-status', data.nimble_api_key_set, 'set');
+  savedPh('apify-token', data.apify_token_set, 'Apify API token');
+  savedPh('nimble-key', data.nimble_api_key_set, 'Nimbleway API key');
+  loadTools();
+}
+
+async function loadTools() {
+  const el = document.getElementById('tools-status');
+  if (!el) return;
+  const tools = await api('/api/tools');
+  if (!Array.isArray(tools)) return;
+  const names = {sellbird: 'Sellbird', apify: 'Apify', nimble: 'Nimbleway'};
+  el.innerHTML = tools.map(t => '<div style="margin:6px 0"><b>' + names[t.id] + '</b> ' +
+    '<span class="email-tag ' + (t.on ? 'verified' : 'guess') + '">' + (t.on ? 'on' : 'not set up') + '</span>' +
+    '<div class="muted" style="font-size:13px">' + escHtml(t.role) +
+    (t.id === 'nimble' && t.on ? ' Requests today: ' + t.calls_today + ', in total: ' + t.calls_total + '.' : '') +
+    '</div></div>').join('');
+}
+
+function saveDataTools() {
+  const payload = {};
+  const a = document.getElementById('apify-token').value;
+  const n = document.getElementById('nimble-key').value;
+  if (a) payload.APIFY_TOKEN = a;
+  if (n) payload.NIMBLE_API_KEY = n;
+  if (!Object.keys(payload).length) { showToast('Enter at least one key first.', 'error'); return; }
+  saveEnv(payload, 'Data tools saved.').then(loadSettings);
 }
 
 function saveGmail() {
@@ -2540,6 +2568,18 @@ async function loadCompanies() {
   renderCompaniesPage(_companiesPage);
 }
 
+// Small tags for the ways to reach a company: WhatsApp, landline, email, Instagram.
+function reachChips(c) {
+  const chip = (t, title) => '<span class="tag" title="' + escHtml(title) + '">' + t + '</span> ';
+  let out = '';
+  if (c.whatsapp) out += chip('WhatsApp', c.whatsapp);
+  else if (c.reg_phone && c.phone_type === 'LANDLINE') out += chip('Phone', c.reg_phone);
+  const emails = (c.site_emails || '').split(';').map(x => x.trim()).filter(Boolean);
+  if (emails.length) out += chip('Email' + (emails.length > 1 ? ' ×' + emails.length : ''), emails.join(', '));
+  if (c.instagram) out += chip('Instagram', c.instagram);
+  return out;
+}
+
 function renderCompaniesPage(page) {
   const el = document.getElementById('companies-list');
   const data = _companies;
@@ -2549,7 +2589,9 @@ function renderCompaniesPage(page) {
   let html = '<div class="table-card"><table class="nowrap"><thead><tr><th>Company</th>' +
     '<th title="Company fit, 0-100: sector, decision maker, reachability, buying signal. Hover a score for why.">Fit</th>' +
     '<th title="Hover a status for why the company was or wasn\'t contacted">Status</th>' +
-    '<th>Industry</th><th>Location</th><th class="num">Contacts</th><th>Added</th></tr></thead><tbody>';
+    '<th>Industry</th><th>Location</th>' +
+    '<th title="How to reach them: WhatsApp number, landline, emails from their site, Instagram">Reach</th>' +
+    '<th class="num">Contacts</th><th>Added</th></tr></thead><tbody>';
   data.slice(start, start + COMPANIES_PER_PAGE).forEach((c, j) => {
     const i = start + j;
     const website = c.website || (c.domain ? 'https://' + c.domain : '');
@@ -2566,6 +2608,7 @@ function renderCompaniesPage(page) {
       '<td title="' + escHtml(c.register_why || '') + '">' + escHtml(c.register_status || '') + '</td>' +
       '<td>' + (c.industry ? '<span class="tag">' + escHtml(c.industry) + '</span>' : '') + '</td>' +
       '<td>' + escHtml(c.location) + '</td>' +
+      '<td>' + reachChips(c) + '</td>' +
       '<td class="num">' + (c.contact_count || 0) + '</td>' +
       '<td class="muted">' + relTime(c.created_at) + '</td></tr>';
   });
@@ -2604,7 +2647,7 @@ function companyInfoCard(company, profile) {
   ).join('<br>');
   const people = by('DECISION_MAKER_TITLE').length ? by('DECISION_MAKER_TITLE') : by('CONTACT_FOUND');
   const form = by('CONTACT_FORM_URL')[0];
-  const shown = new Set(['DECISION_MAKER_TITLE', 'CONTACT_FOUND', 'CONTACT_FORM_URL', 'HIRING_ROLE', 'FOUND_IN_SERP', 'TECH_STACK']);
+  const shown = new Set(['DECISION_MAKER_TITLE', 'CONTACT_FOUND', 'CONTACT_FORM_URL', 'HIRING_ROLE', 'FOUND_IN_SERP', 'TECH_STACK', 'WHATSAPP_NUMBER', 'PHONE_LANDLINE', 'SITE_EMAIL', 'INSTAGRAM_URL', 'WHATSAPP_WIDGET']);
   const other = Object.values(latest).filter(o => !shown.has(o.signal_code));
   let html = '<div class="card" style="margin-bottom:16px"><div class="card-head"><h3>' + escHtml(c.name || c.domain) + '</h3>' +
     '<span class="meta">' + (typeof company.fit === 'number' ? 'Fit ' + company.fit + ' / 100' : '') + '</span></div>' +
@@ -2615,6 +2658,11 @@ function companyInfoCard(company, profile) {
     row('Why selected', escHtml(reg.why_selected || (company.fit_reasons || []).join(' · '))) +
     row('Status', '<b>' + escHtml(reg.status || company.register_status || '') + '</b>' +
       (reg.why_not_contacted || company.register_why ? ': ' + escHtml(reg.why_not_contacted || company.register_why) : '')) +
+    row('Phone', escHtml(reg.phone || '') + (reg.phone_type ? ' <span class="muted">(' + escHtml(reg.phone_type.toLowerCase()) + ')</span>' : '')) +
+    row('WhatsApp', escHtml(reg.whatsapp || '') +
+      (reg.whatsapp_button === 'yes' ? ' <span class="muted">· WhatsApp button on their site</span>' : '')) +
+    row('Emails on site', escHtml(reg.site_emails || '').split('; ').join('<br>')) +
+    row('Instagram', reg.instagram ? link(reg.instagram, reg.instagram.replace(/^https?:\/\/(www\.)?instagram\.com\//, '@').replace(/\/$/, '')) : '') +
     row('People named on site', list(people, 8)) +
     row('Contact form', form ? link(form.value_text, form.value_text) : '') +
     row('Hiring', list(by('HIRING_ROLE'), 6)) +
@@ -4248,6 +4296,11 @@ function setupHtml(st, engine, mode, setup) {
         [['auto', 'Match your computer', 'monitor'], ['light', 'Light', 'sun'], ['dark', 'Dark', 'moon']].map(t =>
           '<button type="button" data-theme-opt="' + t[0] + '" onclick="setTheme(\'' + t[0] + '\')" title="' + t[1] +
           '" aria-label="' + t[1] + '">' + icon(t[2]) + '</button>').join('') + '</div></div>' +
+      '<div class="row"><div class="grow"><p class="t">Language</p><p class="s">Spanish or English</p></div>' +
+      '<div class="theme-switch" role="group" aria-label="Language">' +
+        [['es', 'Español'], ['en', 'English']].map(l =>
+          '<button type="button" data-lang-opt="' + l[0] + '" onclick="setLanguage(\'' + l[0] + '\')" ' +
+          'aria-pressed="' + (document.documentElement.lang === l[0]) + '">' + l[1] + '</button>').join('') + '</div></div>' +
       '<div class="row"><div class="grow"><a class="follow-link" href="https://x.com/sellbirdagent" target="_blank" rel="noopener" ' +
         'title="News and updates on X">' + icon('x') + '<span>Follow @sellbirdagent for releases and the roadmap</span></a></div></div></div>') +
     sec('su-suite', 'Everything Sellbird does', '<div class="w">' +

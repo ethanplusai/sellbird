@@ -629,6 +629,7 @@ async def get_settings():
         "IMAP_HOST", "IMAP_PORT", "IMAP_USERNAME", "IMAP_PASSWORD",
         "M365_CLIENT_ID", "M365_TENANT_ID",
         "REOON_API_KEY", "ZEROBOUNCE_API_KEY", "HUNTER_API_KEY",
+        "APIFY_TOKEN", "NIMBLE_API_KEY",
     ]
     for key in all_keys:
         if key not in env_vars:
@@ -668,7 +669,38 @@ async def get_settings():
         "reoon_api_key_set": is_set("REOON_API_KEY"),
         "zerobounce_api_key_set": is_set("ZEROBOUNCE_API_KEY"),
         "hunter_api_key_set": is_set("HUNTER_API_KEY"),
+        "apify_token_set": is_set("APIFY_TOKEN"),
+        "nimble_api_key_set": is_set("NIMBLE_API_KEY"),
     }
+
+
+@app.get("/api/tools")
+async def get_tools():
+    """The tools Sellbird works with, what each does here, and whether it is on."""
+    from sellbird.integrations import nimble
+    env_vars = _read_env_file()
+
+    def on(k):
+        return bool((env_vars.get(k) or os.getenv(k, "")).strip())
+
+    page_reader = "fallback"
+    try:
+        from sellbird.config import load_config
+        page_reader = getattr(load_config().icp, "page_reader", "fallback")
+    except Exception as e:
+        logger.warning(f"Tools: config unavailable: {e}")
+    use = nimble.usage()
+    return [
+        {"id": "sellbird", "on": True,
+         "role": "Reads each website, scores the fit, finds and checks emails, writes the drafts, and waits for your approval."},
+        {"id": "apify", "on": on("APIFY_TOKEN"),
+         "role": "Finds businesses on Google Maps with their phone, rating and website."},
+        {"id": "nimble", "on": on("NIMBLE_API_KEY"), "mode": page_reader,
+         "role": ("Reads websites that block Sellbird or that load their contacts with JavaScript."
+                  + (" Used on every company's homepage." if page_reader == "always"
+                     else " Used only when a site blocks Sellbird.")),
+         "calls_today": use["today"].get("calls", 0), "calls_total": use["total_calls"]},
+    ]
 
 
 @app.post("/api/settings/env")
@@ -688,7 +720,8 @@ async def save_env_settings(request: Request):
                      "SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD",
                      "IMAP_HOST", "IMAP_PORT", "IMAP_USERNAME", "IMAP_PASSWORD",
                      "M365_CLIENT_ID", "M365_TENANT_ID",
-                     "REOON_API_KEY", "ZEROBOUNCE_API_KEY", "HUNTER_API_KEY"]:
+                     "REOON_API_KEY", "ZEROBOUNCE_API_KEY", "HUNTER_API_KEY",
+                     "APIFY_TOKEN", "NIMBLE_API_KEY"]:
             if key in data and data[key] is not None:
                 value = data[key]
                 if isinstance(value, bool) or not isinstance(value, (str, int, float)):
@@ -969,6 +1002,18 @@ async def test_instantly(request: Request):
 COMPANIES_TAB_LIMIT = 2000
 
 
+@app.get("/api/ui")
+async def get_ui():
+    """The dashboard's default language, from writer.language."""
+    lang = "en"
+    try:
+        from sellbird.config import load_config
+        lang = getattr(load_config().writer, "language", "en") or "en"
+    except Exception as e:
+        logger.warning(f"UI language unavailable: {e}")
+    return {"language": "es" if str(lang).lower().startswith("es") else "en"}
+
+
 @app.get("/api/companies")
 async def get_companies():
     """Companies with contact counts, fit score and register status, best fit first."""
@@ -986,6 +1031,9 @@ async def get_companies():
             if r:
                 c["fit"], c["fit_reasons"] = r["fit"], r["fit_reasons"]
                 c["register_status"], c["register_why"] = r["status"], r["why_not_contacted"]
+                c["reg_phone"], c["phone_type"], c["whatsapp"] = r["phone"], r["phone_type"], r["whatsapp"]
+                c["site_emails"], c["instagram"] = r["site_emails"], r["instagram"]
+                c["whatsapp_button"] = r["whatsapp_button"]
         rows.sort(key=lambda c: c.get("fit", 0), reverse=True)
     except Exception as e:
         # A config that won't load must not take the Companies tab down with it.

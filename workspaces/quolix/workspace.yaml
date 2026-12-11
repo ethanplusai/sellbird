@@ -1,0 +1,31 @@
+# Workspace "quolix": agentes de IA por WhatsApp para pymes inmobiliarias (Colombia).
+# `sellbird workspace apply quolix` mezcla estas secciones en la configuración que
+# Sellbird lee (sellbird.local.yaml). Solo se admiten: icp, product, persona, writer.
+# Nunca toca `channels` (envío) ni `compliance`.
+icp:
+  # Nimbleway lee también la página principal de cada empresa (una petición por
+  # empresa) para encontrar WhatsApp, correos e Instagram. Con "fallback" solo
+  # se usa cuando un sitio bloquea a Sellbird.
+  page_reader: "always"
+  industries:
+    - "inmobiliaria"
+  keyword_variants:
+    "inmobiliaria": ["finca raiz", "agencia inmobiliaria"]
+  # Pymes: sin franquicias ni cadenas grandes.
+  exclude_domains: ["houm.com", "engelvoelkers.com", "remax.com.co", "century21.com.co",
+                    "coldwellbanker.com", "kw.com", "sothebysrealty.com"]
+  exclude_names: ["Engel & Völkers", "RE/MAX", "Century 21", "Houm", "Coldwell Banker"]
+  company_size: "1-30 empleados"
+  titles: ["Gerente", "Director", "Propietario", "Gerente comercial"]
+  geography:
+    - "Chapinero, Bogotá"
+    - "Usaquén, Bogotá"
+    - "Cedritos, Bogotá"
+    - "Suba, Bogotá"
+    - "El Poblado, Medellín"
+    - "Laureles, Medellín"
+    - "Granada, Cali"
+
+writer:
+  # El panel y los correos en español.
+  language: "es"

@@ -1,0 +1,25 @@
+# Sellbird as the multi-project CRM engine, all in Docker. From the repo folder:
+#   cp crm.env.example crm.env        (then put your keys in crm.env)
+#   docker compose -f docker-compose.crm.yml up -d --build
+#   docker compose -f docker-compose.crm.yml exec crm sellbird dashboard --url
+services:
+  crm:
+    build:
+      context: .
+      dockerfile: Dockerfile.crm
+    env_file:
+      - path: crm.env      # your keys; git ignores it (see crm.env.example)
+        required: false
+    ports:
+      - "127.0.0.1:5555:5556" # dashboard, this machine only
+    volumes:
+      - crm-home:/home/appuser/crm   # data/sellbird.db, config, .env
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    restart: unless-stopped
+
+volumes:
+  crm-home:

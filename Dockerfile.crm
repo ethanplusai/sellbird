@@ -1,0 +1,57 @@
+# Sellbird as the multi-project CRM engine: the full app WITHOUT Playwright or any browser.
+# Build: docker compose -f docker-compose.crm.yml build
+FROM python:3.11-slim
+
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PIP_NO_CACHE_DIR=1 \
+    SELLBIRD_HOME=/home/appuser/crm \
+    SELLBIRD_WORKSPACES=/usr/local/share/crm/workspaces
+
+WORKDIR /build
+COPY pyproject.toml README.md ./
+COPY sellbird/ sellbird/
+COPY harvey/ harvey/
+COPY prompts/ prompts/
+COPY skills/ skills/
+COPY sellbird.yaml .env.example ./
+COPY workspaces/ /usr/local/share/crm/workspaces/
+
+# Install every dependency except playwright (only LinkedIn prospecting uses
+# it, and it is imported on demand), then the package itself without deps.
+RUN python - <<'PY' > /tmp/requirements.txt
+import tomllib
+deps = tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"]
+print("\n".join(d for d in deps if not d.lower().startswith("playwright")))
+PY
+RUN pip install -r /tmp/requirements.txt && pip install --no-deps . \
+    && pip uninstall -y playwright 2>/dev/null || true
+
+COPY scripts/crm_entry.py /usr/local/bin/crm_entry.py
+
+# curl only for the Claude CLI installer below.
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# The home (data, .env, local config) lives in a volume owned by appuser.
+RUN useradd --create-home --uid 10001 appuser \
+    && mkdir -p "$SELLBIRD_HOME" && chown -R appuser:appuser /home/appuser
+USER appuser
+
+# Claude Code CLI: Sellbird's "brain" (headless `claude -p`), signed in with
+# the user's own Claude subscription. Installed as appuser, then the build
+# checks Sellbird's isolation requirements. Sign-in happens once at runtime
+# (see docs/crm.md) and is kept in the volume.
+RUN installer="$(mktemp)" \
+    && curl -fsSL https://claude.ai/install.sh -o "$installer" \
+    && bash "$installer" \
+    && rm "$installer" \
+    && PATH="/home/appuser/.local/bin:$PATH" \
+       python -c "from sellbird.claude_runtime import check_cli; print(check_cli())"
+
+# At runtime HOME is the volume, so the CLI's login and settings persist and
+# the rest of the filesystem can stay read-only.
+ENV PATH="/home/appuser/.local/bin:$PATH" HOME=/home/appuser/crm
+WORKDIR /home/appuser/crm
+VOLUME ["/home/appuser/crm"]
+
+ENTRYPOINT ["python", "/usr/local/bin/crm_entry.py"]
+CMD ["dashboard"]

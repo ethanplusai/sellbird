@@ -11,6 +11,7 @@ import asyncio
 import ipaddress
 import socket
 from time import monotonic
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -115,6 +116,47 @@ class PublicHTTPTransport(httpx.AsyncBaseTransport):
 
     async def aclose(self) -> None:
         await self._transport.aclose()
+
+
+async def assert_public_url(url: str, *, timeout: float = 10.0) -> None:
+    """Raise ``UnsafeURLError`` unless ``url`` is a public http(s) website.
+
+    Makes no request. For handing a URL to a third-party fetcher: the same
+    scheme, host and DNS checks the transport applies, so a page on the local
+    network is never passed on.
+    """
+    parts = urlsplit((url or "").strip())
+    request = httpx.Request("GET", "http://invalid.invalid/")
+    host = (parts.hostname or "").rstrip(".").lower()
+    try:
+        port = parts.port
+    except ValueError:
+        port = -1
+    if (parts.scheme not in {"http", "https"} or not host or parts.username
+            or parts.password or "%" in host or host == "localhost"
+            or host.endswith(".localhost") or port == -1 or port == 0):
+        raise UnsafeURLError("Only public HTTP(S) websites are allowed", request=request)
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    try:
+        if literal is not None:
+            _public_address(host)
+            return
+        answers = await asyncio.wait_for(
+            asyncio.get_running_loop().getaddrinfo(
+                host, port or 443, type=socket.SOCK_STREAM),
+            timeout=timeout,
+        )
+        if not answers:
+            raise ValueError("DNS returned no addresses")
+        for row in answers:
+            _public_address(row[4][0])
+    except ValueError as exc:
+        raise UnsafeURLError("Website resolves to a non-public destination", request=request) from exc
+    except (asyncio.TimeoutError, OSError) as exc:
+        raise UnsafeURLError("Website could not be resolved", request=request) from exc
 
 
 def public_http_client(

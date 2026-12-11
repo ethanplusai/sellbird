@@ -1,0 +1,13 @@
+# Configuración de gitleaks: reglas por defecto + reglas para nuestros proveedores.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "apify-token"
+description = "Token de Apify"
+regex = '''apify_api_[A-Za-z0-9]{20,}'''
+keywords = ["apify_api_"]
+
+[allowlist]
+description = "Fixtures y docs con datos ficticios"
+paths = ['''tests/fixtures/''', '''specs/''']

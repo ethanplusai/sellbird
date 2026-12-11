@@ -217,6 +217,54 @@ def cmd_dashboard(args):
         sys.exit(2)
 
 
+def cmd_workspace(args):
+    """sellbird workspace list | apply NAME"""
+    from sellbird.config import ConfigError
+    from sellbird import workspaces
+    try:
+        if args.action == "list":
+            names = workspaces.list_workspaces()
+            print("\n  Workspaces: " + (", ".join(names) if names else "none") + "\n")
+            return
+        if not args.name:
+            print("\n  Usage: sellbird workspace apply NAME\n")
+            raise SystemExit(2)
+        target = workspaces.apply_workspace(args.name)
+    except ConfigError as e:
+        print(f"\n  {e}\n")
+        raise SystemExit(1)
+    print(f"\n  Applied workspace {args.name!r} to {target}.")
+    print("  Next: sellbird discover --provider apify_maps --estimate\n")
+
+
+def _print_tools():
+    """The tools Sellbird works with, whether each is set up, and what it does."""
+    import os
+    from sellbird.config import load_config, load_env
+    from sellbird.integrations import nimble
+
+    load_env()
+    try:
+        mode = load_config().icp.page_reader
+    except Exception:
+        mode = "fallback"
+    use = nimble.usage()
+    on = lambda k: "on " if os.environ.get(k, "").strip() else "off"  # noqa: E731
+    print("\n  Tools")
+    print("  " + "=" * 40)
+    print("  Sellbird  on   reads sites, scores fit, finds emails, writes drafts for your approval")
+    print(f"  Apify     {on('APIFY_TOKEN')}  finds businesses on Google Maps (APIFY_TOKEN)")
+    print(f"  Nimble    {on('NIMBLE_API_KEY')}  reads blocked or JavaScript sites (NIMBLE_API_KEY), "
+          f"mode: {mode}")
+    if os.environ.get("NIMBLE_API_KEY", "").strip():
+        print(f"            requests today {use['today'].get('calls', 0)}, total {use['total_calls']}")
+    print()
+
+
+def cmd_tools(args):
+    _print_tools()
+
+
 def cmd_status(args):
     """Show current pipeline status."""
     from sellbird.state import StateManager
@@ -226,6 +274,7 @@ def cmd_status(args):
         await state.init_db()
         summary = await state.get_state_summary()
 
+        _print_tools()
         print("\n  Sellbird Pipeline Status")
         print("  " + "=" * 40)
         by_status = summary.get("prospects") or {}
@@ -425,6 +474,25 @@ def cmd_usage(args):
     asyncio.run(_usage())
 
 
+def _companies_prune(args, db_path):
+    from sellbird.config import load_config
+    from sellbird.prune import prune_companies
+
+    res = prune_companies(db_path, load_config().icp, apply=args.apply,
+                          extra_domains=args.domain or [], extra_names=args.name or [])
+    verb = "Deleted" if res.applied else "Would delete"
+    print(f"\n  {verb} {len(res.delete)} compan{'y' if len(res.delete) == 1 else 'ies'} with no contacts:")
+    for it in res.delete:
+        print(f"    - {it['name'] or it['domain']} ({it['domain'] or 'no website'})")
+    verb = "Suppressed" if res.applied else "Would suppress"
+    print(f"  {verb} {len(res.suppress)} with contacts (kept, never emailed):")
+    for it in res.suppress:
+        print(f"    - {it['name'] or it['domain']} ({it['domain'] or 'no website'})")
+    if not res.applied and (res.delete or res.suppress):
+        print("\n  Nothing changed. Run again with --apply to do it.")
+    print()
+
+
 def cmd_companies(args):
     """Write the company register to a CSV and summarise it."""
     from collections import Counter
@@ -437,6 +505,8 @@ def cmd_companies(args):
     if not DB_PATH.exists():
         print("\n  No database yet: run 'sellbird discover' or 'sellbird run' first.\n")
         return
+    if getattr(args, "action", "export") == "prune":
+        return _companies_prune(args, DB_PATH)
     rows = asyncio.run(build_register(sqlite_query(DB_PATH), load_config()))
     out = Path(args.out) if args.out else (
         PROJECT_ROOT / "data" / "exports" / f"company-register-{date.today():%Y-%m-%d}.csv")
@@ -588,6 +658,9 @@ def cmd_profile(args):
     from sellbird.state import StateManager
     from sellbird.pipeline import run_profile_stage
 
+    from sellbird.config import load_env
+    load_env()      # reads .env so an optional NIMBLE_API_KEY is seen
+
     async def _profile():
         state = StateManager()
         await state.init_db()
@@ -636,6 +709,8 @@ def cmd_discover(args):
                           + (f" {m['signup_tag']}" if m.get("signup_tag") else ""))
                 if m["caveat"]:
                     print(f"    Note: {m['caveat']}")
+            print("\n  Nimbleway is not a discovery source: it reads each business's website "
+                  "afterwards (see 'sellbird tools').")
             print("\n  Run one with: sellbird discover --provider <key> --estimate\n")
             return
 
@@ -1378,6 +1453,13 @@ def main():
                      help="Print the unlock link (with its token) and exit")
     sub.set_defaults(func=cmd_dashboard)
 
+    # sellbird workspace
+    sub = subparsers.add_parser(
+        "workspace", help="List or apply a project workspace (icp, product, persona, writer)")
+    sub.add_argument("action", choices=["list", "apply"])
+    sub.add_argument("name", nargs="?", default="", help="Workspace name, e.g. quolix")
+    sub.set_defaults(func=cmd_workspace)
+
     # sellbird status
     sub = subparsers.add_parser("status", help="Show pipeline status")
     sub.add_argument(
@@ -1386,6 +1468,10 @@ def main():
              "and login; Claude: CLI isolation flags; no model call)",
     )
     sub.set_defaults(func=cmd_status)
+
+    # sellbird tools
+    sub = subparsers.add_parser("tools", help="Show Sellbird, Apify and Nimbleway: what each does and whether it is on")
+    sub.set_defaults(func=cmd_tools)
 
     # sellbird export
     sub = subparsers.add_parser(
@@ -1405,7 +1491,12 @@ def main():
     sub = subparsers.add_parser(
         "companies", help="Export the company register: every company, why it fits, and why it wasn't contacted"
     )
+    sub.add_argument("action", nargs="?", choices=["export", "prune"], default="export",
+                     help="export (default) writes the CSV; prune removes companies the filters now exclude")
     sub.add_argument("--out", default="", help="Output file (default: data/exports/company-register-<date>.csv)")
+    sub.add_argument("--apply", action="store_true", help="prune: do it (default is a dry run that only lists)")
+    sub.add_argument("--domain", action="append", help="prune: also exclude this domain (repeatable)")
+    sub.add_argument("--name", action="append", help="prune: also exclude names containing this text (repeatable)")
     sub.set_defaults(func=cmd_companies)
 
     # sellbird gmail auth|test

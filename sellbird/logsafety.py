@@ -20,12 +20,23 @@ _SECRET_PARAM = re.compile(
     re.IGNORECASE,
 )
 
+# International phone numbers (+57 300 123 4567): people's numbers don't belong
+# in a log. Only "+"-prefixed numbers, so ids and timestamps are left alone.
+_PHONE = re.compile(r"(?<![\w+])\+\d[\d ().-]{7,}\d")
+
 MASK = "***"
 
 
+def mask_phone(value: str) -> str:
+    """+573001234567 -> +57300***4567"""
+    digits = re.sub(r"\D", "", value)
+    return f"+{digits[:5]}{MASK}{digits[-4:]}" if len(digits) >= 10 else MASK
+
+
 def redact(text: str) -> str:
-    """Mask the values of secret-looking query parameters in text."""
-    return _SECRET_PARAM.sub(lambda m: m.group(1) + MASK, text)
+    """Mask secret-looking query values and phone numbers in text."""
+    text = _SECRET_PARAM.sub(lambda m: m.group(1) + MASK, text)
+    return _PHONE.sub(lambda m: mask_phone(m.group(0)), text)
 
 
 def quiet_http_loggers() -> None:

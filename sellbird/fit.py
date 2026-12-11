@@ -99,11 +99,23 @@ def company_fit(company: dict, prospects: list[dict], observations: list[dict],
         score += best
         label = {25: "verified email", 12: "risky email", 5: "guessed email"}[best]
         reasons.append(label)
-    elif any(o.get("signal_code") == "CONTACT_FORM_URL" for o in observations):
-        score += 5
-        reasons.append("contact form only")
     else:
-        reasons.append("no way to reach yet")
+        from sellbird.contacts import phones_for
+        form = any(o.get("signal_code") == "CONTACT_FORM_URL" for o in observations)
+        _phone, ptype, whatsapp = phones_for(company, observations)
+        landline = ptype == "LANDLINE" or any(
+            o.get("signal_code") == "PHONE_LANDLINE" for o in observations)
+        if form:
+            score += 5
+            reasons.append("contact form only" if not (whatsapp or landline) else "contact form")
+        if whatsapp:
+            score += 5
+            reasons.append("WhatsApp-capable mobile number")
+        elif landline:
+            score += 3
+            reasons.append("landline only" if not form else "landline")
+        if not (form or whatsapp or landline):
+            reasons.append("no way to reach yet")
 
     terms = _hiring_terms(icp)
     roles = current_roles(observations)

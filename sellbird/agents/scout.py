@@ -345,7 +345,15 @@ class Scout:
                 last_status = resp.status_code
                 if resp.status_code in (200, 202, 403, 429, 503) and self._looks_blocked(
                         getattr(resp, "text", "") or "", resp.status_code):
-                    # A bot challenge won't clear on retry: note it and stop.
+                    # A bot challenge won't clear on retry. Optionally let
+                    # Nimbleway read a plain GET from its own network.
+                    if method == "GET" and json_body is None:
+                        from sellbird.integrations import nimble
+                        html = await nimble.fallback_html(url)
+                        if html and not self._looks_blocked(html, 200):
+                            return httpx.Response(
+                                200, text=html, request=httpx.Request("GET", url))
+                    # Otherwise note it and stop.
                     self.__dict__.setdefault("_challenged", set()).add(self._host(url))
                     logger.debug(f"Fetch got a bot challenge ({resp.status_code}) for {url[:80]}")
                     return None

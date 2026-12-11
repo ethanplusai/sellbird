@@ -7,6 +7,54 @@ minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **Dashboard in Spanish**: a Language switch under Set up (Español / English), kept in the
+  browser. With none chosen, `writer.language` decides (`es` in the Quolix workspace).
+  Translations are a dictionary of the text on screen (`sellbird/web/i18n-es.js`); anything
+  not in it stays in English, and dates and times follow the language.
+- **Nimbleway as a visible tool**: `sellbird tools` (also at the top of `sellbird status`)
+  lists Sellbird, Apify and Nimbleway, what each does and whether it is on; the
+  dashboard's Sending and keys screen has a Data tools card to set both keys and see
+  Nimbleway's request count (`/api/tools`). New `icp.page_reader: always` also reads
+  every company's homepage through Nimbleway (default `fallback`: only blocked sites);
+  the Quolix workspace uses `always`.
+- **Reach column and detail rows in the dashboard's Companies view**: WhatsApp,
+  landline, site emails and Instagram now show in the list and on each company's
+  card, not only in the CSV.
+- **`sellbird companies prune`**: applies today's discovery filters (junk domains,
+  `icp.exclude_domains`, `icp.exclude_names`, plus `--domain` / `--name`) to companies
+  already stored. Dry run by default; `--apply` deletes those with no contacts and
+  suppresses the domain of those that have contacts.
+- Colombian 8-digit numbers (`+57 1 7454111`) now normalise to `+57 601…` landlines, and
+  7-digit local numbers get their area code when the city is known.
+- **Ways to reach a business, read from its own site**: a WhatsApp-capable mobile
+  (wa.me links, `tel:` links, footer), landline, published email, Instagram and
+  whether the site has a WhatsApp button (new signals `WHATSAPP_NUMBER`,
+  `PHONE_LANDLINE`, `SITE_EMAIL`, `INSTAGRAM_URL`, `WHATSAPP_WIDGET`). Profiling tries the
+  homepage, then the contact page, then (with `NIMBLE_API_KEY`, only if both gave
+  nothing) a Nimbleway-rendered copy. The company register gains `phone`,
+  `phone_type`, `whatsapp`, `site_emails`, `instagram` and `whatsapp_button`, and a
+  mobile number counts as a way to reach a company in its fit score.
+- **`icp.exclude_domains` / `icp.exclude_names`** keep chains and franchises out of
+  discovery, and property portals are filtered as directories.
+
+- **`sellbird workspace list | apply NAME`**: loads a project's `icp`, `product`,
+  `persona` and `writer` from `workspaces/NAME/workspace.yaml` into
+  `sellbird.local.yaml`. It can never change sending or compliance settings.
+
+- **Nimbleway as an optional page reader** (`NIMBLE_API_KEY`): a site that
+  answers with a bot challenge is read through Nimbleway instead of being
+  marked blocked. The URL is checked against the public-website boundary first.
+- **Claude CLI in the CRM image**, signed in once into the persistent volume.
+- Phone numbers (`+57...`) are masked in Sellbird's log.
+
+- **Apify Google Maps discovery provider** (`apify_maps`), with LATAM phone
+  normalisation to E.164 (`sellbird/phones.py`). Set `APIFY_TOKEN` in `.env`.
+- **Docker image for the CRM engine without Playwright** (`Dockerfile.crm`,
+  `docker-compose.crm.yml`), with the dashboard published to this machine
+  only. See `docs/crm.md` and `specs/`.
+
 ### Fixed
 
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading

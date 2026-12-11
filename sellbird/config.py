@@ -84,6 +84,16 @@ class ICPConfig(BaseModel):
     # Each variant runs in every city alongside the industry itself, so the
     # estimate grows with it. Empty → each industry is its own one search.
     keyword_variants: dict[str, list[str]] = {}
+    # Businesses that match the search but are not the customer: portals,
+    # franchises, chains. A domain (or its subdomain) or a name fragment, case
+    # ignored. Counted with the directories Discover already filters out.
+    exclude_domains: list[str] = []
+    exclude_names: list[str] = []
+    # How websites are read to find contacts. "fallback": Sellbird reads them
+    # itself and asks Nimbleway only when a site blocks it. "always": the
+    # homepage and contact page of every company are also read through
+    # Nimbleway (needs NIMBLE_API_KEY; one request per page).
+    page_reader: str = "fallback"
 
 
 class WarmupConfig(BaseModel):
@@ -749,6 +759,9 @@ class BrainConfig(BaseModel):
 
 
 class WriterConfig(BaseModel):
+    # The language of the dashboard (es or en) until someone picks one in this
+    # browser, and of the emails Sellbird writes.
+    language: str = "en"
     # Run every draft through one extra editing-only brain call using the
     # Humanizer skill's instructions (~/.claude/skills/humanizer/SKILL.md,
     # or SELLBIRD_HUMANIZER_SKILL). Off by default: installing the skill for
@@ -936,6 +949,9 @@ class EnvConfig(BaseModel):
     serper_api_key: str = ""
     scavio_api_key: str = ""
     tinyfish_api_key: str = ""
+    apify_token: str = ""
+    apify_country_code: str = ""   # ISO code Apify searches in; default co
+    nimble_api_key: str = ""
     reoon_api_key: str = ""
     zerobounce_api_key: str = ""
     # Native mail providers (channels.email.provider: gmail | smtp)
@@ -1081,6 +1097,9 @@ def load_env() -> EnvConfig:
         hunter_api_key=os.getenv("HUNTER_API_KEY", "").strip(),
         serper_api_key=os.getenv("SERPER_API_KEY", "").strip(),
         scavio_api_key=os.getenv("SCAVIO_API_KEY", "").strip(),
+        apify_token=os.getenv("APIFY_TOKEN", "").strip(),
+        apify_country_code=os.getenv("APIFY_COUNTRY_CODE", "").strip(),
+        nimble_api_key=os.getenv("NIMBLE_API_KEY", "").strip(),
         tinyfish_api_key=os.getenv("TINYFISH_API_KEY", "").strip(),
         reoon_api_key=os.getenv("REOON_API_KEY", "").strip(),
         zerobounce_api_key=os.getenv("ZEROBOUNCE_API_KEY", "").strip(),

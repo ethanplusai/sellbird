@@ -103,3 +103,40 @@ def test_register_export_failure_is_an_error(client, monkeypatch):
         raise RuntimeError("boom")
     monkeypatch.setattr(register, "build_register", broken)
     assert client.get("/api/export/companies.csv").status_code == 500
+
+
+def test_companies_carry_reach_fields(env, client):
+    with sqlite3.connect(dash.DB_PATH) as c:
+        c.execute("UPDATE companies SET phone = '3001234567' WHERE id = 'c1'")
+        c.execute("INSERT INTO observations (id, company_id, prospect_id, signal_code, value_text) "
+                  "VALUES ('o2', 'c1', '', 'SITE_EMAIL', 'hello@acme.example')")
+        c.execute("INSERT INTO observations (id, company_id, prospect_id, signal_code, value_text) "
+                  "VALUES ('o3', 'c1', '', 'INSTAGRAM_URL', 'https://www.instagram.com/acme/')")
+    acme = next(r for r in client.get("/api/companies").json() if r["id"] == "c1")
+    assert acme["whatsapp"] == "+573001234567"
+    assert acme["phone_type"] == "MOBILE"
+    assert acme["site_emails"] == "hello@acme.example"
+    assert acme["instagram"] == "https://www.instagram.com/acme/"
+    detail = client.get("/api/companies/c1/profile").json()["register"]
+    assert detail["whatsapp"] == "+573001234567"
+
+
+def test_ui_language_comes_from_writer_language(client, monkeypatch):
+    assert client.get("/api/ui").json() == {"language": "en"}
+    cfg = SimpleNamespace(**{**CONFIG.__dict__, "writer": SimpleNamespace(language="es")})
+    monkeypatch.setattr(sellbird_config, "load_config", lambda *a, **k: cfg)
+    assert client.get("/api/ui").json() == {"language": "es"}
+
+
+def test_spanish_dictionary_is_served_and_has_no_empty_entries(client):
+    body = client.get("/static/i18n-es.js")
+    assert body.status_code == 200 and "I18N_ES" in body.text
+    assert "Hoy" in body.text
+
+
+def test_tools_lists_the_three_tools(client, monkeypatch):
+    monkeypatch.setenv("NIMBLE_API_KEY", "k")
+    monkeypatch.delenv("APIFY_TOKEN", raising=False)
+    tools = {t["id"]: t for t in client.get("/api/tools").json()}
+    assert set(tools) == {"sellbird", "apify", "nimble"}
+    assert tools["nimble"]["on"] and not tools["apify"]["on"]

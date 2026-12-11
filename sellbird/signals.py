@@ -384,6 +384,66 @@ SIGNAL_CATALOG: list[dict] = [
         "cost_note": "free (site HTML)",
         "confidence_floor": 0.0,
     },
+    {
+        "code": "WHATSAPP_NUMBER",
+        "label": "WhatsApp number",
+        "description": (
+            "A mobile number the business publishes (a wa.me link, a tel: link "
+            "or its footer), in international format. In much of Latin America "
+            "small businesses are reached on WhatsApp far more than by email."
+        ),
+        "category": "verification",
+        "value_type": "text",
+        "collector": "profile",
+        "cost_note": "free (site HTML)",
+        "confidence_floor": 0.0,
+    },
+    {
+        "code": "PHONE_LANDLINE",
+        "label": "Landline number",
+        "description": "A landline the business publishes, in international format.",
+        "category": "verification",
+        "value_type": "text",
+        "collector": "profile",
+        "cost_note": "free (site HTML)",
+        "confidence_floor": 0.0,
+    },
+    {
+        "code": "SITE_EMAIL",
+        "label": "Email published on the site",
+        "description": (
+            "An address the business itself publishes (a mailto link or the "
+            "page text). Not verified: the verifier still decides whether it is sent to."
+        ),
+        "category": "verification",
+        "value_type": "text",
+        "collector": "profile",
+        "cost_note": "free (site HTML)",
+        "confidence_floor": 0.0,
+    },
+    {
+        "code": "INSTAGRAM_URL",
+        "label": "Instagram profile",
+        "description": "The business's own Instagram profile, linked from its site.",
+        "category": "verification",
+        "value_type": "text",
+        "collector": "profile",
+        "cost_note": "free (site HTML)",
+        "confidence_floor": 0.0,
+    },
+    {
+        "code": "WHATSAPP_WIDGET",
+        "label": "WhatsApp chat button on the site",
+        "description": (
+            "1 when the site has a WhatsApp button or chat widget, 0 when it "
+            "has none. Without one, visitors have no instant way to write."
+        ),
+        "category": "profile",
+        "value_type": "bool",
+        "collector": "profile",
+        "cost_note": "free (site HTML)",
+        "confidence_floor": 0.0,
+    },
 ]
 
 
