@@ -629,6 +629,7 @@ async def get_settings():
         "IMAP_HOST", "IMAP_PORT", "IMAP_USERNAME", "IMAP_PASSWORD",
         "M365_CLIENT_ID", "M365_TENANT_ID",
         "REOON_API_KEY", "ZEROBOUNCE_API_KEY", "HUNTER_API_KEY",
+        "GEMINI_API_KEY",
     ]
     for key in all_keys:
         if key not in env_vars:
@@ -668,6 +669,7 @@ async def get_settings():
         "reoon_api_key_set": is_set("REOON_API_KEY"),
         "zerobounce_api_key_set": is_set("ZEROBOUNCE_API_KEY"),
         "hunter_api_key_set": is_set("HUNTER_API_KEY"),
+        "gemini_api_key_set": is_set("GEMINI_API_KEY"),
     }
 
 
@@ -688,7 +690,8 @@ async def save_env_settings(request: Request):
                      "SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD",
                      "IMAP_HOST", "IMAP_PORT", "IMAP_USERNAME", "IMAP_PASSWORD",
                      "M365_CLIENT_ID", "M365_TENANT_ID",
-                     "REOON_API_KEY", "ZEROBOUNCE_API_KEY", "HUNTER_API_KEY"]:
+                     "REOON_API_KEY", "ZEROBOUNCE_API_KEY", "HUNTER_API_KEY",
+                     "GEMINI_API_KEY"]:
             if key in data and data[key] is not None:
                 value = data[key]
                 if isinstance(value, bool) or not isinstance(value, (str, int, float)):
@@ -712,7 +715,7 @@ async def save_env_settings(request: Request):
                 return {"success": False, "message": "Could not write .env file."}
             # The sign-in clients take effect now, so the Inboxes tab can sign in
             # without a restart (load_dotenv never overwrites a value already set).
-            for key in ("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "M365_CLIENT_ID", "M365_TENANT_ID"):
+            for key in ("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "M365_CLIENT_ID", "M365_TENANT_ID", "GEMINI_API_KEY"):
                 if key in updates:
                     os.environ[key] = updates[key]
     return {"success": True}
@@ -1292,11 +1295,12 @@ async def get_stats():
         # get_usage_today use date.today()); SQLite's date('now') is UTC and
         # can select a different day's counts on either side of UTC midnight.
         usage = await query_db(
-            "SELECT claude_calls, codex_calls FROM usage_log WHERE date = ?",
+            "SELECT claude_calls, codex_calls, gemini_calls FROM usage_log WHERE date = ?",
             (date.today().isoformat(),),
         )
         usage_today = (usage[0]["claude_calls"] or 0) if usage else 0
         codex_today = (usage[0]["codex_calls"] or 0) if usage else 0
+        gemini_today = (usage[0]["gemini_calls"] or 0) if usage else 0
 
         return {
             "prospects": {"total": prospect_total, "by_status": prospect_map},
@@ -1306,6 +1310,7 @@ async def get_stats():
             "actions_total": action_count,
             "claude_calls_today": usage_today,
             "codex_calls_today": codex_today,
+            "gemini_calls_today": gemini_today,
             "brain_provider": _active_provider(),
             "brain_status": await _brain_status(),
         }
@@ -2133,7 +2138,7 @@ def _agent_name() -> str:
     from sellbird.config import load_config
     try:
         cfg = load_config(str(_resolve_config_file()))
-        return {"claude": "Claude", "codex": "Codex"}.get(cfg.brain.provider, "Your agent")
+        return {"claude": "Claude", "codex": "Codex", "gemini": "Gemini"}.get(cfg.brain.provider, "Your agent")
     except Exception:
         return "Your agent"
 
@@ -4165,7 +4170,7 @@ async def get_today():
         # Ordered by how much it blocks Sellbird from doing anything at all.
         brain = await _brain_status()
         if brain.get("status") == "paused":
-            who = "Codex" if brain.get("provider") == "codex" else "Sellbird's model"
+            who = {"codex": "Codex", "gemini": "Gemini"}.get(brain.get("provider"), "Sellbird's model")
             items.append({
                 "key": "brain-paused", "tone": "bad",
                 "title": f"{who} is paused, so Sellbird is waiting",

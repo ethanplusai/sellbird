@@ -696,7 +696,7 @@ class UsageConfig(BaseModel):
         return v
 
 
-BRAIN_PROVIDERS = ("claude", "codex")
+BRAIN_PROVIDERS = ("claude", "codex", "gemini")
 CODEX_REASONING_EFFORTS = ("minimal", "low", "medium", "high", "xhigh")
 
 # Model names are passed to a CLI, so they must look like a model name and
@@ -705,12 +705,14 @@ _MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,127}$")
 
 
 class BrainConfig(BaseModel):
-    """Which subscription Sellbird thinks with.
+    """Which model provider Sellbird thinks with.
 
     ``claude`` (default) runs Claude Code headless on your Claude plan.
-    ``codex`` runs Codex on your ChatGPT plan. There is never an automatic
-    fallback between them, and an explicit ``model`` only affects Sellbird —
-    your own Claude Code / Codex settings are never read or changed.
+    ``codex`` runs Codex on your ChatGPT plan.
+    ``gemini`` calls the Google Gemini API directly with ``GEMINI_API_KEY``.
+    There is never an automatic fallback between them, and an explicit ``model``
+    only affects Sellbird — your own Claude Code / Codex settings are never read
+    or changed.
     """
 
     provider: str = "claude"
@@ -925,6 +927,7 @@ class SellbirdConfig(BaseModel):
 
 
 class EnvConfig(BaseModel):
+    gemini_api_key: str = ""
     instantly_api_key: str = ""
     # Discovery providers
     dataforseo_login: str = ""
@@ -1072,6 +1075,7 @@ def load_env() -> EnvConfig:
     """Load environment variables from .env file."""
     load_dotenv()
     env = EnvConfig(
+        gemini_api_key=(os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip(),
         instantly_api_key=os.getenv("INSTANTLY_API_KEY", "").strip(),
         dataforseo_login=os.getenv("DATAFORSEO_LOGIN", "").strip(),
         dataforseo_password=os.getenv("DATAFORSEO_PASSWORD", "").strip(),
