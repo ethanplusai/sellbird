@@ -175,6 +175,29 @@ async def test_only_confirmed_signals_are_collected(state, monkeypatch):
     assert codes == {"TECH_STACK"}, "unconfirmed signals must not be collected"
 
 
+def test_company_summary_prefers_the_meta_description():
+    from sellbird.collectors.profile import company_summary
+    html = ('<html><head><title>Acme Software</title>'
+            '<meta content="We build custom web apps &amp; portals for small firms." name="description">'
+            '</head><body><h1>Welcome</h1></body></html>')
+    assert company_summary(html) == "We build custom web apps & portals for small firms."
+
+
+def test_company_summary_falls_back_to_title_and_heading_and_caps_length():
+    from sellbird.collectors.profile import company_summary
+    html = "<title>Acme Software</title><h1>Custom <b>web apps</b></h1>"
+    assert company_summary(html) == "Acme Software — Custom web apps"
+    long = "<meta name='description' content='" + "word " * 200 + "'>"
+    out = company_summary(long, limit=50)
+    assert len(out) <= 51 and out.endswith("…")
+
+
+def test_company_summary_is_empty_when_the_page_says_nothing():
+    from sellbird.collectors.profile import company_summary
+    assert company_summary("") == ""
+    assert company_summary("<html><body><p>hello</p></body></html>") == ""
+
+
 @pytest.mark.asyncio
 async def test_seeded_catalog_starts_unconfirmed(state):
     n = await seed_signal_catalog(state)

@@ -152,6 +152,20 @@ SIGNAL_CATALOG: list[dict] = [
         "confidence_floor": 0.75,
     },
     {
+        "code": "COMPANY_SUMMARY",
+        "label": "What the company does",
+        "description": (
+            "A short presentation of the business in its own words: the "
+            "description, title and main heading of its homepage. Shown on the "
+            "Companies tab. Not a judgement: a thin site gives a thin summary."
+        ),
+        "category": "profile",
+        "value_type": "text",
+        "collector": "profile",
+        "cost_note": "free (homepage HTML)",
+        "confidence_floor": 0.0,
+    },
+    {
         "code": "RUNNING_GOOGLE_ADS",
         "label": "Running Google Ads",
         "description": "Google Ads tag on the site. They are spending on acquisition TODAY. Strong budget signal.",

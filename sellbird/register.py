@@ -18,7 +18,7 @@ from sellbird.gate import do_not_contact_match
 COLUMNS = [
     "company", "website", "sector", "area", "fit", "why_selected",
     "status", "why_not_contacted", "contacts", "contact_form", "hiring",
-    "found_via", "first_found",
+    "found_via", "first_found", "summary",
 ]
 LIVE = {"new", "queued"}
 DONE = {"contacted", "replied", "meeting", "closed"}
@@ -114,7 +114,8 @@ async def build_register(query_db, config, company_id: str | None = None) -> lis
     observations = await query_db(
         "SELECT company_id, signal_code, value_text, value_num, observed_at FROM observations "
         "WHERE signal_code IN "
-        "('DECISION_MAKER_TITLE', 'CONTACT_FORM_URL', 'HIRING_ROLE')" + one.format(col="company_id"), args)
+        "('DECISION_MAKER_TITLE', 'CONTACT_FORM_URL', 'HIRING_ROLE', 'COMPANY_SUMMARY')"
+        + one.format(col="company_id"), args)
     by_p: dict[str, list] = {}
     by_o: dict[str, list] = {}
     by_obs: dict[str, list] = {}
@@ -141,6 +142,8 @@ async def build_register(query_db, config, company_id: str | None = None) -> lis
             "website": c.get("website") or (f"https://{c['domain']}" if c.get("domain") else ""),
             "sector": sector,
             "area": area,
+            "summary": max((o for o in obs if o.get("signal_code") == "COMPANY_SUMMARY"),
+                           key=lambda o: o.get("observed_at") or "", default={}).get("value_text") or "",
             "fit": fit,
             "why_selected": "; ".join(x for x in (found, " · ".join(reasons)) if x),
             "status": status,
