@@ -918,6 +918,8 @@ class TinyFish(DiscoveryProvider):
         api_key = env.get("tinyfish_api_key", "").strip()
         if not api_key:
             raise RuntimeError("TinyFish needs TINYFISH_API_KEY in .env")
+        if query.limit <= 0:
+            return []
 
         headers = {
             "X-API-Key": api_key,
@@ -1014,6 +1016,8 @@ class TinyFish(DiscoveryProvider):
                     provider=self.key,
                     keyword=keyword,
                 ))
+                if len(out) == query.limit:
+                    return out
 
             # If this page returned fewer than 10 results, no more pages exist.
             if len(items) < 10:

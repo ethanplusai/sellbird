@@ -718,6 +718,30 @@ async def test_tinyfish_adapter_pagination():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("limit", "expected_pages"), [(0, []), (5, ["0"]), (15, ["0", "1"])])
+async def test_tinyfish_stops_at_the_result_limit(limit, expected_pages, monkeypatch):
+    provider = D.TinyFish()
+    monkeypatch.setattr(provider, "MIN_INTERVAL", 0)
+    pages = []
+
+    def handler(request):
+        page = request.url.params["page"]
+        pages.append(page)
+        first = 10 * int(page)
+        return httpx.Response(200, json={"results": [
+            {"url": f"https://biz{i}.example", "title": f"Business {i}"}
+            for i in range(first, first + 10)
+        ]})
+
+    async with _client(handler) as client:
+        query = D.DiscoveryQuery(term="roofer", limit=limit, depth=30)
+        businesses = await provider.fetch(client, {"tinyfish_api_key": "tf_key"}, query)
+
+    assert pages == expected_pages
+    assert [business.domain for business in businesses] == [f"biz{i}.example" for i in range(limit)]
+
+
+@pytest.mark.asyncio
 async def test_tinyfish_rate_limit_retry():
     provider = D.TinyFish()
     calls = 0
