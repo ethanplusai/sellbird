@@ -687,7 +687,7 @@ DEAL_TEXT_MAX = 300
 DEAL_NOTES_MAX = 4000
 AGENT_LOG_KEEP = 5000
 
-BRAIN_PROVIDERS = ("claude", "codex")
+BRAIN_PROVIDERS = ("claude", "codex", "agy")
 _USAGE_LOG_COLUMN = {"claude": "claude_calls", "codex": "codex_calls"}
 
 # When a company was last profiled: the newer of the explicit check stamp
@@ -3457,6 +3457,16 @@ class StateManager:
 
     async def get_usage_today(self, provider: str = "claude") -> int:
         """Brain calls made today on one provider's subscription."""
+        if provider == "agy":
+            today = date.today().isoformat()
+            async with self._connect() as db:
+                async with db.execute(
+                    "SELECT COUNT(*) FROM usage_events "
+                    "WHERE provider = 'agy' AND date(created_at, 'localtime') = ?",
+                    (today,),
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return (row[0] or 0) if row else 0
         column = _USAGE_LOG_COLUMN[provider]
         today = date.today().isoformat()
         async with self._connect() as db:
@@ -3467,6 +3477,8 @@ class StateManager:
                 return (row[0] or 0) if row else 0
 
     async def increment_usage(self, provider: str = "claude"):
+        if provider not in _USAGE_LOG_COLUMN:
+            return
         column = _USAGE_LOG_COLUMN[provider]
         today = date.today().isoformat()
         async with self._connect() as db:

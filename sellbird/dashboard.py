@@ -1297,6 +1297,12 @@ async def get_stats():
         )
         usage_today = (usage[0]["claude_calls"] or 0) if usage else 0
         codex_today = (usage[0]["codex_calls"] or 0) if usage else 0
+        agy_rows = await query_db(
+            "SELECT COUNT(*) AS n FROM usage_events "
+            "WHERE provider = 'agy' AND date(created_at, 'localtime') = ?",
+            (date.today().isoformat(),),
+        )
+        agy_today = (agy_rows[0]["n"] or 0) if agy_rows else 0
 
         return {
             "prospects": {"total": prospect_total, "by_status": prospect_map},
@@ -1306,6 +1312,7 @@ async def get_stats():
             "actions_total": action_count,
             "claude_calls_today": usage_today,
             "codex_calls_today": codex_today,
+            "agy_calls_today": agy_today,
             "brain_provider": _active_provider(),
             "brain_status": await _brain_status(),
         }
@@ -2133,7 +2140,7 @@ def _agent_name() -> str:
     from sellbird.config import load_config
     try:
         cfg = load_config(str(_resolve_config_file()))
-        return {"claude": "Claude", "codex": "Codex"}.get(cfg.brain.provider, "Your agent")
+        return {"claude": "Claude", "codex": "Codex", "agy": "Antigravity"}.get(cfg.brain.provider, "Your agent")
     except Exception:
         return "Your agent"
 

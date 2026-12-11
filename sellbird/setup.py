@@ -174,8 +174,14 @@ def _check_codex_cli() -> bool:
     return shutil.which("codex") is not None
 
 
+def _check_agy_cli() -> bool:
+    """Check if Antigravity CLI ('agy') is installed and accessible."""
+    from sellbird.agy_runtime import _locate
+    return _locate() is not None
+
+
 async def _test_claude(brain: Brain) -> bool:
-    """Test that the configured brain answers (Claude or Codex)."""
+    """Test that the configured brain answers (Claude, Codex, or Antigravity)."""
     response = await brain.think(
         "Respond with exactly: SELLBIRD_READY",
         session_id="sellbird-setup-test",
@@ -188,8 +194,9 @@ def _ask_brain_config() -> BrainConfig:
     _print_sellbird("I think with an AI subscription you already pay for:")
     print("    claude — your Claude plan, via Claude Code (default)")
     print("    codex  — your ChatGPT plan, via the Codex CLI")
+    print("    agy    — your Antigravity account, via the Antigravity CLI (agy)")
     while True:
-        provider = _ask("Which one? (claude/codex)", default="claude").lower()
+        provider = _ask("Which one? (claude/codex/agy)", default="claude").lower()
         if provider == "codex":
             from sellbird.codex import CodexError, require_supported_platform
             try:
@@ -197,9 +204,9 @@ def _ask_brain_config() -> BrainConfig:
             except CodexError as e:
                 print(f"    ({e})")
                 continue
-        if provider in ("claude", "codex"):
+        if provider in ("claude", "codex", "agy"):
             break
-        print("    (type claude or codex)")
+        print("    (type claude, codex, or agy)")
     if provider == "codex":
         from sellbird.codex import SUGGESTED_MODEL
         print(f"    {SUGGESTED_MODEL} is the Codex model Sellbird has verified as text-only")
@@ -298,6 +305,8 @@ class SetupWizard:
         self.brain_config = _ask_brain_config()
         if self.brain_config.provider == "codex":
             await self._check_codex()
+        elif self.brain_config.provider == "agy":
+            await self._check_agy()
         else:
             await self._check_claude()
 
@@ -375,6 +384,32 @@ class SetupWizard:
             print("✗ Failed")
             _print_sellbird("Codex is installed but the test call failed. The log")
             _print_sellbird("above says why (login, plan limits, or isolation).")
+            if not _ask_yes_no("Continue anyway?", default=False):
+                raise SystemExit(1)
+        self._check_python_packages()
+
+    async def _check_agy(self):
+        from sellbird.agy_runtime import AgyRuntimeError, check_cli
+
+        print("\n  Checking Antigravity CLI (agy)...", end=" ")
+        try:
+            await asyncio.to_thread(check_cli)
+            print("✓ Found")
+        except AgyRuntimeError as e:
+            print("✗ Not ready")
+            _print_sellbird(str(e))
+            raise SystemExit(1)
+
+        print("  Testing Antigravity headless mode (isolated, no tools)...", end=" ", flush=True)
+        state = StateManager()
+        await state.init_db()
+        brain = Brain(state, self.brain_config)
+        if await _test_claude(brain):
+            print("✓ Working")
+        else:
+            print("✗ Failed")
+            _print_sellbird("Antigravity CLI is installed but headless mode isn't working.")
+            _print_sellbird("Make sure you're signed in by running 'agy' once in a terminal.")
             if not _ask_yes_no("Continue anyway?", default=False):
                 raise SystemExit(1)
         self._check_python_packages()
@@ -927,9 +962,15 @@ class SetupWizard:
 
         # Show what's configured
         checks = {
-            ("Codex CLI (ChatGPT plan)" if self.brain_config.provider == "codex"
-             else "Claude Code CLI"): (_check_codex_cli() if self.brain_config.provider == "codex"
-                                      else _check_claude_cli()),
+            (
+                "Codex CLI (ChatGPT plan)" if self.brain_config.provider == "codex"
+                else "Antigravity CLI (agy)" if self.brain_config.provider == "agy"
+                else "Claude Code CLI"
+            ): (
+                _check_codex_cli() if self.brain_config.provider == "codex"
+                else _check_agy_cli() if self.brain_config.provider == "agy"
+                else _check_claude_cli()
+            ),
             "Instantly API": bool(self.env_vars.get("INSTANTLY_API_KEY")),
             "LinkedIn": bool(self.env_vars.get("LINKEDIN_EMAIL")),
             "Cloudflare Crawl": bool(self.env_vars.get("CLOUDFLARE_ACCOUNT_ID")),

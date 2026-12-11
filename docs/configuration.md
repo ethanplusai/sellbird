@@ -16,7 +16,7 @@ channels:
   email:      { provider: gmail | microsoft | smtp | instantly, max_daily_sends, per_inbox_daily_cap,
                 require_approval, send_to_risky, min_write_score, max_bounce_rate, follow_ups, warmup, send_window, signature }
 usage:        { max_daily_claude_percent, heartbeat_interval_minutes, quiet_hours }
-brain:        { provider: claude | codex, model, reasoning_effort }   # optional; claude by default
+brain:        { provider: claude | codex | agy, model, reasoning_effort }   # optional; claude by default
 writer:       { humanizer, site_facts, require_tip }   # optional; humanizer true adds one editing pass per batch using ~/.claude/skills/humanizer/SKILL.md
               # site_facts (default true): the Writer sees what the free homepage signals found (no structured data,
               # a stale or very small site, AI crawlers blocked) so an email can name one concrete thing to change.
@@ -47,7 +47,7 @@ sellbird dashboard             # web UI at 127.0.0.1:5555 (--url: print the unlo
 sellbird signals               # review/confirm what to prospect against
 sellbird discover              # find businesses; --providers / --estimate
 sellbird profile               # read discovered companies' sites (free)
-sellbird train <url>           # learn a product from its website (--provider codex --model gpt-5.5)
+sellbird train <url>           # learn a product from its website (--provider codex|agy)
 sellbird status                # pipeline summary
 sellbird usage                 # active provider's quota + per-agent tokens
 sellbird outbox                # review queued email
@@ -63,8 +63,8 @@ sellbird suppressions [add|remove <value>]  # addresses and domains never emaile
 sellbird inboxes list|connect|test|pause|resume|cap|name|remove|use  # several sending inboxes
 sellbird tray                  # menu-bar (macOS) / tray (Windows) icon; --status prints the state
 sellbird autostart install|uninstall|status  # start the tray at login
-sellbird connect [claude|claude-desktop|codex]  # add Sellbird to your agents (all found, by default)
-sellbird mcp install [claude|claude-desktop|codex]  # the same for one agent
+sellbird connect [claude|claude-desktop|codex|agy]  # add Sellbird to your agents (all found, by default)
+sellbird mcp install [claude|claude-desktop|codex|agy]  # the same for one agent
 sellbird warmup [domain]       # is the sending domain ready? (SPF/DKIM/DMARC, age, blocklists, warmup)
 sellbird trulyinbox connect    # connect TrulyInbox so Sellbird reads the mailbox's warmup
 sellbird retry-writes          # retry prospects the Writer gave up on
@@ -143,9 +143,9 @@ as services instead.
 ## Your coding agent (MCP)
 
 `sellbird connect` adds Sellbird to every agent it finds here: Claude Code,
-Claude desktop and Codex, on one yes (`sellbird connect --remove` takes it out).
+Claude desktop, Codex and Antigravity, on one yes (`sellbird connect --remove` takes it out).
 `sellbird mcp install` does one agent: Claude Code by default,
-`sellbird mcp install claude-desktop` or `codex` for the others. Both show the exact change to your agent's config first and applies it
+`sellbird mcp install claude-desktop`, `codex` or `agy` for the others. Both show the exact change to your agent's config first and apply it
 only on a yes, touches only its own entry, and refuses if a Sellbird entry it
 didn't write is already there. `--print` shows the entry to add by hand to any
 other MCP client; `sellbird mcp uninstall` takes it out again.
