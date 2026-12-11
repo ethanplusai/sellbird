@@ -464,6 +464,11 @@ sellbird dashboard
 - **Hosted Sellbird isn't promised before it ships.** Connect, Your agent and
   Everything Sellbird does no longer send ChatGPT users or the phone line and
   hosted forms to a hosted version that isn't out yet.
+- **Scout's own company search filters junk.** It now drops the same
+  directories, news sites, data vendors and job boards as `sellbird discover`,
+  by domain and by page title, before any request or row. Job sites with
+  "jobs" or "vacatures" in the name and Dutch government sites are caught too.
+  Before, they reached the list and the fit score ranked them like brands.
 
 ## [0.4.0] - 2026-11-06
 

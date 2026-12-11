@@ -1034,6 +1034,12 @@ class Scout:
                 if not info.get("name"):
                     info["name"] = self._domain_to_name(domain)
 
+                # A page titled "List of ..." or "Top 10 ..." is a category
+                # page, not a company, whatever its domain.
+                from sellbird.collectors.discover import is_junk
+                if is_junk("", info["name"]):
+                    continue
+
                 companies.append(info)
                 if len(companies) >= 5:
                     return companies
@@ -1109,6 +1115,12 @@ class Scout:
         if domain in self._seen_domains:
             return False
         if self._is_noise_domain(domain):
+            return False
+        # The same junk filter `sellbird discover` uses: without it, web
+        # search fills the database with news sites, data vendors and job
+        # boards that then look like a fit.
+        from sellbird.collectors.discover import is_junk
+        if is_junk(domain):
             return False
         return True
 

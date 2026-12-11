@@ -94,6 +94,10 @@ JUNK_DOMAIN_PATTERNS = tuple(re.compile(p, re.I) for p in (
     r"\.jobs\.personio\.(de|com)$",
     # job sites named for the job: jobs.com, careers.co.uk
     r"^(jobs|careers)\.((co|com|org|net|ac)\.)?[a-z]{2,}$",
+    # ...and job sites with the word in the name: examplejobs.example, acme-vacatures.example
+    r"(^|\.)[a-z0-9-]*(jobs|vacatures?|vacaturebank)\.((co|com)\.)?[a-z]{2,}$",
+    # Dutch government bodies
+    r"(^|\.)(overheid|rijksoverheid|politie|belastingdienst)\.nl$",
     # accelerators' own sites (the accelerator preset's noise)
     r"(^|\.)(techstars|antler|joinef|southparkcommons|aigrant|a16z|pioneer|plugandplaytechcenter|plugandplay)\.",
     r"(^|\.)(500\.co|neo\.com)$",
