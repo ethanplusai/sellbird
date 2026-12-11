@@ -1,7 +1,7 @@
 """A hung agent must not erase the outcomes of agents that finished."""
 import asyncio
 
-import harvey.main as main
+import sellbird.main as main
 
 
 def test_hung_agent_keeps_finished_outcomes(monkeypatch):
