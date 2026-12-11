@@ -95,6 +95,35 @@ def _protected_requests():
 PROTECTED = _protected_requests()
 
 
+def test_start_preserves_cli_path_precedence(authed, tmp_path, monkeypatch):
+    from sellbird import main
+
+    local_bin = tmp_path / ".local" / "bin"
+    local_bin.mkdir(parents=True)
+    configured_bin = tmp_path / "pinned-codex"
+    configured_bin.mkdir()
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("PATH", str(configured_bin))
+    monkeypatch.setattr(dash.shutil, "which", lambda command: None)
+    monkeypatch.setattr(main, "_needs_setup", lambda: False)
+    monkeypatch.setattr(dash, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(dash, "_check_sellbird_pid", lambda: None)
+    monkeypatch.setattr(dash, "_sellbird_process", None)
+    monkeypatch.setattr(dash, "_sellbird_started_at", None)
+    child_paths = []
+
+    class FakeProcess:
+        pid = 12345
+
+        def __init__(self, *args, env, **kwargs):
+            child_paths.extend(env["PATH"].split(os.pathsep))
+
+    monkeypatch.setattr(dash.subprocess, "Popen", FakeProcess)
+    response = authed.post("/api/sellbird/start")
+    assert response.json()["success"]
+    assert child_paths == [str(configured_bin), str(local_bin)]
+
+
 def test_the_route_list_is_not_empty():
     assert len(PROTECTED) >= 30
     assert ("POST", "/api/settings/env") in PROTECTED

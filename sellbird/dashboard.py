@@ -1129,12 +1129,12 @@ async def start_sellbird():
     # Ensure data dir exists
     (PROJECT_ROOT / "data").mkdir(parents=True, exist_ok=True)
 
-    # The native Claude CLI installer puts claude in ~/.local/bin without
-    # always adding it to PATH; the heartbeat can't think without it.
+    # The native Claude CLI installer may leave ~/.local/bin off PATH. Add it
+    # as a fallback so it cannot shadow a configured Codex CLI.
     env = os.environ.copy()
     local_bin = Path.home() / ".local" / "bin"
     if not shutil.which("claude") and local_bin.is_dir():
-        env["PATH"] = str(local_bin) + os.pathsep + env.get("PATH", "")
+        env["PATH"] = os.pathsep.join((env.get("PATH", os.defpath), str(local_bin)))
 
     try:
         log_handle = open(LOG_FILE, "a", encoding="utf-8")
