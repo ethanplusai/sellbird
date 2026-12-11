@@ -7,6 +7,14 @@ minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **OpenStreetMap finds restaurants and cafes.** The free source had no
+  food-and-drink categories, so an ICP of restaurants or cafes stopped with
+  "OpenStreetMap has no category". `restaurant`, `cafe` and `coffee` now map
+  to `amenity=restaurant` and `amenity=cafe`, along with the Turkish
+  `restoran`, `lokanta`, `meyhane` (restaurants and bars) and `kafe`.
+
 ### Fixed
 
 - **A site's page count no longer comes from its sitemap index.** Most
@@ -17,6 +25,26 @@ minor versions can still change behaviour.
   child can't be read it records no count, never a low one. Content freshness
   comes from the pages' dates too. Profile a company again to replace an old
   count.
+
+- **An Overpass refusal is an error, not an empty market.** Overpass answers
+  a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
+  `remark` instead of elements, and some mirrors answer with an HTML page. All
+  three read as "0 businesses here", so a blocked run looked like a clean one.
+  They now fail the query with Overpass's reason.
+
+- **An SMTP inbox that can't log in to IMAP holds sending instead of reading
+  as empty.** A refused IMAP login (a Gmail account that wants an app
+  password, a changed password) was logged and then reported as "no new
+  replies", so replies to that inbox went unread, their follow-ups could still
+  go out, and nothing on Today said so. The IMAP read now raises like the Gmail
+  and Microsoft readers do: sending is held, Today and `sellbird status` show
+  "couldn't read your inbox" with the inbox, the reason and the fix, and every
+  failing inbox is named rather than only the last one.
+- **Drafts held by an unread inbox no longer stop prospecting and writing.**
+  While sending was held because replies couldn't be read, ready drafts still
+  made `send_campaign` the cycle's job, which deployed nothing, so the Scout
+  and the Writer never ran until the inbox was fixed. A read hold now counts
+  as held, like the sending kill switch.
 
 ## [0.5.0] - 2026-11-24
 
