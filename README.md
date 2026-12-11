@@ -173,6 +173,26 @@ Or click **Connect** in the dashboard, under Set up, Your agent: one row per age
 
 ChatGPT and claude.ai in a browser connect from their own servers, so they can't reach Sellbird on your machine. On a ChatGPT plan, use Codex.
 
+### Agent plugin
+
+This repo is also an agent skills marketplace. It ships a Sellbird plugin (skills plus the same local MCP launch `sellbird connect` registers) under `plugins/sellbird/`, listed for any agent that reads `.agents/plugins/marketplace.json`, and for Claude Code via `.claude-plugin/marketplace.json`.
+
+**Claude Code** — add the marketplace, then install the plugin:
+
+```text
+/plugin marketplace add ethanplusai/sellbird
+/plugin install sellbird@sellbird
+```
+
+**Codex** — add the marketplace, then install the plugin:
+
+```bash
+codex plugin marketplace add ethanplusai/sellbird
+codex plugin add sellbird@sellbird
+```
+
+You still need Sellbird installed locally (`pip install -e .` in a checkout, or an equivalent install) so `python3 -P -m sellbird mcp` can start. Prefer `sellbird connect` when you want the entry written into your agent configs with a preview and a yes.
+
 ## Nothing sends without you
 
 Every outgoing email waits in the Outbox for your approval until you turn on autopilot yourself. Before anything leaves, a pre-send check with no model involved rejects unfilled merge tags, banned phrases, overlong emails, extra links and undeliverable addresses. Autopilot still holds back any email that links to a domain that isn't yours or quotes Sellbird's own instructions. `sellbird sending pause` stops everything at once.

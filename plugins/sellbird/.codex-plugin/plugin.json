@@ -1,0 +1,41 @@
+{
+  "name": "sellbird",
+  "version": "0.5.0",
+  "description": "Skills and MCP for running Sellbird: set up outreach, see what needs approval, and manage campaigns from your coding agent.",
+  "author": {
+    "name": "Sellbird",
+    "url": "https://sellbird.ai"
+  },
+  "homepage": "https://sellbird.ai",
+  "repository": "https://github.com/ethanplusai/sellbird",
+  "license": "AGPL-3.0",
+  "keywords": [
+    "sellbird",
+    "outreach",
+    "cold-email",
+    "sales",
+    "mcp",
+    "agent-skills"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Sellbird",
+    "shortDescription": "Local outreach for agents",
+    "longDescription": "Install Sellbird skills and its local MCP server so your coding agent can help set up outreach, surface what waits for your approval, open the dashboard, and report on campaigns. Sellbird runs on your machine; approving, sending and spending stay your clicks. Pair with sellbird connect (or the bundled MCP entry) after you install Sellbird itself.",
+    "developerName": "Sellbird",
+    "category": "Productivity",
+    "capabilities": [
+      "Read pipeline status",
+      "Surface approvals",
+      "Open the dashboard"
+    ],
+    "websiteURL": "https://sellbird.ai",
+    "logo": "./assets/logo.png",
+    "defaultPrompt": [
+      "What needs my approval in Sellbird?",
+      "Help me set up Sellbird in this checkout.",
+      "How is my outreach campaign doing?"
+    ]
+  }
+}

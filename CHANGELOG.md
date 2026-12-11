@@ -9,6 +9,11 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **Agent skills plugin marketplace.** `.agents/plugins/marketplace.json` and
+  `.claude-plugin/marketplace.json` list a Sellbird plugin under
+  `plugins/sellbird/` (Claude Code and Codex manifests, bundled `.mcp.json`
+  matching `sellbird connect`, and skills for setup, approvals and campaigns).
+  See the README "Agent plugin" section.
 - **OpenStreetMap finds restaurants and cafes.** The free source had no
   food-and-drink categories, so an ICP of restaurants or cafes stopped with
   "OpenStreetMap has no category". `restaurant`, `cafe` and `coffee` now map

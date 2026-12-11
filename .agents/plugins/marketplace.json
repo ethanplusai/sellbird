@@ -1,0 +1,27 @@
+{
+  "name": "sellbird",
+  "owner": {
+    "name": "Sellbird",
+    "url": "https://sellbird.ai"
+  },
+  "interface": {
+    "displayName": "Sellbird"
+  },
+  "plugins": [
+    {
+      "name": "sellbird",
+      "source": {
+        "source": "local",
+        "path": "./plugins/sellbird"
+      },
+      "description": "Skills and MCP for running Sellbird: set up outreach, see what needs approval, and manage campaigns from your coding agent.",
+      "version": "0.5.0",
+      "category": "Productivity",
+      "homepage": "https://sellbird.ai",
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      }
+    }
+  ]
+}

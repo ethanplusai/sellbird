@@ -1,0 +1,27 @@
+{
+  "name": "sellbird",
+  "description": "Sellbird agent skills and MCP for local outreach",
+  "owner": {
+    "name": "Sellbird",
+    "url": "https://sellbird.ai"
+  },
+  "plugins": [
+    {
+      "name": "sellbird",
+      "displayName": "Sellbird",
+      "source": "./plugins/sellbird",
+      "description": "Skills and MCP for running Sellbird: set up outreach, see what needs approval, and manage campaigns from your coding agent.",
+      "version": "0.5.0",
+      "category": "productivity",
+      "homepage": "https://sellbird.ai",
+      "keywords": [
+        "sellbird",
+        "outreach",
+        "cold-email",
+        "sales",
+        "mcp",
+        "agent-skills"
+      ]
+    }
+  ]
+}
