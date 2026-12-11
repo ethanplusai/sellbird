@@ -1208,6 +1208,11 @@ class Scout:
                 out.append(q)
         return out[:3]
 
+    def _trust_published(self) -> bool:
+        """channels.email.trust_published_addresses: the site's own address is enough."""
+        email = getattr(getattr(getattr(self, "config", None), "channels", None), "email", None)
+        return bool(getattr(email, "trust_published_addresses", False))
+
     async def _resolve_email(
         self, first_name: str, last_name: str, domain: str
     ) -> tuple[str, str]:
@@ -1230,6 +1235,7 @@ class Scout:
                 known_emails=evidence.get("known") or None,
                 default_pattern=evidence.get("default", DEFAULT_PATTERN),
                 other_people=evidence.get("people") or None,
+                trust_published=self._trust_published(),
             )
         except Exception as e:
             logger.debug(f"find_email failed for {domain}: {e}")
@@ -1769,7 +1775,8 @@ Respond ONLY with the JSON array."""
         if not email:
             return None
         try:
-            status = await verify_published_address(email, env=self.env)
+            status = await verify_published_address(
+                email, env=self.env, trust_published=self._trust_published())
         except Exception as e:
             logger.debug(f"Inbox verification failed for {email}: {e}")
             status = "guess"

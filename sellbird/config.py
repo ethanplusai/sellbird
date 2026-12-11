@@ -270,6 +270,11 @@ class EmailChannelConfig(BaseModel):
     # mailboxes. Off by default — catch-alls accept everything, so a bad
     # guess still bounces.
     send_to_risky: bool = False
+    # When True, an address printed on the company's own website (info@, or a
+    # named person's) counts as sendable even when no verifier could check it.
+    # Addresses built from a pattern stay unsent, and a verifier's "invalid"
+    # still wins. Off by default: without a verifier this is a bounce risk.
+    trust_published_addresses: bool = False
     # Don't write for prospects scored below this (0-100, Scout's fit
     # score). 0, the default, writes for everyone with a deliverable
     # address, as before. Raising it keeps Claude calls (and sends) for the
@@ -1118,10 +1123,12 @@ def _email_section(data):
     return email if isinstance(email, dict) else None
 
 
-def _with_approval_line(raw: str, word: str) -> list[str]:
-    """Ways to say require_approval: <word> in ``raw``: change the line that
+def _with_approval_line(raw: str, word: str, key: str = "require_approval") -> list[str]:
+    """Ways to say ``key``: <word> in ``raw``: change the line that
     is there, or add one under an ``email:`` key."""
-    out = [raw[:m.start("val")] + word + raw[m.end("val"):] for m in _APPROVAL_LINE_RE.finditer(raw)]
+    line_re = re.compile(
+        rf"^(?P<lead>[ \t]*{re.escape(key)}[ \t]*:[ \t]*)(?P<val>[^\s#]+)", re.MULTILINE)
+    out = [raw[:m.start("val")] + word + raw[m.end("val"):] for m in line_re.finditer(raw)]
     for m in _EMAIL_KEY_RE.finditer(raw):
         child = m.group("ind") + "  "
         for line in raw[m.end():].split("\n")[1:]:
@@ -1131,12 +1138,12 @@ def _with_approval_line(raw: str, word: str) -> list[str]:
             if len(indent) > len(m.group("ind")):
                 child = indent
             break
-        out.append(raw[:m.end()] + f"\n{child}require_approval: {word}" + raw[m.end():])
+        out.append(raw[:m.end()] + f"\n{child}{key}: {word}" + raw[m.end():])
     return out
 
 
-def set_require_approval(value: bool, path=None) -> Path:
-    """Write channels.email.require_approval into the config file Sellbird
+def set_email_flag(key: str, value: bool, path=None) -> Path:
+    """Write channels.email.<key> (a true/false setting) into the config file Sellbird
     reads (sellbird.local.yaml wins, as in load_config). Only that value
     changes: the result must parse to the same settings apart from it, or
     nothing is written and ConfigError says to set it by hand."""
@@ -1150,18 +1157,18 @@ def set_require_approval(value: bool, path=None) -> Path:
         raw = data_bytes.decode("utf-8-sig").replace("\r\n", "\n")
     except UnicodeDecodeError:
         raise ConfigError(f"{path.name} isn't UTF-8, so it isn't rewritten. Set "
-                          f"channels.email.require_approval there by hand.")
+                          f"channels.email.{key} there by hand.")
     try:
         data = yaml.safe_load(raw)
     except yaml.YAMLError as e:
         raise ConfigError(f"Invalid YAML in {path.name}: {e}")
     if _email_section(data) is None:
         raise ConfigError(f"{path.name} has no channels.email section. Set "
-                          f"channels.email.require_approval there by hand.")
+                          f"channels.email.{key} there by hand.")
     expected = copy.deepcopy(data)
-    _email_section(expected)["require_approval"] = bool(value)
+    _email_section(expected)[key] = bool(value)
     word = "true" if value else "false"
-    for new in _with_approval_line(raw, word):
+    for new in _with_approval_line(raw, word, key):
         try:
             if yaml.safe_load(new) != expected:
                 continue
@@ -1179,8 +1186,13 @@ def set_require_approval(value: bool, path=None) -> Path:
             tmp.unlink(missing_ok=True)
         _mode_cache.pop(str(target), None)
         return path
-    raise ConfigError(f"Couldn't change require_approval in {path.name} safely. "
-                      f"Set channels.email.require_approval: {word} there by hand.")
+    raise ConfigError(f"Couldn't change {key} in {path.name} safely. "
+                      f"Set channels.email.{key}: {word} there by hand.")
+
+
+def set_require_approval(value: bool, path=None) -> Path:
+    """Write channels.email.require_approval (see set_email_flag)."""
+    return set_email_flag("require_approval", value, path)
 
 
 _mode_cache: dict[str, tuple[tuple, object]] = {}
