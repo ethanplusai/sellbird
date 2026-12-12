@@ -7,6 +7,14 @@ minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **OpenStreetMap finds restaurants and cafes.** The free source had no
+  food-and-drink categories, so an ICP of restaurants or cafes stopped with
+  "OpenStreetMap has no category". `restaurant`, `cafe` and `coffee` now map
+  to `amenity=restaurant` and `amenity=cafe`, along with the Turkish
+  `restoran`, `lokanta`, `meyhane` (restaurants and bars) and `kafe`.
+
 ### Fixed
 
 - **A busy Gmail inbox no longer stops sending.** Reading the week's inbox is
@@ -17,6 +25,11 @@ minor versions can still change behaviour.
   text over already converted to UTF-8 while the header still names the
   sender's charset (Outlook's windows-1256), and decoding by that label
   garbled the reply. UTF-8 text is now read as UTF-8.
+- **An Overpass refusal is an error, not an empty market.** Overpass answers
+  a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
+  `remark` instead of elements, and some mirrors answer with an HTML page. All
+  three read as "0 businesses here", so a blocked run looked like a clean one.
+  They now fail the query with Overpass's reason.
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading
   as empty.** A refused IMAP login (a Gmail account that wants an app
   password, a changed password) was logged and then reported as "no new
