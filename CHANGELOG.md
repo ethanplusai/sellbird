@@ -9,6 +9,11 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **SearchApi discovery provider** (`searchapi`). Google organic results
+  with rank positions, so a run records `SERP_RANK` like Serper and
+  DataForSEO SERP; it also runs the startup and hiring presets. Ten
+  results a search, paged to the depth asked for. Set `SEARCHAPI_API_KEY`.
+
 - **OpenStreetMap finds restaurants and cafes.** The free source had no
   food-and-drink categories, so an ICP of restaurants or cafes stopped with
   "OpenStreetMap has no category". `restaurant`, `cafe` and `coffee` now map
