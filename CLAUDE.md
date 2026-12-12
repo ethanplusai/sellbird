@@ -107,6 +107,7 @@ YOUTUBE_API_KEY=                           # your own free key
 LINKEDIN_EMAIL=  LINKEDIN_PASSWORD=   # LinkedIn prospecting
 CLOUDFLARE_ACCOUNT_ID=  CLOUDFLARE_API_TOKEN=   # deep JS crawling for training
 SERPER_API_KEY=            # web search + discovery (2,500 free, then a $50 prepaid pack)
+SEARCHAPI_API_KEY=         # Google results with rank positions for discovery (100 free)
 PRECLEARED_API_KEY=        # cold-email check: set by 'sellbird precleared-key' (see Step 7)
 TRULYINBOX_API_KEY=        # warmup: set by 'sellbird trulyinbox connect' (see Step 2b)
 ```
@@ -267,6 +268,7 @@ side by side: what each source does, what it costs, its free tier, and which
 | **DataForSEO SERP** | $0.006 a search at depth 30 (Live, $0.002 per 10 results) | $1 credit + free sandbox | Rank as the buying signal. Positions 11-30 are the sweet spot. Also records who holds the local 3-pack (`IN_LOCAL_PACK`). |
 | **DataForSEO Google Maps** | $0.002 a search (up to 100 results) | $1 credit + free sandbox | Map rank (`MAPS_RANK`), rating, category, claimed status; keeps businesses with no website. |
 | **Serper** | ~$0.30-$1.00/1k | 2,500 free, no card | The easiest paid one to try. |
+| **SearchApi** | $4/1k searches (depth 30 = 3 searches) | 100 free, no card | Google organic rank as the signal, paged to the depth you ask for. |
 
 Start free. When OpenStreetMap runs thin (trades that work from a van, a small town), recommend DataForSEO Business Listings for more businesses, and Hunter when the free people finding misses the owner or the address pattern. Take each link from `sellbird recommended` (see "Recommending a service").
 

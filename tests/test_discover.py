@@ -761,6 +761,161 @@ async def test_tinyfish_error_handling():
             await provider.fetch(client, {}, D.DiscoveryQuery(term="roofer"))
 
 
+def _searchapi_page(page, n, more=True):
+    """A SearchApi Google page: ``position`` restarts at 1 on every page, a
+    link can be a google.com/goto redirect with the real host in ``domain``,
+    and ``pagination.next`` says whether another page exists."""
+    items = []
+    for i in range(n):
+        k = (page - 1) * 10 + i + 1
+        items.append({"position": i + 1, "title": f"Roofer {k} | Denver",
+                      "link": f"https://roofer{k}.example/denver/",
+                      "domain": f"www.roofer{k}.example"})
+    body = {"search_parameters": {"page": str(page)}, "organic_results": items,
+            "pagination": {"current": page}}
+    if more:
+        body["pagination"]["next"] = f"https://www.google.com/search?q=roofer&start={page * 10}"
+    return body
+
+
+@pytest.mark.asyncio
+async def test_searchapi_adapter_pages_and_ranks():
+    provider = D.SearchApi()
+    seen = []
+    first = _searchapi_page(1, 9)             # a map pack took one slot
+    first["organic_results"][1] = {
+        "position": 2, "title": "Yellow Pages | Roofers in Denver",
+        "link": "https://www.google.com/goto?url=CAESfwHEIkXXopaque",
+        "domain": "www.directory.example"}
+    first["organic_results"].append("not a result")
+    first["organic_results"].append({"position": 10, "title": "No domain", "link": ""})
+    pages = {1: first, 2: _searchapi_page(2, 10), 3: _searchapi_page(3, 10, more=False)}
+
+    def handler(request):
+        seen.append((request.headers.get("authorization"), dict(request.url.params)))
+        return httpx.Response(200, json=pages[int(request.url.params["page"])])
+
+    async with _client(handler) as client:
+        out = await provider.fetch(client, {"searchapi_api_key": "sa-key"},
+                                   D.DiscoveryQuery(term="roofer", location="Denver", depth=30))
+
+    assert [p for _, p in seen] == [
+        {"engine": "google", "q": "roofer Denver", "num": "10", "page": str(n)} for n in (1, 2, 3)]
+    assert all(auth == "Bearer sa-key" for auth, _ in seen)
+    assert provider.last_cost == pytest.approx(3 * D.SearchApi.PRICE_PER_SEARCH)
+
+    assert len(out) == 29
+    assert out[0].domain == "roofer1.example" and out[0].rank == 1
+    assert out[0].website == "https://roofer1.example/denver/"
+    assert out[0].source_url == out[0].website
+    assert out[0].location == "Denver" and out[0].keyword == "roofer Denver"
+    assert out[0].provider == "searchapi" and out[0].has_website is True
+    # The redirect link: the domain field is the business, the website its root.
+    assert out[1].domain == "directory.example" and out[1].rank == 2
+    assert out[1].website == "https://directory.example/"
+    # Ranks carry across pages: page 2 position 1 is rank 11, page 3 rank 21.
+    assert [b.rank for b in out[9:12]] == [11, 12, 13]
+    assert out[-1].domain == "roofer30.example" and out[-1].rank == 30
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("depth,pages", [(0, 1), (10, 1), (30, 3), (250, 10)])
+async def test_searchapi_pages_follow_depth(depth, pages):
+    calls = []
+
+    def handler(request):
+        page = int(request.url.params["page"])
+        calls.append(page)
+        return httpx.Response(200, json=_searchapi_page(page, 10))
+
+    async with _client(handler) as client:
+        out = await D.SearchApi().fetch(client, {"searchapi_api_key": "sa-key"},
+                                        D.DiscoveryQuery(term="roofer", depth=depth))
+    assert calls == list(range(1, pages + 1))
+    assert len(out) == 10 * pages
+
+
+@pytest.mark.asyncio
+async def test_searchapi_stops_at_the_last_page():
+    """A page without ``pagination.next`` ends the run, however many results
+    it held: a map pack can leave nine organic results on page one."""
+    calls = []
+
+    def handler(request):
+        page = int(request.url.params["page"])
+        calls.append(page)
+        return httpx.Response(200, json=_searchapi_page(page, 4, more=(page < 2)))
+
+    async with _client(handler) as client:
+        out = await D.SearchApi().fetch(client, {"searchapi_api_key": "sa-key"},
+                                        D.DiscoveryQuery(term="roofer", depth=50))
+    assert calls == [1, 2]
+    assert len(out) == 8 and out[-1].rank == 14
+
+
+def test_searchapi_estimate_and_menu():
+    provider = D.SearchApi()
+    assert provider.kind == "serp" and provider.rank_codes == ("SERP_RANK",)
+    assert provider.estimate([D.DiscoveryQuery(term="roofer", depth=30)] * 2) == pytest.approx(
+        6 * D.SearchApi.PRICE_PER_SEARCH)
+    assert D.estimate_cost("searchapi", [D.DiscoveryQuery(term="roofer", depth=10)]) == pytest.approx(
+        D.SearchApi.PRICE_PER_SEARCH)
+    assert list(D.PROVIDERS).index("searchapi") == list(D.PROVIDERS).index("serper") + 1
+    assert D.preset_problem("hiring", "searchapi") is None
+    assert D.preset_problem("yc", "searchapi") is None
+    menu = {m["key"]: m for m in D.provider_menu({"searchapi_api_key": "sa-key"})}
+    assert menu["searchapi"]["configured"] is True
+    assert menu["searchapi"]["env_keys"] == ["SEARCHAPI_API_KEY"]
+    assert "100 searches" in menu["searchapi"]["free_tier"]
+    assert D.SearchApi().missing_keys({}) == ["searchapi_api_key"]
+    assert D.SearchApi().missing_keys({"searchapi_api_key": "your_api_key_here"}) == ["searchapi_api_key"]
+
+
+@pytest.mark.asyncio
+async def test_searchapi_no_results_is_an_empty_market_not_a_failure():
+    """Google finding nobody answers HTTP 200 with an ``error`` and no
+    ``organic_results``; that is a real answer, and it costs nothing."""
+    provider = D.SearchApi()
+    body = {"search_metadata": {"status": "Success"}, "error": "Google didn't return any results."}
+    async with _client(lambda r: httpx.Response(200, json=body)) as client:
+        out = await provider.fetch(client, {"searchapi_api_key": "sa-key"},
+                                   D.DiscoveryQuery(term="roofer", depth=30))
+    assert out == []
+    assert provider.last_cost == 0.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status,message", [
+    (401, "invalid or missing API key"), (402, "out of searches"), (429, "rate limited"),
+])
+async def test_searchapi_account_errors_stop_the_run(status, message):
+    """An expired key or an empty balance raises: an empty list would read as
+    a market with nobody in it."""
+    with pytest.raises(D.ProviderExhausted, match=f"SearchApi: {message}"):
+        async with _client(lambda r: httpx.Response(status, json={"error": "nope"})) as client:
+            await D.SearchApi().fetch(client, {"searchapi_api_key": "sa-key"},
+                                      D.DiscoveryQuery(term="roofer"))
+
+
+@pytest.mark.asyncio
+async def test_searchapi_needs_a_key_and_reports_failures():
+    async with _client(lambda r: httpx.Response(200, json={})) as client:
+        with pytest.raises(RuntimeError, match="needs SEARCHAPI_API_KEY in .env"):
+            await D.SearchApi().fetch(client, {}, D.DiscoveryQuery(term="roofer"))
+    async with _client(lambda r: httpx.Response(200, json={"error": "Engine is down"})) as client:
+        with pytest.raises(RuntimeError, match="SearchApi search failed: Engine is down"):
+            await D.SearchApi().fetch(client, {"searchapi_api_key": "sa-key"},
+                                      D.DiscoveryQuery(term="roofer"))
+    async with _client(lambda r: httpx.Response(200, text="<html>")) as client:
+        with pytest.raises(RuntimeError, match="not JSON"):
+            await D.SearchApi().fetch(client, {"searchapi_api_key": "sa-key"},
+                                      D.DiscoveryQuery(term="roofer"))
+    async with _client(lambda r: httpx.Response(400, json={"error": "Unknown engine"})) as client:
+        with pytest.raises(httpx.HTTPStatusError):
+            await D.SearchApi().fetch(client, {"searchapi_api_key": "sa-key"},
+                                      D.DiscoveryQuery(term="roofer"))
+
+
 @pytest.mark.asyncio
 async def test_dataforseo_errors_surface_the_message_not_just_the_code():
     """A bare status code costs several wrong guesses; the body usually makes
@@ -1268,7 +1423,7 @@ def test_site_name_prefers_og_then_title_and_needs_domain_backing():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('provider', ['serper', 'dataforseo_serp', 'scavio_search'])
+@pytest.mark.parametrize('provider', ['serper', 'dataforseo_serp', 'scavio_search', 'searchapi'])
 async def test_directory_title_still_filtered_after_adapter(provider, tmp_path, monkeypatch):
     title = 'Top 10 Roofing Companies in Denver'
     domain = 'milehighguide.com'
@@ -1280,7 +1435,7 @@ async def test_directory_title_still_filtered_after_adapter(provider, tmp_path, 
                  domain='kettlemanroofing.com', link='https://kettlemanroofing.com',
                  url='https://kettlemanroofing.com', position=2, rank_group=2)
     payload = ({'organic': [item, valid]} if provider == 'serper' else
-               {'organic_results': [item, valid]} if provider == 'scavio_search' else
+               {'organic_results': [item, valid]} if provider in ('scavio_search', 'searchapi') else
                {'status_code': 20000, 'tasks': [{'status_code': 20000,
                  'result': [{'items': [item, valid]}]}]})
     real_client = httpx.AsyncClient
@@ -1288,7 +1443,7 @@ async def test_directory_title_still_filtered_after_adapter(provider, tmp_path, 
         transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload)), **kw))
     monkeypatch.setattr('sellbird.config.load_env', lambda: EnvConfig(
         serper_api_key='dummy', dataforseo_login='dummy', dataforseo_password='dummy',
-        scavio_api_key='dummy'))
+        scavio_api_key='dummy', searchapi_api_key='dummy'))
     state = StateManager(str(tmp_path / 'test.db'))
     await state.init_db()
     await seed_signal_catalog(state)
