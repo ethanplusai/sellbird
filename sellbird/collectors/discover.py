@@ -857,6 +857,132 @@ class Serper(DiscoveryProvider):
         return out
 
 
+class SearchApi(DiscoveryProvider):
+    """Google organic results as JSON, with each result's position, so a run
+    records SERP_RANK like Serper and DataForSEO SERP. Google answers ten
+    results a search, so a depth-30 phrase is three searches (``page`` is
+    1-based). A result whose link is a Google redirect still carries its
+    real domain in ``domain``; that is what entity resolution keys on.
+    """
+
+    key = "searchapi"
+    label = "SearchApi"
+    kind = "serp"
+    rank_codes = ("SERP_RANK",)
+    blurb = ("Google search with rank positions, ten results a search. "
+             "Pages through to the depth you ask for.")
+    cost_note = "$4 per 1,000 searches on the smallest plan; a depth-30 phrase is 3 searches"
+    free_tier = "100 searches free on signup, no card"
+    signup_url = "https://www.searchapi.io"
+    env_keys = ("searchapi_api_key",)
+    caveat = ("Ten results per search, so depth 30 is three searches a phrase. "
+              "A plan allows 20% of its monthly searches each hour.")
+
+    ENDPOINT = "https://www.searchapi.io/api/v1/search"
+    PAGE_SIZE = 10
+    MAX_PAGES = 10
+    # The Developer plan: $40 for 10,000 searches. Only successful searches
+    # are charged, which is what the run log records.
+    PRICE_PER_SEARCH = 40 / 10000
+    NO_RESULTS = "didn't return any results"
+
+    def _pages(self, query: DiscoveryQuery) -> int:
+        return max(1, min(self.MAX_PAGES, -(-query.depth // self.PAGE_SIZE)))
+
+    def estimate(self, queries):
+        return sum(self._pages(q) for q in queries) * self.PRICE_PER_SEARCH
+
+    @staticmethod
+    def _website(item: dict, domain: str) -> str:
+        """The result's own URL. Some links are ``google.com/goto`` redirects
+        with an opaque token, useless as a website: use the domain then."""
+        link = item.get("link")
+        link = link if isinstance(link, str) else ""
+        if link and normalize_domain(link) not in ("google.com", ""):
+            return link
+        return f"https://{domain}/" if domain else ""
+
+    async def fetch(self, client, env, query):
+        api_key = (env.get("searchapi_api_key") or "").strip()
+        if not api_key:
+            raise RuntimeError("SearchApi needs SEARCHAPI_API_KEY in .env")
+        headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
+        keyword = query.keyword()
+        self.last_cost = 0.0
+        out: list[Business] = []
+        for page in range(1, self._pages(query) + 1):
+            try:
+                r = await client.get(
+                    self.ENDPOINT, headers=headers,
+                    params={"engine": "google", "q": keyword,
+                            "num": self.PAGE_SIZE, "page": page})
+            except httpx.HTTPError as e:
+                raise RuntimeError(f"SearchApi search unreachable: {e}") from e
+
+            if r.status_code == 401:
+                raise ProviderExhausted(
+                    "SearchApi: invalid or missing API key (HTTP 401). Check "
+                    "SEARCHAPI_API_KEY in .env or get a key at https://www.searchapi.io")
+            if r.status_code == 402:
+                raise ProviderExhausted(
+                    "SearchApi: out of searches (HTTP 402). Add searches or upgrade "
+                    "the plan at https://www.searchapi.io")
+            if r.status_code == 429:
+                raise ProviderExhausted(
+                    "SearchApi: rate limited (HTTP 429). A plan allows 20% of its "
+                    "searches each hour; try again later, or with fewer phrases.")
+            r.raise_for_status()
+
+            try:
+                data = r.json()
+            except ValueError as e:
+                raise RuntimeError("SearchApi sent an unexpected answer (not JSON)") from e
+            if not isinstance(data, dict):
+                raise RuntimeError("SearchApi sent an unexpected answer (not an object)")
+            items = data.get("organic_results")
+            if not isinstance(items, list) or not items:
+                # Nobody ranks here: HTTP 200 with an "error" saying Google
+                # returned nothing and no organic_results. A real answer, not
+                # a failure, and not charged. Anything else said on a 200 is.
+                error = data.get("error")
+                if isinstance(error, str) and error and self.NO_RESULTS not in error:
+                    raise RuntimeError(f"SearchApi search failed: {error}")
+                break
+            self.last_cost += self.PRICE_PER_SEARCH
+
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                domain = normalize_domain(item.get("domain") or item.get("link") or "")
+                if not domain:
+                    continue
+                title = item.get("title")
+                title = title if isinstance(title, str) else ""
+                position = item.get("position")
+                website = self._website(item, domain)
+                out.append(Business(
+                    name=business_name(title, domain),
+                    raw_title=title,
+                    domain=domain,
+                    website=website,
+                    location=query.location,
+                    rank=((page - 1) * self.PAGE_SIZE + position
+                          if isinstance(position, int) else None),
+                    has_website=True,
+                    source_url=website,
+                    provider=self.key,
+                    keyword=keyword,
+                ))
+
+            # Google says whether there is a next page; a page can hold fewer
+            # than ten organic results when a map pack takes a slot.
+            pagination = data.get("pagination")
+            if not (isinstance(pagination, dict) and pagination.get("next")):
+                break
+
+        return out
+
+
 class TinyFish(DiscoveryProvider):
     """TinyFish web search: free with a key, at 30 searches a minute and
     500 an hour. Results are TinyFish's own ordering for the phrase, from
@@ -1494,6 +1620,7 @@ PROVIDERS: dict[str, DiscoveryProvider] = {
         DataForSEOSerp(),
         DataForSEOMaps(),
         Serper(),
+        SearchApi(),
         ScavioMaps(),
         ScavioSearch(),
     )
