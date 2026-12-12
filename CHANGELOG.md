@@ -9,6 +9,12 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **OpenStreetMap finds restaurants and cafes.** The free source had no
+  food-and-drink categories, so an ICP of restaurants or cafes stopped with
+  "OpenStreetMap has no category". `restaurant`, `cafe` and `coffee` now map
+  to `amenity=restaurant` and `amenity=cafe`, along with the Turkish
+  `restoran`, `lokanta`, `meyhane` (restaurants and bars) and `kafe`.
+
 - **AI/ML API as a discovery source.** `sellbird discover --provider aimlapi`
   (or *AI/ML API* on the Discover tab) finds businesses by phrase through the
   AI/ML API Toolbox web search, on an `AIMLAPI_API_KEY` paid per search
@@ -19,6 +25,12 @@ minor versions can still change behaviour.
   not followed. OpenStreetMap stays the default.
 
 ### Fixed
+
+- **An Overpass refusal is an error, not an empty market.** Overpass answers
+  a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
+  `remark` instead of elements, and some mirrors answer with an HTML page. All
+  three read as "0 businesses here", so a blocked run looked like a clean one.
+  They now fail the query with Overpass's reason.
 
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading
   as empty.** A refused IMAP login (a Gmail account that wants an app
