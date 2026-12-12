@@ -26,7 +26,7 @@ from sellbird.email_style import style_problems, tidy
 from sellbird.humanize import humanize, humanizer_enabled
 from sellbird.integrations.instantly import InstantlyClient
 from sellbird.integrations.mail_provider import (
-    NATIVE_PROVIDERS, get_mail_provider, strip_quoted_reply,
+    NATIVE_PROVIDERS, get_mail_provider, is_dmarc_report, strip_quoted_reply,
 )
 from sellbird.models.conversation import Conversation, Message
 from sellbird.send_window import recipient_zone
@@ -1288,7 +1288,9 @@ class Handler:
                 continue
             consumed = True
             try:
-                if msg.is_bounce:
+                if is_dmarc_report(msg.subject, msg.attachment_names):
+                    pass
+                elif msg.is_bounce:
                     await self._handle_bounce(msg)
                 elif is_form_notification(msg.from_email, self.config) \
                         and await self.state.get_prospect_by_email(msg.from_email) is None \

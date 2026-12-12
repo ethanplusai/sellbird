@@ -17,6 +17,9 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- Ignore DMARC aggregate reports in bounce and reply handling, while retaining
+  delivery failure detection for mailer-daemon and postmaster messages.
+
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All

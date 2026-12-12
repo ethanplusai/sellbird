@@ -219,6 +219,8 @@ class SmtpImapProvider(MailProvider):
         except Exception:
             pass
 
+        attachment_names = tuple(part.get_filename() for part in msg.walk()
+                                 if part.get_filename())
         message_id = str(msg.get("Message-ID", "")).strip()
         return InboundMessage(
             provider_id=message_id or f"{from_email}:{subject}",
@@ -229,7 +231,8 @@ class SmtpImapProvider(MailProvider):
             in_reply_to=str(msg.get("In-Reply-To", "")).strip(),
             thread_ref=str(msg.get("In-Reply-To", "")).strip(),
             date=str(msg.get("Date", "")),
-            is_bounce=looks_like_bounce(from_email, subject),
+            is_bounce=looks_like_bounce(from_email, subject, attachment_names),
+            attachment_names=attachment_names,
             # Hosted H7: what tells an automatic reply from a person's.
             headers={name.lower(): str(msg.get(name, "")) for name in _AUTO_REPLY_HEADERS
                      if msg.get(name)},

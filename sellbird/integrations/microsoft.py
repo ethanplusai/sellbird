@@ -358,6 +358,7 @@ class MicrosoftProvider(MailProvider):
             "$orderby": "receivedDateTime desc",
             "$top": str(max(1, int(limit))),
             "$select": _SELECT,
+            "$expand": "attachments($select=name)",
         }))
         seen_urls = {url}
         seen_ids = set()
@@ -422,6 +423,11 @@ class MicrosoftProvider(MailProvider):
             h = obj(h, "header")
             headers[text(h.get("name"), "header name").lower()] = text(
                 h.get("value"), "header value")
+        attachments = item.get("attachments") or []
+        if not isinstance(attachments, list):
+            raise GraphError("malformed inbox message: attachments is not a list")
+        attachment_names = tuple(text(obj(a, "attachment").get("name"), "attachment name")
+                                 for a in attachments)
         body = text(obj(item.get("body"), "body").get("content"), "body content")
         return InboundMessage(
             provider_id=msg_id,
@@ -433,7 +439,8 @@ class MicrosoftProvider(MailProvider):
             # The Graph id: what createReply needs to answer this message.
             thread_ref=msg_id,
             date=text(item.get("receivedDateTime"), "receivedDateTime"),
-            is_bounce=looks_like_bounce(from_email, subject),
+            is_bounce=looks_like_bounce(from_email, subject, attachment_names),
+            attachment_names=attachment_names,
             headers=headers,
         )
 

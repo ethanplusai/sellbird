@@ -114,6 +114,7 @@ class InboundMessage:
     date: str = ""
     is_bounce: bool = False
     headers: dict = field(default_factory=dict)
+    attachment_names: tuple[str, ...] = ()
 
 
 BOUNCE_SENDERS = ("mailer-daemon", "postmaster", "mail delivery subsystem")
@@ -176,7 +177,25 @@ def strip_quoted_reply(body: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", kept)
 
 
-def looks_like_bounce(from_email: str, subject: str) -> bool:
+def is_dmarc_report(subject: str, attachment_names: Sequence[str] = ()) -> bool:
+    """Recognize aggregate reports without opening or decompressing attachments.
+
+    Filename-only detection requires the aggregate report naming convention;
+    an arbitrary ZIP attached to a real DSN must not hide that bounce.
+    """
+    s = (subject or "").lower()
+    if "dmarc aggregate report" in s or "report domain:" in s:
+        return True
+    return any(re.fullmatch(
+        r"[^!]+![^!]+![0-9]+![0-9]+(?:![^!]+)?\.(?:xml\.gz|zip)",
+        name, re.IGNORECASE,
+    ) for name in attachment_names)
+
+
+def looks_like_bounce(from_email: str, subject: str,
+                      attachment_names: Sequence[str] = ()) -> bool:
+    if is_dmarc_report(subject, attachment_names):
+        return False
     f = (from_email or "").lower()
     s = (subject or "").lower()
     return any(m in f for m in BOUNCE_SENDERS) or any(m in s for m in BOUNCE_SUBJECTS)

@@ -498,6 +498,14 @@ class GmailProvider(MailProvider):
         if not from_email:
             return None
         subject = headers.get("subject", "")
+        def filenames(part):
+            name = part.get("filename")
+            if name:
+                yield name
+            for child in part.get("parts") or []:
+                yield from filenames(child)
+
+        attachment_names = tuple(filenames(payload))
         body = GmailProvider._extract_text(payload) or data.get("snippet", "")
         return InboundMessage(
             provider_id=data.get("id", ""),
@@ -508,7 +516,8 @@ class GmailProvider(MailProvider):
             in_reply_to=headers.get("in-reply-to", ""),
             thread_ref=data.get("threadId", ""),
             date=headers.get("date", ""),
-            is_bounce=looks_like_bounce(from_email, subject),
+            is_bounce=looks_like_bounce(from_email, subject, attachment_names),
+            attachment_names=attachment_names,
             headers=headers,
         )
 
