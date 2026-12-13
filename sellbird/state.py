@@ -679,6 +679,14 @@ MIGRATIONS: list[str] = [
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, approved_at TIMESTAMP, posted_at TIMESTAMP);
     CREATE INDEX IF NOT EXISTS idx_social_posts_status ON social_posts(status, created_at);
     """,
+    # v24: automatic replies do not advance a sale or end a sequence.
+    """
+    ALTER TABLE conversations ADD COLUMN automatic INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT '';
+    ALTER TABLE prospects ADD COLUMN auto_reply_kind TEXT NOT NULL DEFAULT '';
+    ALTER TABLE prospects ADD COLUMN followup_hold_until TEXT NOT NULL DEFAULT '';
+    ALTER TABLE prospects ADD COLUMN contact_action TEXT NOT NULL DEFAULT '';
+    """,
 ]
 
 # The deal on a person (set_deal) and the agent's request log.
@@ -710,7 +718,7 @@ _CAMPAIGN_COLUMNS = frozenset({
 })
 _CONVERSATION_COLUMNS = frozenset({
     "prospect_id", "campaign_id", "channel",
-    "thread_json", "intent", "stage", "status", "mailbox_id",
+    "thread_json", "intent", "stage", "status", "mailbox_id", "automatic", "kind", "created_at",
 })
 
 
@@ -1018,6 +1026,14 @@ class StateManager:
             await db.execute(
                 "UPDATE prospects SET timezone = ? WHERE id = ?", (zone, prospect_id)
             )
+            await db.commit()
+
+    async def clear_automatic_reply_restrictions(self, prospect_id: str):
+        """A real reply supersedes an automatic hold; consent stays unchanged."""
+        async with self._connect() as db:
+            await db.execute(
+                "UPDATE prospects SET contact_action = '', followup_hold_until = '' "
+                "WHERE id = ?", (prospect_id,))
             await db.commit()
 
     async def update_prospect_status(self, prospect_id: str, status: str):
@@ -1618,7 +1634,7 @@ class StateManager:
                 " FROM outbox WHERE prospect_id = ? ORDER BY COALESCE(sent_at, send_at, created_at)",
                 (prospect_id,))
             conversations = await rows(
-                "SELECT id, campaign_id, thread_json, intent, stage, status, updated_at"
+                "SELECT id, campaign_id, thread_json, intent, stage, status, updated_at, automatic, kind"
                 " FROM conversations WHERE prospect_id = ? ORDER BY created_at", (prospect_id,))
             phone = person.get("phone") or ""
             texts = await rows(
@@ -3338,15 +3354,46 @@ class StateManager:
             await db.execute(
                 """INSERT INTO conversations
                    (id, prospect_id, campaign_id, channel, thread_json,
-                    intent, stage, status, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    intent, stage, status, created_at, updated_at, automatic, kind)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     convo.id, convo.prospect_id, convo.campaign_id,
                     convo.channel, convo.thread_json(), convo.intent,
                     convo.stage, convo.status, convo.created_at.isoformat(),
-                    convo.updated_at.isoformat(),
+                    convo.updated_at.isoformat(), convo.automatic, convo.kind,
                 ),
             )
+            await db.commit()
+        return convo.id
+
+    async def record_automatic_reply(self, prospect_id: str, text: str, kind: str,
+                                     hold_until: str = "", campaign_id: str = "",
+                                     mailbox_id: str | None = None):
+        if kind not in {"out_of_office", "not_monitored", "left_company"}:
+            raise ValueError("Invalid automatic reply kind")
+        if kind == "out_of_office":
+            datetime.fromisoformat(hold_until)  # validate before any write
+        action = {"not_monitored": "find_another_address",
+                  "left_company": "find_replacement"}.get(kind, "")
+        convo = Conversation(id=_new_id(), prospect_id=prospect_id,
+                             campaign_id=campaign_id, intent="ooo", automatic=True,
+                             kind=kind, status="closed",
+                             thread=[Message(sender="prospect", content=text, automatic=True, kind=kind)])
+        async with self._connect() as db:
+            # A later OOO cannot clear a known unusable address/person, or
+            # shorten an existing hold. A human must resolve permanent flags.
+            await db.execute(
+                "UPDATE prospects SET auto_reply_kind = CASE WHEN contact_action = '' THEN ?"
+                " ELSE auto_reply_kind END, contact_action = CASE WHEN ? != '' THEN ?"
+                " ELSE contact_action END, followup_hold_until = MAX(followup_hold_until, ?),"
+                " email_status = CASE WHEN ? = 'not_monitored' THEN 'not_monitored'"
+                " ELSE email_status END WHERE id = ?",
+                (kind, action, action, hold_until, kind, prospect_id))
+            await db.execute(
+                "INSERT INTO conversations (id, prospect_id, campaign_id, channel, thread_json,"
+                " intent, stage, status, automatic, kind, mailbox_id)"
+                " VALUES (?, ?, ?, 'email', ?, 'ooo', 'initial_outreach', 'closed', 1, ?, ?)",
+                (convo.id, prospect_id, campaign_id, convo.thread_json(), kind, mailbox_id))
             await db.commit()
         return convo.id
 
@@ -3415,7 +3462,7 @@ class StateManager:
                           SUM(CASE WHEN v.intent = 'objection' THEN 1 ELSE 0 END) as objection_count,
                           SUM(CASE WHEN v.intent = 'not_interested' THEN 1 ELSE 0 END) as not_interested_count
                    FROM campaigns c
-                   LEFT JOIN conversations v ON v.campaign_id = c.id
+                   LEFT JOIN conversations v ON v.campaign_id = c.id AND v.automatic = 0
                    WHERE c.status IN ('active', 'completed')
                    GROUP BY c.id
                    ORDER BY c.created_at DESC"""
@@ -3448,7 +3495,7 @@ class StateManager:
         """Count conversations by sales stage."""
         async with self._connect() as db:
             async with db.execute(
-                "SELECT stage, COUNT(*) FROM conversations WHERE stage != '' GROUP BY stage"
+                "SELECT stage, COUNT(*) FROM conversations WHERE stage != '' AND automatic = 0 GROUP BY stage"
             ) as cursor:
                 rows = await cursor.fetchall()
                 return {row[0]: row[1] for row in rows}

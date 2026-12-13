@@ -14,6 +14,7 @@ import re
 import unicodedata
 from datetime import datetime, timezone
 
+from sellbird.automatic_replies import (automatic_message, automatic_kind, new_message_text, followup_hold_until)
 from sellbird.booking import booking_instruction, said_they_booked
 from sellbird.brain import Brain, BrainUnavailable
 from sellbird.config import (
@@ -865,9 +866,35 @@ class Handler:
         reply_text = ours.remove(stripped).strip() or stripped
         escalate = _escalates(keyword_text)
 
-        if prospect.status == "opted_out":
+        if prospect.status == "opted_out" and not automatic_message(reply_meta):
             await self._record_after_opt_out(prospect, reply_text, campaign_id, escalate)
             return
+
+        # 1. Classify intent. Hard keyword checks run FIRST and override
+        # the LLM. Automatic evidence beats legal words in signatures. An
+        # opt-out that also threatens is both: honoured, and handed to you.
+        auto_text = new_message_text(reply_text)
+        deterministic_auto = automatic_message(reply_meta)
+        opt_out = _opt_out_reason(their_text, reply_text)
+        if opt_out:
+            intent = "unsubscribe"
+        elif deterministic_auto:
+            intent = "ooo"
+        elif escalate:
+            intent = "escalate"
+        else:
+            intent = await self._classify_intent(reply_text, prospect)
+        if intent == "ooo":
+            kind = automatic_kind(auto_text)
+            await self.state.record_automatic_reply(
+                prospect.id, auto_text, kind,
+                hold_until=followup_hold_until(auto_text, prospect.timezone) if kind == "out_of_office" else "",
+                campaign_id=campaign_id, mailbox_id=(reply_meta or {}).get("mailbox_id"))
+            return
+
+        # A human response proves the mailbox is active again. Preserve the
+        # automatic-message history, but remove its current sending restrictions.
+        await self.state.clear_automatic_reply_restrictions(prospect.id)
 
         # Update prospect status + stop-on-reply: a human answered, so every
         # queued sequence email for them is now wrong to send.
@@ -882,16 +909,6 @@ class Handler:
         except Exception as e:
             logger.debug(f"Handler: outbox cancel failed: {e}")
 
-        # 1. Classify intent. Hard keyword checks run FIRST and override
-        # the LLM — opt-outs and legal threats must never be missed. An
-        # opt-out that also threatens is both: honoured, and handed to you.
-        opt_out = _opt_out_reason(their_text, reply_text)
-        if opt_out:
-            intent = "unsubscribe"
-        elif escalate:
-            intent = "escalate"
-        else:
-            intent = await self._classify_intent(reply_text, prospect)
         logger.info(f"Handler: Intent for {lead_email}: {intent}")
         if intent not in NO_COMPANY_STOP_INTENTS:
             await self._stop_colleagues(prospect)
@@ -909,9 +926,19 @@ class Handler:
         stored = next(
             (c for c in existing_convos if c.prospect_id == prospect.id), None
         )
+        if stored is None:
+            automatic_convos = [c for c in await self.state.get_conversations_by_status("closed")
+                                if c.prospect_id == prospect.id and c.automatic]
+            stored = max(automatic_convos, key=lambda c: c.updated_at, default=None)
+        was_automatic = stored is not None and stored.automatic
         handed_off = stored is not None and stored.status == "needs_human"
         if stored is not None:
             convo = stored.model_copy(deep=True)
+            if was_automatic:
+                convo.automatic = False
+                convo.kind = ""
+                convo.status = "open"
+                convo.created_at = datetime.now(timezone.utc).replace(tzinfo=None)
         else:
             convo = Conversation(
                 id="",
@@ -953,6 +980,8 @@ class Handler:
                 thread_json=convo.thread_json(),
                 intent=intent,
                 stage=convo.stage,
+                **({"automatic": False, "kind": "", "status": "open",
+                    "created_at": convo.created_at.isoformat()} if was_automatic else {}),
             )
         if (reply_meta or {}).get("mailbox_id") is not None:
             # With several inboxes: the one they wrote to answers them.
@@ -1051,14 +1080,6 @@ class Handler:
             await self.state.update_conversation(convo.id, status="closed", stage="closed_lost")
             await self.state.update_prospect_status(prospect.id, "lost")
             logger.info(f"Handler: {lead_email} not interested. Closing. One no is enough.")
-            return
-
-        if intent == "ooo":
-            # Their follow-ups were cancelled above and nothing re-queues
-            # them, so whether to write again is a human's call. Left 'open',
-            # the thread waited forever on a person who never saw the email.
-            await self.state.update_conversation(convo.id, status="needs_human")
-            logger.info(f"Handler: {lead_email} sent an auto-reply. Handed to a human.")
             return
 
         if intent == "accepted_offer":
@@ -1303,6 +1324,7 @@ class Handler:
                             "thread_ref": msg.thread_ref,
                             "message_id": msg.message_id,
                             "subject": msg.subject,
+                            "headers": msg.headers,
                             **({"mailbox_id": mailbox_id} if mailbox_id is not None else {}),
                         },
                     )

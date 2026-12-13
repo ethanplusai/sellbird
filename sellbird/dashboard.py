@@ -1276,7 +1276,7 @@ async def get_stats():
             SELECT p.status, p.email_status, l.stage, l.intent, COUNT(*) AS count FROM prospects p
             LEFT JOIN (SELECT prospect_id, stage, intent, ROW_NUMBER() OVER (
                          PARTITION BY prospect_id ORDER BY updated_at DESC, created_at DESC) AS rn
-                       FROM conversations) l ON l.prospect_id = p.id AND l.rn = 1
+                       FROM conversations WHERE automatic = 0) l ON l.prospect_id = p.id AND l.rn = 1
             GROUP BY p.status, p.email_status, l.stage, l.intent
         """)
         pipeline = dict.fromkeys(
@@ -3447,7 +3447,7 @@ async def get_trend(days: int = 14, tz: int = 0):
         "days": labels,
         "found": await per_day("prospects", "created_at"),
         "sent": await per_day("outbox", "sent_at", "AND status = 'sent'"),
-        "replies": await per_day("conversations", "created_at"),
+        "replies": await per_day("conversations", "created_at", "AND automatic = 0"),
     }
 
 
@@ -3459,7 +3459,7 @@ _METRIC_SQL = {
     # metric: (table and column it is dated by, extra WHERE, campaign column)
     "found": ("prospects", "created_at", "", None),
     "sent": ("outbox", "sent_at", "AND status = 'sent'", "campaign_id"),
-    "replies": ("conversations", "created_at", "", "campaign_id"),
+    "replies": ("conversations", "created_at", "AND automatic = 0", "campaign_id"),
     "meetings": ("meetings", "created_at", "AND status = 'booked'", None),
 }
 
@@ -3533,7 +3533,7 @@ async def get_numbers(days: int = 30, tz: int = 0, campaign: str = ""):
         cohort = (f"SELECT id FROM prospects WHERE date(created_at, ?) >= ? {cextra}")
         cohort_args = (shift, start, *cargs)
         emailed = f"SELECT DISTINCT prospect_id FROM outbox WHERE status = 'sent' AND prospect_id IN ({cohort})"
-        replied = f"SELECT DISTINCT prospect_id FROM conversations WHERE prospect_id IN ({emailed})"
+        replied = f"SELECT DISTINCT prospect_id FROM conversations WHERE automatic = 0 AND prospect_id IN ({emailed})"
         met = (f"SELECT id FROM prospects WHERE id IN ({replied}) AND (stage IN ('meeting_booked', 'proposal', 'won') "
                f"OR status = 'meeting' OR id IN (SELECT prospect_id FROM meetings WHERE status = 'booked'))")
 
@@ -3551,7 +3551,7 @@ async def get_numbers(days: int = 30, tz: int = 0, campaign: str = ""):
             "SELECT campaign_id, COUNT(*) AS n FROM outbox WHERE status = 'sent' AND date(sent_at, ?) >= ? "
             "GROUP BY campaign_id", (shift, start))}
         reply_by = {r["campaign_id"]: r["n"] for r in await query_db(
-            "SELECT campaign_id, COUNT(*) AS n FROM conversations WHERE date(created_at, ?) >= ? "
+            "SELECT campaign_id, COUNT(*) AS n FROM conversations WHERE automatic = 0 AND date(created_at, ?) >= ? "
             "GROUP BY campaign_id", (shift, start))}
         by_campaign = []
         for c in camps:
@@ -3566,7 +3566,7 @@ async def get_numbers(days: int = 30, tz: int = 0, campaign: str = ""):
             "SELECT mailbox_id, COUNT(*) AS n FROM outbox WHERE status = 'sent' AND date(sent_at, ?) >= ? "
             "GROUP BY mailbox_id", (shift, start))}
         box_reply = {r["mailbox_id"]: r["n"] for r in await query_db(
-            "SELECT mailbox_id, COUNT(*) AS n FROM conversations WHERE date(created_at, ?) >= ? "
+            "SELECT mailbox_id, COUNT(*) AS n FROM conversations WHERE automatic = 0 AND date(created_at, ?) >= ? "
             "GROUP BY mailbox_id", (shift, start))}
         by_inbox = [{"id": b["id"], "name": b["address"], "sent": box_sent.get(b["id"], 0),
                      "replies": box_reply.get(b["id"], 0)} for b in boxes]
@@ -3588,7 +3588,7 @@ _STAT_LISTS = {
     "replies": ("SELECT c.id, c.prospect_id, c.stage, c.status, c.intent, c.created_at AS at, "
                 "p.first_name, p.last_name, p.company, p.email FROM conversations c "
                 "LEFT JOIN prospects p ON p.id = c.prospect_id "
-                "WHERE date(c.created_at, ?) >= ? ORDER BY c.created_at DESC LIMIT 200"),
+                "WHERE c.automatic = 0 AND date(c.created_at, ?) >= ? ORDER BY c.created_at DESC LIMIT 200"),
     "meetings": ("SELECT m.id, m.prospect_id, m.starts_at, m.created_at AS at, p.first_name, p.last_name, "
                  "p.company, p.email FROM meetings m LEFT JOIN prospects p ON p.id = m.prospect_id "
                  "WHERE m.status = 'booked' AND date(m.created_at, ?) >= ? ORDER BY m.created_at DESC LIMIT 200"),
@@ -3667,7 +3667,7 @@ async def get_calendar(start: str = "", days: int = 7, tz: int = 0):
             out[r["d"]]["sent"] = r["n"]
         for r in await query_db(
                 "SELECT date(created_at, ?) AS d, COUNT(*) AS n FROM conversations "
-                "WHERE date(created_at, ?) BETWEEN ? AND ? GROUP BY d",
+                "WHERE automatic = 0 AND date(created_at, ?) BETWEEN ? AND ? GROUP BY d",
                 (shift, shift, labels[0], labels[-1])):
             out[r["d"]]["replies"] = r["n"]
         # Recorded bookings first (they may carry a time); then anyone marked

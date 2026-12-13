@@ -15,6 +15,8 @@ class Message(BaseModel):
     sender: str  # "prospect" is them; anything else ("sellbird", or "harvey" from before the rename) is us
     content: str
     timestamp: datetime = Field(default_factory=_utcnow)
+    automatic: bool = False
+    kind: str = ""
 
 
 # Sales stages: tracks where the deal is in the pipeline
@@ -37,6 +39,8 @@ class Conversation(BaseModel):
     channel: str = "email"
     thread: list[Message] = Field(default_factory=list)
     intent: str = ""  # interested/objection/not_interested/ooo/wrong_person
+    automatic: bool = False
+    kind: str = ""  # automatic-reply subtype
     stage: str = "initial_outreach"  # sales pipeline stage
     status: str = "open"  # open/replied/meeting_booked/closed
     created_at: datetime = Field(default_factory=_utcnow)

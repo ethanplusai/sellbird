@@ -25,6 +25,7 @@ from sellbird.config import (
 from sellbird import extensions
 from sellbird.gate import autopilot_review, do_not_contact_match, pre_send_check
 from sellbird.send_hooks import NO_HEADERS_HOLD, SendCheck, SendHookError, extra_headers, first_verdict
+from sellbird.automatic_replies import followups_held
 from sellbird.send_window import in_window, next_send_time, recipient_country, recipient_zone
 from sellbird.integrations.instantly import InstantlyClient
 from sellbird.integrations.mail_provider import NATIVE_PROVIDERS, get_mail_provider
@@ -437,6 +438,8 @@ class Sender:
             prospect = await self.state.get_prospect(prospect_id)
             if not prospect or not prospect.email:
                 continue
+            if prospect.contact_action or followups_held(prospect):
+                continue
             email = prospect.email.strip().lower()
             if not EMAIL_RE.match(email):
                 logger.warning(f"Sender: Skipping invalid email '{prospect.email}'")
@@ -670,6 +673,8 @@ class Sender:
             prospect = await self.state.get_prospect(prospect_id)
             if not prospect or not prospect.email:
                 continue
+            if getattr(prospect, "contact_action", ""):
+                continue
             email = prospect.email.strip().lower()
             if not EMAIL_RE.match(email) or email in seen_emails:
                 continue
@@ -821,6 +826,10 @@ class Sender:
         suppressed = await self.state.is_suppressed(item["to_email"])
         if suppressed:
             return "cancelled", f"suppressed ({suppressed})"
+        if getattr(prospect, "contact_action", ""):
+            return "cancelled", f"automatic reply: {prospect.contact_action}"
+        if item["kind"] == "sequence" and followups_held(prospect):
+            return "approved", f"out of office until {prospect.followup_hold_until} UTC"
         if item["kind"] == "sequence":
             # Stop-on-reply / opt-out: never continue a sequence after contact.
             if prospect.status in STOP_STATUSES:

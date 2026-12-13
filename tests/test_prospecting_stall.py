@@ -175,9 +175,8 @@ async def test_an_open_conversation_does_not_starve_prospecting():
 
 
 @pytest.mark.asyncio
-async def test_an_auto_reply_is_handed_to_a_human_not_left_open(tmp_path, monkeypatch):
-    # Its follow-ups are cancelled and nothing re-queues them, so an 'open'
-    # thread would wait forever on someone who never read the email.
+async def test_an_auto_reply_is_closed_not_left_open(tmp_path, monkeypatch):
+    # Automatic messages are visible but do not require a human response.
     from sellbird.agents.handler import Handler
     from tests.test_do_not_contact import FakeProvider
     from tests.test_outbox_native import Cfg, Env, seed_prospect
@@ -193,7 +192,9 @@ async def test_an_auto_reply_is_handed_to_a_human_not_left_open(tmp_path, monkey
 
     await handler._process_reply("jane@acme.example", "I'm away until Monday.", "u1")
     assert await state.get_conversations_by_status("open") == []
-    assert [c.prospect_id for c in await state.get_conversations_by_status("needs_human")] == [pid]
+    assert await state.get_conversations_by_status("needs_human") == []
+    [convo] = await state.get_conversations_by_status("closed")
+    assert convo.prospect_id == pid and convo.automatic
 
 
 # ── Review follow-ups ──
@@ -227,17 +228,18 @@ async def _all_conversations(state):
 
 
 @pytest.mark.asyncio
-async def test_a_real_reply_after_an_auto_reply_stays_in_the_thread_with_you(tmp_path, monkeypatch):
-    # You may already have answered by hand, so Sellbird doesn't draft over you.
+async def test_a_real_reply_after_an_auto_reply_keeps_history_and_is_answered(tmp_path, monkeypatch):
+    # A genuine reply continues the thread and is handled normally.
     state, handler, pid = await _handler(tmp_path, monkeypatch, ["ooo", "interested"])
     await handler._process_reply("jane@acme.example", "I'm away until Monday.", "u1")
     await handler._process_reply("jane@acme.example", "Back now. Tell me more.", "u2")
 
     convos = await _all_conversations(state)
-    assert len(convos) == 1 and convos[0].status == "needs_human"
+    assert len(convos) == 1 and convos[0].status == "open"
+    assert not convos[0].automatic and convos[0].thread[0].automatic
     assert [m.content for m in convos[0].thread if m.sender == "prospect"] == [
         "I'm away until Monday.", "Back now. Tell me more."]
-    assert await state.get_outbox() == []
+    assert len(await state.get_outbox()) == 1
 
 
 @pytest.mark.asyncio
@@ -263,8 +265,8 @@ async def test_an_opt_out_after_a_hand_off_still_opts_out(tmp_path, monkeypatch)
 
 @pytest.mark.asyncio
 async def test_a_conversation_handed_back_to_sellbird_is_answered_again(tmp_path, monkeypatch):
-    state, handler, pid = await _handler(tmp_path, monkeypatch, ["ooo", "interested"])
-    await handler._process_reply("jane@acme.example", "I'm away until Monday.", "u1")
+    state, handler, pid = await _handler(tmp_path, monkeypatch, ["escalate", "interested"])
+    await handler._process_reply("jane@acme.example", "I need a human to review this.", "u1")
     convo = (await state.get_conversations_by_status("needs_human"))[0]
     await state.update_conversation(convo.id, status="open")
     await handler._process_reply("jane@acme.example", "Back now. Tell me more.", "u2")

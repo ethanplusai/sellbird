@@ -17,6 +17,21 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **An automatic reply no longer ends a sequence.** The handler marked the
+  person `replied` and cancelled their queued follow-ups before it classified
+  the message, so an out-of-office or "this mailbox is not monitored" answer
+  stopped the sequence and showed as a conversation that needed you. Replies
+  are now classified first: `Auto-Submitted`, `X-Autoreply`/`X-Autorespond`,
+  `Precedence: auto_reply|bulk|junk`, and subjects such as "Automatic reply" or "Out of
+  office" mark a message as automatic, with the model's `ooo` intent as a
+  second check. An automatic reply leaves status, stage and queued follow-ups
+  alone and is stored as a closed conversation. An out-of-office with a return
+  date holds follow-ups until the day after (7 days when no date is given); a
+  "not monitored" mailbox stops emails to that address and flags "find
+  another address"; "no longer with the company" stops emails to that person
+  and flags "find the replacement". A real reply that quotes an automatic line
+  still counts as a real reply. Adds migration 24 for the new columns.
+
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All

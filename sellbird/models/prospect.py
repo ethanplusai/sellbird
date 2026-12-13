@@ -23,6 +23,9 @@ class Prospect(BaseModel):
     email_verified: bool = False
     # verified / risky (catch-all) / guess (never auto-sent) / invalid / ""
     email_status: str = ""
+    auto_reply_kind: str = ""
+    followup_hold_until: str = ""  # naive UTC; only cold follow-ups are held
+    contact_action: str = ""  # find_another_address / find_replacement
     phone: str = ""
     phone_verified: bool = False
     linkedin_url: str = ""

@@ -3192,13 +3192,13 @@ function convoCard(c) {
       '<button class="btn btn-primary btn-sm" onclick="goTab(\'outbox\')">Review in Outbox' + icon('arrow') + '</button></div>'
     : '';
   const name = [c.first_name, c.last_name].filter(Boolean).join(' ') || c.company || 'Unknown';
-  const stage = own(STAGE_LABELS, c.stage) ? '<span class="tag">' + STAGE_LABELS[c.stage] + '</span>' : '';
+  const stage = !c.automatic && own(STAGE_LABELS, c.stage) ? '<span class="tag">' + STAGE_LABELS[c.stage] + '</span>' : '';
   return '<div class="convo-card"><div class="convo-head' + (c.prospect_id ? ' rowlink' : '') + '">' +
     '<span class="avatar">' + initials(c.first_name, c.last_name) + '</span>' +
     '<div><h3>' + personLink(c.prospect_id, escHtml(name)) + '</h3><div class="sub">' +
       escHtml([c.company, c.prospect_email].filter(Boolean).join(' · ')) + ' · ' + relTime(c.updated_at) + '</div></div>' +
     // An escalation's intent badge says the same as its status: show one.
-    '<div class="tags">' + (c.intent && !(c.status === 'needs_human' && c.intent === 'escalate') ? badge(c.intent) : '') +
+    '<div class="tags">' + (c.automatic ? '<span class="tag">Automatic reply · ' + escHtml(String(c.kind || 'out_of_office').replace(/_/g, ' ')) + '</span>' : c.intent && !(c.status === 'needs_human' && c.intent === 'escalate') ? badge(c.intent) : '') +
       stage + badge(c.status) + '</div></div>' +
     '<div class="thread">' + (thread || '<p class="muted" style="font-size:13px">No messages in this thread yet.</p>') +
     draft + '</div>' + convoActions(c) + '</div>';
@@ -5232,7 +5232,10 @@ function personHtml(d) {
       '<p class="reach">' + [p.email ? escHtml(p.email) + emailTag(p) : '', p.phone ? escHtml(p.phone) : ''].filter(Boolean).join(' · ') + '</p></div>' +
       '<div class="tags"><span class="tag' + (STAGE_TONES[stage] ? ' ' + STAGE_TONES[stage] : '') + '">' + escHtml(stageNames()[stage]) + '</span>' +
       '<span class="tag">' + escHtml(sourceName(sourceOf(p))) + '</span>' + badge(p.status) + '</div></div>' +
-    (d.suppressed ? '<div class="banner bad">' + icon('alert') + '<div><b>Never emailed</b><p>' +
+    (p.contact_action ? '<div class="banner">' +
+      (p.contact_action === 'find_replacement' ? 'Find the replacement at this company.' : 'Find another address. This mailbox is not monitored.') + '</div>' : '') +
+    (p.followup_hold_until && !p.contact_action && new Date(p.followup_hold_until + 'Z').getTime() > Date.now() ? '<p class="muted">Follow-ups held until ' + escHtml(formatDate(p.followup_hold_until)) + '</p>' : '') +
+    (d.suppressed ? '<div class="banner bad">'  + icon('alert') + '<div><b>Never emailed</b><p>' +
       escHtml(own(NEVER_WORDS, d.suppressed) || d.suppressed) + '. See Set up, Opt-outs and bounces.</p></div></div>' : '') +
     '<div class="secs">' +
     '<section class="sec"><h2>The deal</h2><div class="w pad">' +
