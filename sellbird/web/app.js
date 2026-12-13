@@ -3064,6 +3064,7 @@ async function loadCampaigns() {
   let html = '<p class="ask" style="margin:0 0 16px">New sequences are <b>' + len + ' email' + (len === 1 ? '' : 's') +
     '</b> long. There is no fixed limit: set <code>writer.sequence_length</code> in sellbird.yaml, or ask your coding agent. ' +
     'Follow-ups to a person stop on a reply, a booked meeting or an opt-out.</p>';
+  let doneHtml = '';
   data.forEach((c, i) => {
     let stepsHtml = '';
     (c.sequence || []).forEach((step, s) => {
@@ -3112,7 +3113,7 @@ async function loadCampaigns() {
         '</div></details>';
     });
     const pc = (c.prospect_ids || []).length;
-    html += '<div class="campaign-card"><div class="campaign-top">' +
+    const card = '<div class="campaign-card"><div class="campaign-top">' +
       '<div class="campaign-title"><h3>' + escHtml(c.name || 'Untitled Campaign') + '</h3>' +
         '<button class="btn btn-ghost btn-sm" onclick="fbCampaign(' + i + ')">Feedback</button></div>' +
       '<div class="meta">' + badge(c.status) + '<span>' + pc + ' prospect' + (pc !== 1 ? 's' : '') + '</span>' +
@@ -3120,7 +3121,11 @@ async function loadCampaigns() {
       campaignProgress(c) + '</div>' +
       '<div class="sequence">' +
       (stepsHtml || '<p class="muted" style="font-size:13px;padding-top:16px">No email steps in this campaign.</p>') + '</div></div>';
+    // finished campaigns fold into one line at the end: the live ones stay in view
+    if (c.status === 'completed') doneHtml += card; else html += card;
   });
+  if (doneHtml) html += '<details class="card" style="margin-top:12px"><summary style="cursor:pointer">Finished campaigns (' +
+    (doneHtml.match(/campaign-card/g) || []).length + ')</summary>' + doneHtml + '</details>';
   el.innerHTML = html;
 }
 
