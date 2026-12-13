@@ -3105,9 +3105,7 @@ async function loadCampaigns() {
         '<div><div class="step-num">' + (s === 0 ? 'First email' : 'Follow-up') +
         (step.delay_days ? ' &middot; ' + escHtml(String(step.delay_days)) + ' days after the last' : '') + '</div>' +
         '<div class="subject">' + escHtml(step.subject) + '</div>' +
-        // the text folds: the campaign reads at a glance, the email opens on demand
-        '<details><summary class="muted" style="cursor:pointer;font-size:13px">Show the email</summary>' +
-        '<div class="body">' + escHtml(step.body) + '</div></details>' +
+        '<div class="body">' + escHtml(step.body) + '</div>' +
         (sendBtns ? '<div class="step-actions">' + sendBtns + '</div>' : '') +
         '</div></div>';
     });
