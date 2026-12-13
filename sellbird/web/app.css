@@ -2084,5 +2084,8 @@ th.num .sortbtn { flex-direction: row-reverse; }
 
 /* a campaign card folds on its header: the arrow says which way */
 .campaign-card summary::-webkit-details-marker { display: none; }
-.campaign-card .fold-arrow { display: inline-block; width: 1em; transition: transform .15s; }
+.campaign-card .fold-head { display: flex; align-items: center; gap: 8px; }
+.campaign-card .fold-arrow { width: 22px; height: 22px; flex: 0 0 22px; overflow: visible; padding: 2px;
+  border-radius: 6px; background: var(--surface-2, rgba(127,127,127,.15)); transition: transform .15s; }
 .campaign-card details[open] .fold-arrow { transform: rotate(90deg); }
+.campaign-card > details > summary::before { content: none; display: none; }

@@ -3112,7 +3112,7 @@ async function loadCampaigns() {
     const pc = (c.prospect_ids || []).length;
     // each card folds on its header: the list reads at a glance, a campaign opens on demand
     html += '<div class="campaign-card"><details><summary style="list-style:none;cursor:pointer" title="Fold or unfold this campaign"><div class="campaign-top">' +
-      '<div class="campaign-title"><h3><span class="fold-arrow" aria-hidden="true">&#9656;</span> ' + escHtml(c.name || 'Untitled Campaign') + '</h3>' +
+      '<div class="campaign-title"><h3 class="fold-head">' + icon('chevron', 'fold-arrow') + '<span>' + escHtml(c.name || 'Untitled Campaign') + '</span></h3>' +
         '<button class="btn btn-ghost btn-sm" onclick="event.preventDefault();fbCampaign(' + i + ')">Feedback</button></div>' +
       '<div class="meta">' + badge(c.status) + '<span>' + pc + ' prospect' + (pc !== 1 ? 's' : '') + '</span>' +
         '<span>' + (c.sequence || []).length + ' emails</span><span>Created ' + relTime(c.created_at) + '</span></div>' +
