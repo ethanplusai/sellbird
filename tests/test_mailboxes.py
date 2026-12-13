@@ -184,6 +184,22 @@ async def test_an_oauth_sign_in_keeps_only_the_refresh_token(store):
     assert (await store.get_mailbox(mid))["warmup_started_at"] == "2026-11-01"
 
 
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_a_big_sign_in_fits_the_mac_and_linux_keychains(monkeypatch, platform):
+    from types import SimpleNamespace
+    monkeypatch.setattr(mailboxes, "sys", SimpleNamespace(platform=platform))
+    raw = mailboxes.keychain_token({"refresh_token": "r" * 1300, "tenant": "t"})
+    assert len(raw) > mailboxes.MAX_KEYCHAIN_TOKEN_CHARS
+    assert json.loads(raw)["refresh_token"] == "r" * 1300
+
+
+def test_a_big_sign_in_is_still_refused_on_windows(monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setattr(mailboxes, "sys", SimpleNamespace(platform="win32"))
+    with pytest.raises(mailboxes.TokenTooLarge, match="Windows keychain"):
+        mailboxes.keychain_token({"refresh_token": "r" * 1300})
+
+
 @pytest.mark.asyncio
 async def test_a_locked_keychain_connects_nothing(store):
     class Locked(MemorySecretBackend):

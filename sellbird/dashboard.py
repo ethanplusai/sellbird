@@ -4677,7 +4677,14 @@ async def static_file(path: str):
 
 @app.get("/", response_class=HTMLResponse)
 async def dashboard():
-    return (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    # each file is named with its own change time, so a browser (or a proxy that caches
+    # /static for an hour) picks up a new app.js the moment it changes
+    def versioned(m: re.Match) -> str:
+        f = WEB_DIR / m.group(1)  # m.group(0) starts with src= or href=
+        v = format(int(f.stat().st_mtime), "x") if f.is_file() else "0"
+        return f'{m.group(0).split("=")[0]}="/static/{m.group(1)}?v={v}"'
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    return re.sub(r'(?:src|href)="/static/([\w.-]+\.(?:js|css))"', versioned, html)
 
 
 class DashboardSetupError(Exception):

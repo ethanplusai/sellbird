@@ -292,34 +292,46 @@ async def _test(row: dict, config, env, secrets) -> tuple[bool, str]:
         return False, f"Couldn't check the connection ({type(e).__name__})."
 
 
-def _sign_in(kind: str, address: str, env, main: bool = False) -> dict | None:
+def _sign_in(kind: str, address: str, env, main: bool = False,
+             outcome: dict | None = None) -> dict | None:
     """The browser sign-in, in a worker thread. An extra inbox's token stays in
     memory for the keychain; the main mailbox's goes to its usual token file,
-    exactly as `sellbird gmail auth` / `sellbird microsoft auth` store it."""
+    exactly as `sellbird gmail auth` / `sellbird microsoft auth` store it.
+    `outcome` is filled with `signed_in_as` when the account doesn't match
+    the expected address."""
     captured: dict = {}
     save = None if main else captured.update
     expected = address or None
     if kind == "gmail":
         from sellbird.integrations.gmail import run_auth_flow
         ok = run_auth_flow(env.gmail_client_id, env.gmail_client_secret,
-                           save=save, expected_address=expected)
+                           save=save, expected_address=expected, outcome=outcome)
     else:
         from sellbird.integrations.microsoft import run_auth_flow
         ok = run_auth_flow(env.m365_client_id, env.m365_tenant_id,
-                           save=save, expected_address=expected)
+                           save=save, expected_address=expected, outcome=outcome)
     if main:
         return {"main": True} if ok else None
     return captured if ok and captured else None
 
 
+def _sign_in_failed(outcome: dict, address: str, tail: str) -> str:
+    """Why a browser sign-in failed, naming the wrong account when known."""
+    signed = (outcome.get("signed_in_as") or "").strip()
+    if signed:
+        return (f"You signed in as {signed}, but this inbox is {address}. {tail} "
+                f"Start again and sign in as {address}.")
+    return f"The sign-in didn't finish. {tail}"
+
+
 async def _run_main_connect(kind: str, address: str) -> None:
     config, env = _config_env()
     try:
-        done = await asyncio.to_thread(_sign_in, kind, address, env, True)
+        outcome: dict = {}
+        done = await asyncio.to_thread(_sign_in, kind, address, env, True, outcome)
         if done is None:
-            _connect_job.update(state="failed", message=(
-                "The sign-in didn't finish, or you signed in as a different address. "
-                "Nothing changed."))
+            _connect_job.update(state="failed",
+                                message=_sign_in_failed(outcome, address, "Nothing changed."))
             return
         store = _store()
         await store.init_db()
@@ -334,11 +346,12 @@ async def _run_main_connect(kind: str, address: str) -> None:
 async def _run_oauth_connect(kind: str, address: str, name: str, warmup: str) -> None:
     config, env = _config_env()
     try:
-        token = await asyncio.to_thread(_sign_in, kind, address, env)
+        outcome: dict = {}
+        token = await asyncio.to_thread(_sign_in, kind, address, env, False, outcome)
         if token is None:
-            _connect_job.update(state="failed", message=(
-                "The sign-in didn't finish, or you signed in as a different address. "
-                "Nothing was connected."))
+            _connect_job.update(
+                state="failed",
+                message=_sign_in_failed(outcome, address, "Nothing was connected."))
             return
         store, secrets = _store(), _secrets()
         await store.init_db()

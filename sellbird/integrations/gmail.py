@@ -37,7 +37,6 @@ from sellbird.integrations.mail_provider import (
     identity_from_config,
     looks_like_bounce,
     missing_token_text,
-    save_if_signed_in_as,
 )
 from sellbird.integrations.signature import SignatureError, load_signature, set_body
 
@@ -588,22 +587,20 @@ def authorized_address(access_token: str, transport=None) -> str:
     return (resp.json().get("emailAddress") or "").strip().lower()
 
 
-def _store_authorized(record: dict, access_token: str, *,
-                      save: Callable[[dict], None] | None,
-                      expected_address: str | None, transport=None) -> bool:
-    return save_if_signed_in_as(
-        record, expected_address,
-        lambda: authorized_address(access_token, transport), save or _save_token)
-
-
 def run_auth_flow(client_id: str, client_secret: str, *,
                   save: Callable[[dict], None] | None = None,
-                  expected_address: str | None = None) -> bool:
+                  expected_address: str | None = None,
+                  outcome: dict | None = None) -> bool:
     """One-time OAuth (installed-app loopback). Blocks until the browser
     round-trip completes; stores the refresh token for GmailProvider.
 
-    `save` takes the token dict instead of the main mailbox's token file;
-    with `expected_address`, a sign-in as any other account saves nothing."""
+    `save` takes the token dict instead of the main mailbox's token file.
+    With `expected_address`, a sign-in as any other account saves nothing,
+    and the loopback page says so (and which address it was), instead of
+    announcing a connection that never happened. `outcome` is filled with
+    `signed_in_as` when the account doesn't match, so the caller can say
+    why it failed."""
+    import html
     import http.server
     import secrets
     import threading
@@ -628,6 +625,76 @@ def run_auth_flow(client_id: str, client_secret: str, *,
 
     result: dict = {}
     done = threading.Event()
+    keep = save or _save_token
+    expected = (expected_address or "").strip().lower()
+
+    def _page(heading: str, detail: str = "") -> bytes:
+        return f"<h2>{heading}</h2>{detail}".encode()
+
+    def finish() -> tuple[bool, bytes]:
+        """Exchange the code and keep the token; (worked, the browser page)."""
+        if result.get("error"):
+            return False, _page("The sign-in didn't finish.",
+                                f"Google said: {html.escape(result['error'])} "
+                                "Nothing was connected; close this tab and try again.")
+        if not result.get("code"):
+            return False, _page("The sign-in didn't finish.",
+                                "No authorization code came back. Nothing was connected; "
+                                "close this tab and try again.")
+        try:
+            resp = httpx.post(TOKEN_URL, data={
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "code": result["code"],
+                "grant_type": "authorization_code",
+                "redirect_uri": redirect_uri,
+            }, timeout=30)
+        except httpx.HTTPError as e:
+            print(f"  Token exchange failed: {type(e).__name__}")
+            return False, _page("The sign-in failed.",
+                                "Sellbird couldn't reach Google to finish it. Nothing "
+                                "was connected; close this tab and try again.")
+        if resp.status_code != 200:
+            print(f"  Token exchange failed ({resp.status_code}): {resp.text[:200]}")
+            return False, _page("The sign-in failed.",
+                                "Google refused it. Nothing was connected; close this "
+                                "tab and try again.")
+        data = resp.json()
+        if not data.get("refresh_token"):
+            print("  Google returned no refresh token. Remove Sellbird from your"
+                  " account's third-party access list and retry.")
+            return False, _page("The sign-in failed.",
+                                "Google returned no refresh token. Nothing was connected; "
+                                "close this tab and try again.")
+        record = {
+            "refresh_token": data["refresh_token"],
+            "scope": data.get("scope", SCOPE),
+            "obtained_at": int(time.time()),
+        }
+        if expected:
+            try:
+                signed = authorized_address(data.get("access_token", ""))
+            except Exception as e:
+                print(f"  Could not read the account signed in: {type(e).__name__}")
+                return False, _page("The sign-in failed.",
+                                    "It finished, but Sellbird couldn't tell which account "
+                                    "it was. Nothing was connected; close this tab and try again.")
+            if signed != expected:
+                if outcome is not None:
+                    outcome["signed_in_as"] = signed
+                print(f"  Signed in as {signed}, but the inbox is {expected}.")
+                return False, _page(
+                    f"Signed in as {html.escape(signed) or 'another account'}.",
+                    f"This inbox is <b>{html.escape(expected)}</b>. Nothing was connected. "
+                    "Close this tab and start again, signing in as "
+                    f"<b>{html.escape(expected)}</b>.")
+        keep(record)
+        print("  ✓ Gmail authorized." if save else
+              f"  ✓ Gmail authorized. Token stored at {current_home().gmail_token_file}")
+        return True, _page(
+            "Sellbird is connected to Gmail"
+            + (f" as {html.escape(expected)}" if expected else "") + ".",
+            "You can close this tab.")
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -635,13 +702,23 @@ def run_auth_flow(client_id: str, client_secret: str, *,
             if query.get("state", [""])[0] != state:
                 self.send_response(400); self.end_headers()
                 return
-            result["code"] = query.get("code", [""])[0]
-            result["error"] = query.get("error", [""])[0]
+            page = result.get("page")
+            if page is None:
+                result["code"] = query.get("code", [""])[0]
+                result["error"] = query.get("error", [""])[0]
+                try:
+                    result["ok"], page = finish()
+                except Exception:
+                    logger.exception("Finishing the Gmail sign-in failed")
+                    result["ok"] = False
+                    page = _page("The sign-in failed.",
+                                 "Something went wrong on Sellbird's side. Nothing was "
+                                 "connected; close this tab and try again.")
+                result["page"] = page
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
             self.end_headers()
-            self.wfile.write(
-                b"<h2>Sellbird is connected to Gmail.</h2>You can close this tab.")
+            self.wfile.write(page)
             done.set()
 
         def log_message(self, *args):
@@ -658,34 +735,4 @@ def run_auth_flow(client_id: str, client_secret: str, *,
         print("  Timed out waiting for the browser round-trip.")
         return False
     server.shutdown()
-
-    if result.get("error") or not result.get("code"):
-        print(f"  Authorization failed: {result.get('error') or 'no code returned'}")
-        return False
-
-    resp = httpx.post(TOKEN_URL, data={
-        "client_id": client_id,
-        "client_secret": client_secret,
-        "code": result["code"],
-        "grant_type": "authorization_code",
-        "redirect_uri": redirect_uri,
-    }, timeout=30)
-    if resp.status_code != 200:
-        print(f"  Token exchange failed ({resp.status_code}): {resp.text[:200]}")
-        return False
-    data = resp.json()
-    if not data.get("refresh_token"):
-        print("  Google returned no refresh token. Remove Sellbird from your"
-              " account's third-party access list and retry.")
-        return False
-    record = {
-        "refresh_token": data["refresh_token"],
-        "scope": data.get("scope", SCOPE),
-        "obtained_at": int(time.time()),
-    }
-    if not _store_authorized(record, data.get("access_token", ""), save=save,
-                             expected_address=expected_address):
-        return False
-    print("  ✓ Gmail authorized." if save else
-          f"  ✓ Gmail authorized. Token stored at {current_home().gmail_token_file}")
-    return True
+    return bool(result.get("ok"))

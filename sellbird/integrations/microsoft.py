@@ -47,7 +47,6 @@ from sellbird.integrations.mail_provider import (
     identity_from_config,
     looks_like_bounce,
     missing_token_text,
-    save_if_signed_in_as,
 )
 from sellbird.integrations.signature import SignatureError, load_signature, render_html
 
@@ -507,25 +506,22 @@ def authorized_address(access_token: str, transport=None) -> str:
     return (me.get("mail") or me.get("userPrincipalName") or "").strip().lower()
 
 
-def _store_authorized(record: dict, access_token: str, *,
-                      save: Callable[[dict], None] | None,
-                      expected_address: str | None, transport=None) -> bool:
-    return save_if_signed_in_as(
-        record, expected_address,
-        lambda: authorized_address(access_token, transport), save or _save_token)
-
-
 def run_auth_flow(client_id: str, tenant: str = "", *,
                   save: Callable[[dict], None] | None = None,
                   expected_address: str | None = None,
-                  scope: str | None = None) -> bool:
+                  scope: str | None = None,
+                  outcome: dict | None = None) -> bool:
     """One-time sign-in (authorization code + PKCE, loopback redirect).
     Blocks until the browser round-trip completes.
 
-    `save` takes the token dict instead of the main mailbox's token file;
-    with `expected_address`, a sign-in as any other account saves nothing.
-    `scope` narrows what is asked for (a seed inbox only reads)."""
+    `save` takes the token dict instead of the main mailbox's token file.
+    With `expected_address`, a sign-in as any other account saves nothing,
+    and the loopback page says so (and which address it was), instead of
+    announcing a connection that never happened. `outcome` is filled with
+    `signed_in_as` when the account doesn't match, so the caller can say
+    why it failed."""
     scope = scope or SCOPE
+    import html
     import threading
     import urllib.parse
 
@@ -552,6 +548,77 @@ def run_auth_flow(client_id: str, tenant: str = "", *,
 
     result: dict = {}
     done = threading.Event()
+    keep = save or _save_token
+    expected = (expected_address or "").strip().lower()
+
+    def _page(heading: str, detail: str = "") -> bytes:
+        return f"<h2>{heading}</h2>{detail}".encode()
+
+    def finish() -> tuple[bool, bytes]:
+        """Exchange the code and keep the token; (worked, the browser page)."""
+        if result.get("error"):
+            return False, _page("The sign-in didn't finish.",
+                                f"Microsoft said: {html.escape(result['error'])} "
+                                "Nothing was connected; close this tab and try again.")
+        if not result.get("code"):
+            return False, _page("The sign-in didn't finish.",
+                                "No authorization code came back. Nothing was connected; "
+                                "close this tab and try again.")
+        try:
+            resp = httpx.post(_token_url(tenant), data={
+                "client_id": client_id,
+                "grant_type": "authorization_code",
+                "code": result["code"],
+                "redirect_uri": redirect_uri,
+                "code_verifier": verifier,
+                "scope": scope,
+            }, timeout=30)
+        except httpx.HTTPError as e:
+            print(f"  Token exchange failed: {type(e).__name__}")
+            return False, _page("The sign-in failed.",
+                                "Sellbird couldn't reach Microsoft to finish it. Nothing "
+                                "was connected; close this tab and try again.")
+        if resp.status_code != 200:
+            print(f"  Token exchange failed ({resp.status_code}): {resp.text[:300]}")
+            return False, _page("The sign-in failed.",
+                                "Microsoft refused it. Nothing was connected; close this "
+                                "tab and try again.")
+        data = resp.json()
+        if not data.get("refresh_token"):
+            print("  Microsoft returned no refresh token (offline_access missing?).")
+            return False, _page("The sign-in failed.",
+                                "Microsoft returned no refresh token. Nothing was connected; "
+                                "close this tab and try again.")
+        record = {
+            "refresh_token": data["refresh_token"],
+            "tenant": tenant,
+            "scope": data.get("scope", scope),
+            "obtained_at": int(time.time()),
+        }
+        if expected:
+            try:
+                signed = authorized_address(data.get("access_token", ""))
+            except Exception as e:
+                print(f"  Could not read the account signed in: {type(e).__name__}")
+                return False, _page("The sign-in failed.",
+                                    "It finished, but Sellbird couldn't tell which account "
+                                    "it was. Nothing was connected; close this tab and try again.")
+            if signed != expected:
+                if outcome is not None:
+                    outcome["signed_in_as"] = signed
+                print(f"  Signed in as {signed}, but the inbox is {expected}.")
+                return False, _page(
+                    f"Signed in as {html.escape(signed) or 'another account'}.",
+                    f"This inbox is <b>{html.escape(expected)}</b>. Nothing was connected. "
+                    "Close this tab and start again, signing in as "
+                    f"<b>{html.escape(expected)}</b>.")
+        keep(record)
+        print("  ✓ Microsoft 365 authorized." if save else
+              f"  ✓ Microsoft 365 authorized. Token stored at {current_home().m365_token_file}")
+        return True, _page(
+            "Sellbird is connected to Microsoft 365"
+            + (f" as {html.escape(expected)}" if expected else "") + ".",
+            "You can close this tab.")
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -559,13 +626,24 @@ def run_auth_flow(client_id: str, tenant: str = "", *,
             if query.get("state", [""])[0] != state:
                 self.send_response(400); self.end_headers()
                 return
-            result["code"] = query.get("code", [""])[0]
-            result["error"] = (query.get("error_description") or query.get("error") or [""])[0]
+            page = result.get("page")
+            if page is None:
+                result["code"] = query.get("code", [""])[0]
+                result["error"] = (query.get("error_description")
+                                   or query.get("error") or [""])[0]
+                try:
+                    result["ok"], page = finish()
+                except Exception:
+                    logger.exception("Finishing the Microsoft sign-in failed")
+                    result["ok"] = False
+                    page = _page("The sign-in failed.",
+                                 "Something went wrong on Sellbird's side. Nothing was "
+                                 "connected; close this tab and try again.")
+                result["page"] = page
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
             self.end_headers()
-            self.wfile.write(
-                b"<h2>Sellbird is connected to Microsoft 365.</h2>You can close this tab.")
+            self.wfile.write(page)
             done.set()
 
         def log_message(self, *args):
@@ -591,35 +669,4 @@ def run_auth_flow(client_id: str, tenant: str = "", *,
     if not finished:
         print("  Timed out waiting for the browser round-trip.")
         return False
-
-    if result.get("error") or not result.get("code"):
-        print(f"  Authorization failed: {result.get('error') or 'no code returned'}")
-        return False
-
-    resp = httpx.post(_token_url(tenant), data={
-        "client_id": client_id,
-        "grant_type": "authorization_code",
-        "code": result["code"],
-        "redirect_uri": redirect_uri,
-        "code_verifier": verifier,
-        "scope": scope,
-    }, timeout=30)
-    if resp.status_code != 200:
-        print(f"  Token exchange failed ({resp.status_code}): {resp.text[:300]}")
-        return False
-    data = resp.json()
-    if not data.get("refresh_token"):
-        print("  Microsoft returned no refresh token (offline_access missing?).")
-        return False
-    record = {
-        "refresh_token": data["refresh_token"],
-        "tenant": tenant,
-        "scope": data.get("scope", scope),
-        "obtained_at": int(time.time()),
-    }
-    if not _store_authorized(record, data.get("access_token", ""), save=save,
-                             expected_address=expected_address):
-        return False
-    print("  ✓ Microsoft 365 authorized." if save else
-          f"  ✓ Microsoft 365 authorized. Token stored at {current_home().m365_token_file}")
-    return True
+    return bool(result.get("ok"))

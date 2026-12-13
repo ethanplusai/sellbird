@@ -1082,6 +1082,9 @@ async function loadSetupStatus() {
   const steps = setupSteps(data) || [];
   const count = document.getElementById('today-setup-count');
   if (count) count.textContent = steps.filter(c => c.done).length + ' of ' + steps.length + ' done';
+  // TibiOS: a setup action taken on the Set up page refreshes that page too
+  const setupBody = document.getElementById('setup-body');
+  if (setupBody && setupBody.offsetParent !== null) loadSetup();
 }
 
 // A recommended service for a job: what is free, the one we recommend and why,
@@ -3064,7 +3067,7 @@ async function loadCampaigns() {
   data.forEach((c, i) => {
     let stepsHtml = '';
     (c.sequence || []).forEach((step, s) => {
-      const sendBtns = (c.recipients || []).map((r, ri) => {
+      let sendBtns = (c.recipients || []).map((r, ri) => {
         // Only offered when Sellbird can't send itself and this person can
         // still be emailed (the server decides: can_send_by_hand).
         if (r.sent_by_hand) {
@@ -3082,7 +3085,7 @@ async function loadCampaigns() {
         if (!r.can_send_by_hand) {
           // Sellbird sends here; this only records an email the user already sent.
           return r.can_mark_sent
-            ? '<label class="muted" style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer">' +
+            ? '<label class="muted" data-hand style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer">' +
               '<input type="checkbox" onchange="markSent(' + i + ',' + ri + ',this.checked)"> ' +
               'I already emailed ' + escHtml(r.email) + ' myself</label>'
             : '';
@@ -3093,7 +3096,11 @@ async function loadCampaigns() {
           '<button class="btn btn-secondary btn-sm" onclick="openInGmail(' + i + ',' + s + ',' + ri + ')">' +
           'Open in Gmail</button>' +
           '<label><input type="checkbox" onchange="markSent(' + i + ',' + ri + ',this.checked)"> Mark as sent</label>'
-      }).filter(Boolean).map(x => '<div class="rcpt">' + x + '</div>').join('');
+      }).filter(Boolean).map(x => '<div class="rcpt">' + x + '</div>');
+      // «I already emailed … myself» is a rare correction: folded away so the email stays readable
+      const hand = sendBtns.filter(x => x.includes('data-hand')), rest = sendBtns.filter(x => !x.includes('data-hand'));
+      sendBtns = rest.join('') + (hand.length ? '<details data-fold="h-' + escHtml(String(c.id)) + '-' + s + '" class="muted" style="font-size:12px;margin-top:6px"><summary style="cursor:pointer">' +
+        'Already emailed someone by hand? (' + hand.length + ')</summary>' + hand.join('') + '</details>' : '');
       stepsHtml += '<div class="email-step"><span class="step-dot">' + escHtml(String(step.step || '?')) + '</span>' +
         '<div><div class="step-num">' + (s === 0 ? 'First email' : 'Follow-up') +
         (step.delay_days ? ' &middot; ' + escHtml(String(step.delay_days)) + ' days after the last' : '') + '</div>' +
@@ -3103,16 +3110,20 @@ async function loadCampaigns() {
         '</div></div>';
     });
     const pc = (c.prospect_ids || []).length;
-    html += '<div class="campaign-card"><div class="campaign-top">' +
-      '<div class="campaign-title"><h3>' + escHtml(c.name || 'Untitled Campaign') + '</h3>' +
-        '<button class="btn btn-ghost btn-sm" onclick="fbCampaign(' + i + ')">Feedback</button></div>' +
+    // each card folds on its header: the list reads at a glance, a campaign opens on demand
+    html += '<div class="campaign-card"><details data-fold="c-' + escHtml(String(c.id)) + '"><summary style="list-style:none;cursor:pointer" title="Fold or unfold this campaign"><div class="campaign-top">' +
+      '<div class="campaign-title"><h3 class="fold-head">' + icon('chevron', 'fold-arrow') + '<span>' + escHtml(c.name || 'Untitled Campaign') + '</span></h3>' +
+        '<button class="btn btn-ghost btn-sm" onclick="event.preventDefault();fbCampaign(' + i + ')">Feedback</button></div>' +
       '<div class="meta">' + badge(c.status) + '<span>' + pc + ' prospect' + (pc !== 1 ? 's' : '') + '</span>' +
         '<span>' + (c.sequence || []).length + ' emails</span><span>Created ' + relTime(c.created_at) + '</span></div>' +
-      campaignProgress(c) + '</div>' +
+      campaignProgress(c) + '</div></summary>' +
       '<div class="sequence">' +
-      (stepsHtml || '<p class="muted" style="font-size:13px;padding-top:16px">No email steps in this campaign.</p>') + '</div></div>';
+      (stepsHtml || '<p class="muted" style="font-size:13px;padding-top:16px">No email steps in this campaign.</p>') + '</div></details></div>';
   });
+  // the list refreshes itself every few seconds: keep open what the person opened
+  const opened = new Set([...el.querySelectorAll('details[data-fold][open]')].map(d => d.dataset.fold));
   el.innerHTML = html;
+  el.querySelectorAll('details[data-fold]').forEach(d => { if (opened.has(d.dataset.fold)) d.open = true; });
 }
 
 // The whole exchange in order: Sellbird's cold emails (from the Outbox), the
