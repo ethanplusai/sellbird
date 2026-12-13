@@ -29,6 +29,8 @@ class Analyst:
             "campaigns": await self._campaign_performance(),
             "intents": await self._intent_breakdown(),
             "stages": await self._stage_breakdown(),
+            "ever_emailed": await self.state.count_ever_emailed(),
+            "opted_out_people": await self.state.count_opted_out_people(),
             "insights": [],
         }
 
@@ -52,7 +54,7 @@ class Analyst:
         pipeline = report["pipeline"]
         total = sum(pipeline.values())
         if total > 0:
-            reply_rate = pipeline.get("replied", 0) / max(pipeline.get("contacted", 0), 1) * 100
+            reply_rate = pipeline.get("replied", 0) / max(report["ever_emailed"], 1) * 100
             logger.info(
                 f"Analyst: {total} prospects | "
                 f"{pipeline.get('contacted', 0)} contacted | "
@@ -96,14 +98,14 @@ class Analyst:
         total_queued = pipeline.get("queued", 0)
         total_contacted = pipeline.get("contacted", 0)
         total_replied = pipeline.get("replied", 0)
-        total_opted_out = pipeline.get("opted_out", 0)
+        total_ever_emailed = report.get("ever_emailed", 0)
         total_interested = intents.get("interested", 0)
         total_objections = intents.get("objection", 0)
-        total_unsubscribes = intents.get("unsubscribe", 0) + total_opted_out
+        total_unsubscribes = report.get("opted_out_people", 0)
         total_escalations = intents.get("escalate", 0)
 
-        if total_contacted > 10:
-            reply_rate = total_replied / total_contacted * 100
+        if total_ever_emailed > 10:
+            reply_rate = total_replied / total_ever_emailed * 100
             if reply_rate < 5:
                 insights.append(
                     f"ACTION: Reply rate is low ({reply_rate:.1f}%, benchmark 5-10%). "
@@ -117,8 +119,8 @@ class Analyst:
                 )
 
         # Deliverability / reputation warning — the most urgent signal
-        if total_contacted > 10:
-            optout_rate = total_unsubscribes / total_contacted * 100
+        if total_ever_emailed > 10:
+            optout_rate = total_unsubscribes / total_ever_emailed * 100
             if optout_rate > 2:
                 insights.append(
                     f"URGENT: Opt-out rate is {optout_rate:.1f}% (>2% risks blacklisting). "

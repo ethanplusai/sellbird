@@ -17,6 +17,10 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- Analyst opt-out rates count each person once across opted-out status and
+  unsubscribe replies. Opt-out and reply rates now use everyone ever emailed,
+  including people who have moved out of contacted status.
+
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All

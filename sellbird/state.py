@@ -3169,6 +3169,28 @@ class StateManager:
             ) as cursor:
                 return (await cursor.fetchone())[0]
 
+    async def count_ever_emailed(self) -> int:
+        """Count people with at least one sent email, regardless of current status."""
+        async with self._connect() as db:
+            async with db.execute(
+                """SELECT COUNT(*) FROM prospects p
+                   WHERE EXISTS (SELECT 1 FROM outbox o
+                                 WHERE o.prospect_id = p.id AND o.status = 'sent')"""
+            ) as cursor:
+                return (await cursor.fetchone())[0]
+
+    async def count_opted_out_people(self) -> int:
+        """Count each person once across opt-out status and unsubscribe replies."""
+        async with self._connect() as db:
+            async with db.execute(
+                """SELECT COUNT(*) FROM prospects p
+                   WHERE p.status = 'opted_out'
+                      OR EXISTS (SELECT 1 FROM conversations c
+                                 WHERE c.prospect_id = p.id
+                                   AND c.intent = 'unsubscribe')"""
+            ) as cursor:
+                return (await cursor.fetchone())[0]
+
     async def count_prospects_by_status(self) -> dict[str, int]:
         async with self._connect() as db:
             async with db.execute(
