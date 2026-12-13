@@ -16,6 +16,7 @@ from sellbird.config import (
     compliance_notice, send_window_of,
 )
 from sellbird.integrations.mail_provider import NATIVE_PROVIDERS
+from sellbird.hermes_transport import HermesTransport
 from sellbird.pidfile import (
     LOCK_FILE, hold_loop_lock, read_pid, release_loop_lock, remove_pid_file, write_pid_file,
 )
@@ -294,7 +295,7 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
         return
     env = load_env()
     state = StateManager()
-    brain = Brain(state, config.brain)
+    brain = Brain(state, config.brain, transport=HermesTransport(config, env))
     logger.info(
         f"Thinking with {brain.provider_label}"
         + (f" ({brain.model})" if brain.model else "")

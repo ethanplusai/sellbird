@@ -155,17 +155,11 @@ class Brain:
     async def preflight(self) -> str:
         """Can this Brain be used right now? Returns "" or the reason not.
 
-        Codex only (Claude keeps its existing behaviour): runs the adapter's
-        full pre-prompt check (CodexClient.preflight): CLI version, route and
-        lockdown attested with no login in the runtime, the native login read
-        only (expiry, renewal), then with the access-only copy the configured
-        model against the catalog, the ChatGPT account, and a started
-        tool-less thread. No turn, so no inference; nothing is written to the
-        native login. While paused, the check is repeated only when the login
-        file or the Codex executable changes, or every
-        PROVIDER_RECHECK_SECONDS, so a persistent problem doesn't start
-        runtimes every heartbeat.
+        When a transport (Hermes Agent) is configured, it replaces the
+        Claude/Codex CLIs entirely and is always available.
         """
+        if self.transport is not None:
+            return ""  # Hermes transport is always available
         if self.provider != "codex":
             return await self._claude_preflight()
         from sellbird.codex import CodexError
