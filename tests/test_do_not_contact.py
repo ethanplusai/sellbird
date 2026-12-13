@@ -201,6 +201,23 @@ def test_a_name_and_address_pasted_from_a_mail_client():
     assert cfg.do_not_contact == ["jane@acme.example"]
 
 
+def test_a_name_and_address_does_not_hide_the_entries_after_it():
+    """A display name is one entry, not the end of the string.
+
+    Pasting a mail-client address plus another address or domain is common;
+    treating the whole string as just the bracketed address silently drops
+    everything after it, leaving those recipients unprotected.
+    """
+    cfg = ComplianceConfig(
+        do_not_contact=["Jane Doe <Jane@Acme.example>, bob@other.example other.example"]
+    )
+    assert cfg.do_not_contact == [
+        "jane@acme.example", "bob@other.example", "other.example",
+    ]
+    assert do_not_contact_match("bob@other.example", cfg.do_not_contact)
+    assert do_not_contact_match("jo@other.example", cfg.do_not_contact) == "other.example"
+
+
 def test_a_wildcard_mailbox_is_the_domain():
     assert ComplianceConfig(do_not_contact=["*@acme.example"]).do_not_contact == ["acme.example"]
 

@@ -51,6 +51,9 @@ class GateResult:
 _INVISIBLE_RE = re.compile("[\u00ad\u200b-\u200d\u2060\ufeff]")
 _DNC_DOMAIN_RE = re.compile(r"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$")
 _DNC_LOCAL_RE = re.compile(r"^[a-z0-9._%+'-]+$")
+# "Jane Doe <jane@acme.example>", including a quoted display name that may
+# hold a comma. It is replaced by the address alone before entries are split.
+_DNC_NAMED_ADDRESS_RE = re.compile(r'(?:"[^"\n]*"|[^,;<>]*)\s*<([^<>\s]+@[^<>\s]+)>')
 
 
 def _clean_text(raw) -> str:
@@ -98,8 +101,8 @@ def do_not_contact_entries(raw) -> list[str]:
     Raises ValueError for a piece that is neither an address nor a domain:
     an entry that silently matches nothing leaves the user believing a
     company is protected when it isn't."""
-    text = _clean_text(raw)
-    parts = re.findall(r"<([^<>\s]+@[^<>\s]+)>", text) or re.split(r"[\s,;]+", text)
+    text = _DNC_NAMED_ADDRESS_RE.sub(r"\1", _clean_text(raw))
+    parts = re.split(r"[\s,;]+", text)
     found = []
     for part in parts:
         if not part.strip():
