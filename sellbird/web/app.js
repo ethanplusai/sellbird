@@ -3110,14 +3110,15 @@ async function loadCampaigns() {
         '</div></div>';
     });
     const pc = (c.prospect_ids || []).length;
-    html += '<div class="campaign-card"><div class="campaign-top">' +
-      '<div class="campaign-title"><h3>' + escHtml(c.name || 'Untitled Campaign') + '</h3>' +
-        '<button class="btn btn-ghost btn-sm" onclick="fbCampaign(' + i + ')">Feedback</button></div>' +
+    // each card folds on its header: the list reads at a glance, a campaign opens on demand
+    html += '<div class="campaign-card"><details><summary style="list-style:none;cursor:pointer" title="Fold or unfold this campaign"><div class="campaign-top">' +
+      '<div class="campaign-title"><h3><span class="fold-arrow" aria-hidden="true">&#9656;</span> ' + escHtml(c.name || 'Untitled Campaign') + '</h3>' +
+        '<button class="btn btn-ghost btn-sm" onclick="event.preventDefault();fbCampaign(' + i + ')">Feedback</button></div>' +
       '<div class="meta">' + badge(c.status) + '<span>' + pc + ' prospect' + (pc !== 1 ? 's' : '') + '</span>' +
         '<span>' + (c.sequence || []).length + ' emails</span><span>Created ' + relTime(c.created_at) + '</span></div>' +
-      campaignProgress(c) + '</div>' +
+      campaignProgress(c) + '</div></summary>' +
       '<div class="sequence">' +
-      (stepsHtml || '<p class="muted" style="font-size:13px;padding-top:16px">No email steps in this campaign.</p>') + '</div></div>';
+      (stepsHtml || '<p class="muted" style="font-size:13px;padding-top:16px">No email steps in this campaign.</p>') + '</div></details></div>';
   });
   el.innerHTML = html;
 }
