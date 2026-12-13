@@ -3099,7 +3099,7 @@ async function loadCampaigns() {
       }).filter(Boolean).map(x => '<div class="rcpt">' + x + '</div>');
       // «I already emailed … myself» is a rare correction: folded away so the email stays readable
       const hand = sendBtns.filter(x => x.includes('data-hand')), rest = sendBtns.filter(x => !x.includes('data-hand'));
-      sendBtns = rest.join('') + (hand.length ? '<details class="muted" style="font-size:12px;margin-top:6px"><summary style="cursor:pointer">' +
+      sendBtns = rest.join('') + (hand.length ? '<details data-fold="h-' + escHtml(String(c.id)) + '-' + s + '" class="muted" style="font-size:12px;margin-top:6px"><summary style="cursor:pointer">' +
         'Already emailed someone by hand? (' + hand.length + ')</summary>' + hand.join('') + '</details>' : '');
       stepsHtml += '<div class="email-step"><span class="step-dot">' + escHtml(String(step.step || '?')) + '</span>' +
         '<div><div class="step-num">' + (s === 0 ? 'First email' : 'Follow-up') +
@@ -3111,7 +3111,7 @@ async function loadCampaigns() {
     });
     const pc = (c.prospect_ids || []).length;
     // each card folds on its header: the list reads at a glance, a campaign opens on demand
-    html += '<div class="campaign-card"><details><summary style="list-style:none;cursor:pointer" title="Fold or unfold this campaign"><div class="campaign-top">' +
+    html += '<div class="campaign-card"><details data-fold="c-' + escHtml(String(c.id)) + '"><summary style="list-style:none;cursor:pointer" title="Fold or unfold this campaign"><div class="campaign-top">' +
       '<div class="campaign-title"><h3 class="fold-head">' + icon('chevron', 'fold-arrow') + '<span>' + escHtml(c.name || 'Untitled Campaign') + '</span></h3>' +
         '<button class="btn btn-ghost btn-sm" onclick="event.preventDefault();fbCampaign(' + i + ')">Feedback</button></div>' +
       '<div class="meta">' + badge(c.status) + '<span>' + pc + ' prospect' + (pc !== 1 ? 's' : '') + '</span>' +
@@ -3120,7 +3120,10 @@ async function loadCampaigns() {
       '<div class="sequence">' +
       (stepsHtml || '<p class="muted" style="font-size:13px;padding-top:16px">No email steps in this campaign.</p>') + '</div></details></div>';
   });
+  // the list refreshes itself every few seconds: keep open what the person opened
+  const opened = new Set([...el.querySelectorAll('details[data-fold][open]')].map(d => d.dataset.fold));
   el.innerHTML = html;
+  el.querySelectorAll('details[data-fold]').forEach(d => { if (opened.has(d.dataset.fold)) d.open = true; });
 }
 
 // The whole exchange in order: Sellbird's cold emails (from the Outbox), the
