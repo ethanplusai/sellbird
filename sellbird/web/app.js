@@ -3067,7 +3067,7 @@ async function loadCampaigns() {
   data.forEach((c, i) => {
     let stepsHtml = '';
     (c.sequence || []).forEach((step, s) => {
-      const sendBtns = (c.recipients || []).map((r, ri) => {
+      let sendBtns = (c.recipients || []).map((r, ri) => {
         // Only offered when Sellbird can't send itself and this person can
         // still be emailed (the server decides: can_send_by_hand).
         if (r.sent_by_hand) {
@@ -3085,7 +3085,7 @@ async function loadCampaigns() {
         if (!r.can_send_by_hand) {
           // Sellbird sends here; this only records an email the user already sent.
           return r.can_mark_sent
-            ? '<label class="muted" style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer">' +
+            ? '<label class="muted" data-hand style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer">' +
               '<input type="checkbox" onchange="markSent(' + i + ',' + ri + ',this.checked)"> ' +
               'I already emailed ' + escHtml(r.email) + ' myself</label>'
             : '';
@@ -3096,14 +3096,20 @@ async function loadCampaigns() {
           '<button class="btn btn-secondary btn-sm" onclick="openInGmail(' + i + ',' + s + ',' + ri + ')">' +
           'Open in Gmail</button>' +
           '<label><input type="checkbox" onchange="markSent(' + i + ',' + ri + ',this.checked)"> Mark as sent</label>'
-      }).filter(Boolean).map(x => '<div class="rcpt">' + x + '</div>').join('');
-      stepsHtml += '<div class="email-step"><span class="step-dot">' + escHtml(String(step.step || '?')) + '</span>' +
-        '<div><div class="step-num">' + (s === 0 ? 'First email' : 'Follow-up') +
-        (step.delay_days ? ' &middot; ' + escHtml(String(step.delay_days)) + ' days after the last' : '') + '</div>' +
-        '<div class="subject">' + escHtml(step.subject) + '</div>' +
-        '<div class="body">' + escHtml(step.body) + '</div>' +
+      }).filter(Boolean).map(x => '<div class="rcpt">' + x + '</div>');
+      // «I already emailed … myself» is a rare correction: folded away so the email stays readable
+      const hand = sendBtns.filter(x => x.includes('data-hand')), rest = sendBtns.filter(x => !x.includes('data-hand'));
+      sendBtns = rest.join('') + (hand.length ? '<details class="muted" style="font-size:12px;margin-top:6px"><summary style="cursor:pointer">' +
+        'Already emailed someone by hand? (' + hand.length + ')</summary>' + hand.join('') + '</details>' : '');
+      // folded: the card shows the campaign at a glance; the email opens on demand
+      stepsHtml += '<details class="email-step"><summary style="cursor:pointer;list-style:none;display:flex;gap:10px;align-items:baseline">' +
+        '<span class="step-dot">' + escHtml(String(step.step || '?')) + '</span>' +
+        '<span><span class="step-num">' + (s === 0 ? 'First email' : 'Follow-up') +
+        (step.delay_days ? ' &middot; ' + escHtml(String(step.delay_days)) + ' days after the last' : '') + '</span> ' +
+        '<span class="subject">' + escHtml(step.subject) + '</span></span></summary>' +
+        '<div style="margin-left:34px"><div class="body">' + escHtml(step.body) + '</div>' +
         (sendBtns ? '<div class="step-actions">' + sendBtns + '</div>' : '') +
-        '</div></div>';
+        '</div></details>';
     });
     const pc = (c.prospect_ids || []).length;
     html += '<div class="campaign-card"><div class="campaign-top">' +
