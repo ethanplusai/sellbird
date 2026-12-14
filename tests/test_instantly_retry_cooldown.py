@@ -14,11 +14,11 @@ from unittest.mock import AsyncMock
 import pytest
 import pytest_asyncio
 
-from harvey.agents.sender import Sender
-from harvey.main import decide_next_action
-from harvey.models.campaign import Campaign, EmailStep
-from harvey.models.prospect import Prospect
-from harvey.state import StateManager, _utcnow
+from sellbird.agents.sender import Sender
+from sellbird.main import decide_next_action
+from sellbird.models.campaign import Campaign, EmailStep
+from sellbird.models.prospect import Prospect
+from sellbird.state import StateManager, _utcnow
 from tests.test_outbox_native import Env
 
 
