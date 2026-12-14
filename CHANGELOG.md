@@ -16,6 +16,12 @@ minor versions can still change behaviour.
   list or opted out is included. The campaign is a draft: its email is staged
   into the Outbox and waits for you like any other. Your coding agent can
   create one too (MCP `campaign_create`); sending still needs your approval.
+- **Follow-ups in a new campaign.** The New campaign form has **Add follow-up**
+  (subject, body, days after the previous email), and `POST /api/campaigns` and
+  MCP `campaign_create` take `steps` [{subject, body, delay_days}]; `subject` and
+  `body` stay the one-email shorthand. Follow-ups go only to people who haven't
+  replied, and wait while the campaign is paused. A merge tag Sellbird can't
+  fill is refused when the campaign is created.
 
 - **Pause and resume any campaign from the dashboard.** Every running campaign
   shows **Pause** on its card, and a paused one shows **Resume**

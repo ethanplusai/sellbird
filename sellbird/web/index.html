@@ -435,6 +435,9 @@
     <input id="nc-name" class="form-input" placeholder="Campaign name" required maxlength="120">
     <input id="nc-subject" class="form-input" placeholder="Subject, e.g. A question for {{company}}" required maxlength="200">
     <textarea id="nc-body" class="form-input" rows="6" placeholder="Email body. {{first_name}} and {{company}} are filled per person." required></textarea>
+    <div id="nc-steps"></div>
+    <div><button class="btn btn-ghost btn-sm" type="button" onclick="addFollowUp()">Add follow-up</button>
+      <span class="ask">Follow-ups go only to people who haven't replied.</span></div>
     <label>People from a CSV (email, first_name, company, ...): <input id="nc-csv" type="file" accept=".csv,text/csv"></label>
     <textarea id="nc-people" class="form-input" rows="3" placeholder="Or people already in People: one email per line"></textarea>
     <p class="ask" style="margin:0">Nobody on your never-email list or opted out is added. Nothing is sent: the emails wait in Waiting for you.</p>

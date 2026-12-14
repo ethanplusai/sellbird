@@ -3277,9 +3277,48 @@ async def _grade_address(email: str) -> str:
     return await verify_published_address(email, load_env())
 
 
+# The merge tags the sender fills; any other {{tag}} would reach the pre-send
+# gate unfilled and hold the email, so it is refused up front.
+_MERGE_FIELDS = ("first_name", "last_name", "company", "title", "personalization")
+
+
+def _campaign_steps(data: dict) -> tuple[list[tuple[str, str, int]], str]:
+    """The emails of a new campaign: ``steps`` [{subject, body, delay_days}],
+    or ``subject`` and ``body`` for a single email. The first goes at once;
+    each later one is a follow-up, days after the previous."""
+    from sellbird.gate import MERGE_TAG_RE
+    raw = data.get("steps")
+    if not raw:
+        raw = [{"subject": data.get("subject"), "body": data.get("body"), "delay_days": 0}]
+    if not isinstance(raw, list) or len(raw) > 10:
+        return [], "Steps must be a list of at most 10 emails."
+    steps = []
+    for n, step in enumerate(raw, 1):
+        step = step if isinstance(step, dict) else {}
+        subject = str(step.get("subject") or "").strip()[:200]
+        body = str(step.get("body") or "").strip()
+        if not subject or not body:
+            return [], f"Email {n} needs a subject and a body."
+        try:
+            days = 0 if n == 1 else int(step.get("delay_days") or 0)
+        except (TypeError, ValueError):
+            return [], f"Email {n}: days after the previous must be a whole number."
+        if days < 0 or days > 365:
+            return [], f"Email {n}: days after the previous must be between 0 and 365."
+        filled = subject + " " + body
+        for field in _MERGE_FIELDS:
+            filled = re.sub(r"\{\{\s*" + field + r"\s*\}\}", "x", filled)
+        leftover = MERGE_TAG_RE.findall(filled)
+        if leftover:
+            return [], (f"Email {n} has {leftover[0]}, which Sellbird can't fill. Use "
+                        + ", ".join("{{" + f + "}}" for f in _MERGE_FIELDS) + ".")
+        steps.append((subject, body, days))
+    return steps, ""
+
+
 @app.post("/api/campaigns")
 async def create_campaign(request: Request):
-    """A new draft campaign: a name, the first email's subject and body, and
+    """A new draft campaign: a name, its emails (steps, or one subject and body), and
     its people (a CSV imported as `sellbird import` does, people already in
     People by id or email, or both). Nobody on the never-email list or opted
     out is included. Its email is staged into the Outbox and waits for you
@@ -3292,10 +3331,11 @@ async def create_campaign(request: Request):
         return _refuse("Send the campaign as JSON.", 400)
     data = data if isinstance(data, dict) else {}
     name = str(data.get("name") or "").strip()[:120]
-    subject = str(data.get("subject") or "").strip()[:200]
-    body = str(data.get("body") or "").strip()
-    if not name or not subject or not body:
-        return _refuse("A campaign needs a name, a subject and a body.", 400)
+    if not name:
+        return _refuse("A campaign needs a name.", 400)
+    steps, why = _campaign_steps(data)
+    if why:
+        return _refuse(why, 400)
     state = _state()
     await state.init_db()
     counts: dict = {}
@@ -3334,7 +3374,8 @@ async def create_campaign(request: Request):
                        "never-email list or opted out), so no campaign was made.")
     campaign_id = await state.add_campaign(Campaign(
         id="", name=name, channel="email", status="draft", prospect_ids=ids,
-        sequence=[EmailStep(step=1, subject=subject, body=body, delay_days=0)]))
+        sequence=[EmailStep(step=n, subject=subj, body=text, delay_days=days)
+                  for n, (subj, text, days) in enumerate(steps, 1)]))
     await state.log_action("campaign_created", "dashboard",
                            {"campaign_id": campaign_id, "people": len(ids)})
     return {"success": True, "campaign_id": campaign_id, "people": len(ids),

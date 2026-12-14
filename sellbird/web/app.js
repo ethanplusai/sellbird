@@ -3044,17 +3044,38 @@ function toggleNewCampaign() {
   if (f) f.hidden = !f.hidden;
 }
 
+// One follow-up row: subject, body, days after the previous email.
+function addFollowUp() {
+  const box = document.getElementById('nc-steps');
+  const n = box.children.length + 2;
+  const row = document.createElement('fieldset');
+  row.className = 'nc-step';
+  row.style.cssText = 'display:grid;gap:6px;border:1px solid var(--border, #ddd);border-radius:8px;padding:8px';
+  row.innerHTML = '<legend>Follow-up ' + (n - 1) + '</legend>' +
+    '<label>Days after the previous email <input class="form-input nc-days" type="number" min="0" max="365" value="3" required></label>' +
+    '<input class="form-input nc-subject" placeholder="Subject" required maxlength="200">' +
+    '<textarea class="form-input nc-body" rows="4" placeholder="Body" required></textarea>' +
+    '<div><button class="btn btn-ghost btn-sm" type="button" onclick="this.closest(\'fieldset\').remove()">Remove</button></div>';
+  box.appendChild(row);
+}
+
 async function createCampaign() {
   const v = id => (document.getElementById(id).value || '').trim();
   const file = document.getElementById('nc-csv').files[0];
   const csv = file ? await file.text() : '';
   const emails = v('nc-people').split(/[\s,;]+/).filter(e => e.includes('@'));
   const r = await api('/api/campaigns', {method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({name: v('nc-name'), subject: v('nc-subject'), body: v('nc-body'), csv, prospect_emails: emails})});
+    body: JSON.stringify({name: v('nc-name'), csv, prospect_emails: emails, steps: [
+      {subject: v('nc-subject'), body: v('nc-body'), delay_days: 0},
+      ...[...document.querySelectorAll('#nc-steps .nc-step')].map(row => ({
+        subject: row.querySelector('.nc-subject').value.trim(),
+        body: row.querySelector('.nc-body').value.trim(),
+        delay_days: parseInt(row.querySelector('.nc-days').value, 10) || 0}))]})});
   if (r && r.success) {
     showToast('Draft campaign created for ' + r.people + ' ' + (r.people === 1 ? 'person' : 'people') +
       (r.left_out ? ' (' + r.left_out + ' left out)' : ''), 'success');
     document.getElementById('new-campaign').reset();
+    document.getElementById('nc-steps').innerHTML = '';
     toggleNewCampaign();
     loadCampaigns();
   } else showToast((r && r.message) || 'Could not reach Sellbird. Try again.', 'error');
