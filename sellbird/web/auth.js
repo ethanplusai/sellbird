@@ -21,6 +21,8 @@ const AUTH_TOKEN_RE = /^[A-Za-z0-9_-]{43,128}$/;
 // the fragment is read, which may set it.)
 var _pendingSignIn = null;
 var signInFailed = false;     // the link's code was used already or expired
+// Which self-hosted workspace this tab is looking at (empty = the active one).
+var sellbirdWorkspace = '';
 
 function takeFragmentToken() {
   const hash = window.location.hash || '';
@@ -97,6 +99,9 @@ function authFetch(path, opts) {
   const headers = new Headers(o.headers || {});
   const token = authToken();
   if (token) headers.set('Authorization', 'Bearer ' + token);
+  if (typeof sellbirdWorkspace === 'string' && sellbirdWorkspace) {
+    headers.set('X-Sellbird-Workspace', sellbirdWorkspace);
+  }
   o.headers = headers;
   o.mode = 'same-origin';
   o.credentials = 'omit';

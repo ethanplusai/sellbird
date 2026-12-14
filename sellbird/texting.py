@@ -38,8 +38,9 @@ def texting_on(config) -> bool:
 
 def status(config, env=None) -> dict:
     """What the Texting screen shows: on or off, connected or what's missing."""
-    import os
-    env = os.environ if env is None else env
+    if env is None:
+        from sellbird.config import _env_values
+        env = _env_values()
     problem = connection_problem(env)
     start, end = consent.quiet_window(config)
     return {

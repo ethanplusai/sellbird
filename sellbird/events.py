@@ -35,7 +35,6 @@ import hmac
 import ipaddress
 import json
 import logging
-import os
 import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
@@ -107,7 +106,8 @@ def endpoint_problem(endpoint) -> str:
     name = str(getattr(endpoint, "secret_env", "") or "").strip()
     if not name:
         return "it names no secret_env to sign with"
-    if not os.environ.get(name, "").strip():
+    from sellbird.config import env_value
+    if not env_value(name):
         return f"the environment variable {name} is not set, so events can't be signed"
     unknown = [e for e in (getattr(endpoint, "events", None) or []) if e not in EVENT_TYPES]
     if unknown:
@@ -205,7 +205,8 @@ async def deliver_pending(config, state, *, client=None, limit: int = BATCH) -> 
                 if not wants(ep, event["type"]):
                     await state.record_delivery(event["id"], key, status="skipped", attempts=0)
                     continue
-                status, error = await _post(client, url, os.environ[ep.secret_env].strip(), envelope(event))
+                from sellbird.config import env_value
+                status, error = await _post(client, url, env_value(ep.secret_env), envelope(event))
                 attempts = int(event.get("attempts") or 0) + 1
                 if not error:
                     await state.record_delivery(event["id"], key, status="delivered",

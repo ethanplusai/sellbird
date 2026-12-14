@@ -540,10 +540,15 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
 
 def _needs_setup() -> bool:
     """Check if Sellbird needs first-time setup."""
-    from sellbird.paths import PROJECT_ROOT
+    from sellbird.workspace_home import current_home
     from sellbird.config import _find_config_file, ConfigFileNotFoundError
 
-    env_file = PROJECT_ROOT / ".env"
+    home = current_home()
+    if home.config_file is None:
+        from sellbird.paths import PROJECT_ROOT
+        env_file = PROJECT_ROOT / ".env"
+    else:
+        env_file = home.env_file
 
     # If .env doesn't exist, definitely needs setup
     if not env_file.exists():
@@ -593,6 +598,15 @@ async def _run_with_signals():
     await heartbeat(stop_event)
 
 
+def _loop_paths():
+    """This home's loop lock and PID files (the default keeps module globals)."""
+    from sellbird.workspace_home import current_home
+    home = current_home()
+    if home.config_file is None:
+        return LOCK_FILE, None
+    return home.data_dir / "sellbird.lock", home.data_dir / "sellbird.pid"
+
+
 def main():
     """Entry point."""
     # Check for first-time setup
@@ -608,19 +622,20 @@ def main():
 
     # One loop at a time: two would both drain the same Outbox. The lock
     # also tells the dashboard the PID file names a live loop.
-    lock = hold_loop_lock(LOCK_FILE)
+    lock_path, pid_path = _loop_paths()
+    lock = hold_loop_lock(lock_path)
     if lock is None:
-        running = read_pid()
+        running = read_pid(pid_path)
         print(f"Sellbird is already running{f' (pid {running})' if running else ''}. "
               "Stop it first, from the dashboard or with Ctrl+C in its terminal.")
         sys.exit(1)
-    write_pid_file()
+    write_pid_file(pid_path)
     try:
         asyncio.run(_run_with_signals())
     except KeyboardInterrupt:
         logger.info("Goodbye.")
     finally:
-        remove_pid_file()
+        remove_pid_file(pid_path)
         release_loop_lock(lock)
 
 

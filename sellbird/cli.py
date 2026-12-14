@@ -432,14 +432,19 @@ def cmd_companies(args):
     from sellbird.config import load_config
     from sellbird.paths import PROJECT_ROOT
     from sellbird.register import build_register, sqlite_query, to_csv
-    from sellbird.state import DB_PATH
+    from sellbird.state import DB_PATH as STATE_DB_PATH
+    from sellbird.workspace_home import current_home
 
-    if not DB_PATH.exists():
+    home = current_home()
+    explicit = home.config_file is not None
+    db_path = home.db_path if explicit else Path(STATE_DB_PATH)
+    root = home.root if explicit else Path(PROJECT_ROOT)
+    if not db_path.exists():
         print("\n  No database yet: run 'sellbird discover' or 'sellbird run' first.\n")
         return
-    rows = asyncio.run(build_register(sqlite_query(DB_PATH), load_config()))
+    rows = asyncio.run(build_register(sqlite_query(db_path), load_config()))
     out = Path(args.out) if args.out else (
-        PROJECT_ROOT / "data" / "exports" / f"company-register-{date.today():%Y-%m-%d}.csv")
+        root / "data" / "exports" / f"company-register-{date.today():%Y-%m-%d}.csv")
     out.parent.mkdir(parents=True, exist_ok=True)
     # utf-8-sig so spreadsheet apps open non-ASCII company names correctly.
     out.write_text(to_csv(rows), encoding="utf-8-sig")
@@ -830,24 +835,18 @@ def cmd_retry_writes(args):
 
 def cmd_warmup(args):
     """Check whether the sending domain is ready for cold email."""
-    import os
-
-    from dotenv import load_dotenv
-
     from sellbird import deliverability as d
     from sellbird.agents.handler import BOUNCE_COUNT_KEY
-    from sellbird.config import ConfigError, load_config
-    from sellbird.paths import PROJECT_ROOT
+    from sellbird.config import ConfigError, env_value, load_config
     from sellbird.state import StateManager
 
-    load_dotenv(PROJECT_ROOT / ".env")
     try:
         config = load_config()
     except ConfigError as e:
         print(f"\n  {e}\n")
         raise SystemExit(1)
     email = config.channels.email
-    smtp_user = os.getenv("SMTP_USERNAME", "").strip() if email.provider == "smtp" else ""
+    smtp_user = env_value("SMTP_USERNAME") if email.provider == "smtp" else ""
     sender = smtp_user if "@" in smtp_user else config.persona.email
     domain = (args.domain or sender.rpartition("@")[2]).strip().lower().rstrip(".")
     if not args.domain and domain == "yourcompany.com":     # the template's placeholder, not yours
@@ -864,7 +863,7 @@ def cmd_warmup(args):
         return (await state.count_outbox_sent(),
                 int(await state.get_setting(BOUNCE_COUNT_KEY) or 0))
 
-    smtp_host = os.getenv("SMTP_HOST", "").strip() if email.provider == "smtp" else ""
+    smtp_host = env_value("SMTP_HOST") if email.provider == "smtp" else ""
     print(f"\n  Deliverability check - {domain}")
     print("  " + "=" * 56)
     sections = [
@@ -927,15 +926,11 @@ def cmd_trulyinbox(args):
     """Connect TrulyInbox, record another warmup service, or show the status."""
     import getpass
 
-    from dotenv import load_dotenv
-
     from sellbird import deliverability as d
     from sellbird.config import ConfigError, load_config
     from sellbird.integrations import trulyinbox as ti
-    from sellbird.paths import PROJECT_ROOT
     from sellbird.state import StateManager
 
-    load_dotenv(PROJECT_ROOT / ".env")
     try:
         config = load_config()
     except ConfigError as e:
@@ -1004,16 +999,13 @@ def cmd_precleared_key(args):
     """
     import os
 
-    from dotenv import load_dotenv
-
+    from sellbird.config import env_value
     from sellbird.dashboard import _write_env_file
     from sellbird.integrations.precleared import GET_KEY_URL, create_free_key
-    from sellbird.paths import PROJECT_ROOT
     from sellbird.setup import _read_env_file
 
-    load_dotenv(PROJECT_ROOT / ".env")
     if (_read_env_file().get("PRECLEARED_API_KEY", "").strip("'\" ")
-            or os.getenv("PRECLEARED_API_KEY", "").strip()):
+            or env_value("PRECLEARED_API_KEY")):
         print("\n  You already have a Precleared key (PRECLEARED_API_KEY), so Sellbird kept it.")
         print("  To get a new one, delete that line from .env and run this again.\n")
         raise SystemExit(0)
@@ -1323,6 +1315,67 @@ def cmd_recommended(args):
     print()
 
 
+def cmd_workspace(args):
+    """Create, list, rename, delete or switch between self-hosted workspaces."""
+    from sellbird import workspaces
+
+    action = (getattr(args, "workspace_action", "") or "list").lower()
+    if action in ("add", "new"):
+        action = "create"
+    if action in ("set", "switch"):
+        action = "use"
+    if action in ("rm", "remove"):
+        action = "delete"
+    name = (getattr(args, "name", "") or "").strip()
+    new_name = (getattr(args, "new_name", "") or getattr(args, "rename_to", "") or "").strip()
+    try:
+        if action == "list":
+            active = workspaces.active_workspace()
+            rows = workspaces.list_workspaces()
+            print("\n  Workspaces:")
+            for ws in rows:
+                mark = "*" if ws.id == active.id else " "
+                label = f"{ws.name} ({ws.id})"
+                print(f"    {mark} {label}")
+            print("\n  sellbird workspace create NAME   ·   use NAME   ·   rename NAME NEW   ·   delete NAME\n")
+            return
+        if action == "current":
+            ws = workspaces.current_workspace()
+            print(f"{ws.name} ({ws.id})")
+            return
+        if action == "create":
+            if not name:
+                raise workspaces.WorkspaceError("Give the new workspace a name.")
+            ws = workspaces.create_workspace(name, activate=bool(getattr(args, "use", False)))
+            print(f"\n  Created workspace {ws.name!r} ({ws.id}) at {ws.root}")
+            if getattr(args, "use", False):
+                print(f"  Switched to {ws.name!r}.")
+            print("\n  Run `sellbird train <url>` or `sellbird setup` to configure it.\n")
+            return
+        if action == "use":
+            if not name:
+                raise workspaces.WorkspaceError("Say which workspace to use.")
+            ws = workspaces.set_active_workspace(name)
+            print(f"\n  Active workspace: {ws.name} ({ws.id})\n")
+            return
+        if action == "rename":
+            if not name or not new_name:
+                raise workspaces.WorkspaceError("Usage: sellbird workspace rename OLD NEW")
+            ws = workspaces.rename_workspace(name, new_name)
+            print(f"\n  Renamed workspace to {ws.name!r} ({ws.id}).\n")
+            return
+        if action == "delete":
+            if not name:
+                raise workspaces.WorkspaceError("Say which workspace to delete.")
+            ws = workspaces.delete_workspace(name)
+            print(f"\n  Deleted workspace {ws.name!r} ({ws.id}).\n")
+            return
+        raise workspaces.WorkspaceError(f"Unknown workspace action: {action}")
+    except workspaces.WorkspaceError as e:
+        print(f"\n  {e}\n")
+        raise SystemExit(1)
+
+
 def main():
     from sellbird.textio import utf8_stdio
     utf8_stdio()
@@ -1332,6 +1385,10 @@ def main():
     parser = argparse.ArgumentParser(
         prog="sellbird",
         description="Sellbird — the open-source outreach platform. Make the first move.",
+    )
+    parser.add_argument(
+        "--workspace", default="", metavar="NAME",
+        help="Use this workspace for the command (default: the active one)",
     )
     subparsers = parser.add_subparsers(dest="command")
 
@@ -1567,6 +1624,21 @@ def main():
     sub.add_argument("target", nargs="?", default="", help="A playbook's key, or a post's id")
     sub.set_defaults(func=cmd_social)
 
+    sub = subparsers.add_parser(
+        "workspace", aliases=["workspaces"],
+        help="List, create, rename, delete or switch between self-hosted workspaces")
+    sub.add_argument(
+        "workspace_action", nargs="?", default="list",
+        choices=["list", "create", "add", "new", "use", "switch", "set", "current",
+                 "rename", "delete", "rm", "remove"],
+        help="list (default), create, use, current, rename or delete")
+    sub.add_argument("name", nargs="?", default="", help="Workspace name or id")
+    sub.add_argument("new_name", nargs="?", default="", help="rename: the new display name")
+    sub.add_argument("--new-name", dest="rename_to", default="", help="rename: the new display name")
+    sub.add_argument("--use", action="store_true", help="create: also make it the active workspace")
+    sub.add_argument("--yes", action="store_true", help="Accepted for scripts; no prompt is shown")
+    sub.set_defaults(func=cmd_workspace, _workspace_command=True)
+
     sub = subparsers.add_parser("recommended", help="The service Sellbird recommends for each job, with its link")
     sub.set_defaults(func=cmd_recommended)
 
@@ -1585,6 +1657,22 @@ def main():
         sub = subparsers.add_parser(name, help=help_text)
         sub.set_defaults(func=configure(sub))
 
+    # Also accept --workspace after the subcommand (e.g. `sellbird status
+    # --workspace Creator`), without overwriting the global value when it came
+    # before the subcommand.
+    _seen_subparsers = set()
+    for _subparser in subparsers.choices.values():
+        if id(_subparser) in _seen_subparsers:
+            continue
+        _seen_subparsers.add(id(_subparser))
+        try:
+            _subparser.add_argument(
+                "--workspace", default=argparse.SUPPRESS, metavar="NAME",
+                help="Use this workspace for this command",
+            )
+        except argparse.ArgumentError:
+            pass
+
     args = parser.parse_args()
     _carry_over_from_harvey()
     args._project_root = project_root
@@ -1592,6 +1680,7 @@ def main():
     # Fill the home folder before any command. Silent: a command's stdout may
     # be a protocol or a file. A failure is one stderr line, and the command
     # still runs where it can.
+    from contextlib import nullcontext
     from sellbird import home
     from sellbird.paths import PROJECT_ROOT as home_root
     try:
@@ -1611,7 +1700,29 @@ def main():
         sys.exit(0)
 
     try:
-        args.func(args)
+        if getattr(args, "_workspace_command", False) or args.command == "dashboard":
+            args.func(args)
+            return
+        from sellbird import workspaces
+        from sellbird.workspace_home import use_home
+
+        ref = (getattr(args, "workspace", "") or "").strip() or None
+        try:
+            selected = workspaces.resolve_workspace(ref)
+        except workspaces.WorkspaceError as e:
+            print(f"\n  {e}\n")
+            sys.exit(2)
+        context = nullcontext()
+        if not selected.is_default:
+            try:
+                home.seed_home(selected.root, home.bundled_defaults())
+            except Exception as e:
+                reason = (e.strerror if isinstance(e, OSError) else None) or type(e).__name__
+                print(f"  Could not prepare the workspace folder {selected.root}: {reason}",
+                      file=sys.stderr)
+            context = use_home(selected.home)
+        with context:
+            args.func(args)
     except KeyboardInterrupt:
         print("\n  Interrupted. Goodbye.")
         sys.exit(130)

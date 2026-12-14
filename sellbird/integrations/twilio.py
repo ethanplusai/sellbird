@@ -17,7 +17,6 @@ mailbox. Whether a text may be sent at all is not decided here; see
 
 from __future__ import annotations
 
-import os
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 
@@ -39,8 +38,11 @@ class TwilioClient:
         self._http = http
 
     @classmethod
-    def from_env(cls, env=os.environ, http=None) -> "TwilioClient | None":
+    def from_env(cls, env=None, http=None) -> "TwilioClient | None":
         """A client from the environment, or None when Twilio isn't connected."""
+        if env is None:
+            from sellbird.config import _env_values
+            env = _env_values()
         if connection_problem(env):
             return None
         return cls(env["TWILIO_ACCOUNT_SID"].strip(), env["TWILIO_AUTH_TOKEN"].strip(),
@@ -99,8 +101,11 @@ class TwilioClient:
         return sorted(out, key=lambda m: m["at"])
 
 
-def connection_problem(env=os.environ) -> str:
+def connection_problem(env=None) -> str:
     """Why Twilio can't be used yet, or '' when it is connected."""
+    if env is None:
+        from sellbird.config import _env_values
+        env = _env_values()
     missing = [k for k in ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN") if not env.get(k, "").strip()]
     if missing:
         return "not set in .env: " + ", ".join(missing)

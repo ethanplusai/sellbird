@@ -78,6 +78,11 @@
     <span id="header-status-text">Checking…</span>
   </button>
   <button type="button" class="agentchip not-connected" id="agent-chip" onclick="goTab('agent')" aria-label="Your agent. Open its settings"><span class="dot-live" aria-hidden="true"></span><span class="lbl">Your agent</span></button>
+  <div class="workspace-switch" id="workspace-switch">
+    <label class="sr-only" for="workspace-picker">Workspace</label>
+    <select class="workspace-picker" id="workspace-picker" onchange="switchWorkspace(this.value)" title="Switch workspace"></select>
+    <button type="button" class="tool-btn" id="workspace-add" onclick="createWorkspace()" title="New workspace" aria-label="New workspace"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+  </div>
   <div class="brand-tools">
     <button type="button" class="tool-btn" onclick="loadCurrentTab()" title="Refresh this page" aria-label="Refresh this page"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
   </div>
