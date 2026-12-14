@@ -3270,6 +3270,77 @@ async def export_prospects(all: bool = False, min_score: int = 0, email_status: 
     )
 
 
+async def _grade_address(email: str) -> str:
+    """How sure an imported address is, as `sellbird import` grades it."""
+    from sellbird.config import load_env
+    from sellbird.integrations.email_finder import verify_published_address
+    return await verify_published_address(email, load_env())
+
+
+@app.post("/api/campaigns")
+async def create_campaign(request: Request):
+    """A new draft campaign: a name, the first email's subject and body, and
+    its people (a CSV imported as `sellbird import` does, people already in
+    People by id or email, or both). Nobody on the never-email list or opted
+    out is included. Its email is staged into the Outbox and waits for you
+    there like any other; nothing is sent from here."""
+    from sellbird import importer
+    from sellbird.models.campaign import Campaign, EmailStep
+    try:
+        data = await request.json()
+    except Exception:
+        return _refuse("Send the campaign as JSON.", 400)
+    data = data if isinstance(data, dict) else {}
+    name = str(data.get("name") or "").strip()[:120]
+    subject = str(data.get("subject") or "").strip()[:200]
+    body = str(data.get("body") or "").strip()
+    if not name or not subject or not body:
+        return _refuse("A campaign needs a name, a subject and a body.", 400)
+    state = _state()
+    await state.init_db()
+    counts: dict = {}
+    problems: list[str] = []
+    emails: list[str] = []
+    csv_text = str(data.get("csv") or "")
+    if csv_text.strip():
+        people, problems = importer.read_rows(csv_text)
+        counts = await importer.import_people(state, people, check=_grade_address)
+        emails += [p["email"] for p in people]
+    emails += [str(e).strip().lower() for e in (data.get("prospect_emails") or []) if str(e).strip()]
+    found = []
+    for pid in data.get("prospect_ids") or []:
+        prospect = await state.get_prospect(str(pid))
+        if prospect is not None:
+            found.append(prospect)
+    for email in emails:
+        prospect = await state.get_prospect_by_email(email)
+        if prospect is not None:
+            found.append(prospect)
+    blocked = await state.suppressed_among([p.email for p in found if p.email])
+    ids, left_out = [], 0
+    for prospect in found:
+        if prospect.id in ids:
+            continue
+        if (prospect.email or "").strip().lower() in blocked or prospect.status == "opted_out":
+            left_out += 1
+            continue
+        if prospect.status == "new":
+            # queued, not new: the writer drafts its own campaign for every
+            # new person, and this one already has its email.
+            await state.update_prospect_status(prospect.id, "queued")
+        ids.append(prospect.id)
+    if not ids:
+        return _refuse("None of those people can be emailed (not found, on the "
+                       "never-email list or opted out), so no campaign was made.")
+    campaign_id = await state.add_campaign(Campaign(
+        id="", name=name, channel="email", status="draft", prospect_ids=ids,
+        sequence=[EmailStep(step=1, subject=subject, body=body, delay_days=0)]))
+    await state.log_action("campaign_created", "dashboard",
+                           {"campaign_id": campaign_id, "people": len(ids)})
+    return {"success": True, "campaign_id": campaign_id, "people": len(ids),
+            "left_out": left_out, "imported": counts, "problems": problems[:20]}
+
+
 @app.get("/api/campaigns")
 async def get_campaigns():
     rows = await query_db("SELECT * FROM campaigns ORDER BY created_at DESC LIMIT 100")

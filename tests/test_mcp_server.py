@@ -140,6 +140,8 @@ def test_the_allowlist_is_reads_estimates_pause_and_offer_proposals_only():
     # stop email: neither lets the agent cause a send.
     allowed_posts = ("/api/discover/estimate", "/api/sending/pause", "/api/inboxes/[^/]+/pause",
                      "/api/campaigns/[^/]+/pause",
+                     # A draft campaign: its email waits in the Outbox for the user.
+                     "/api/campaigns",
                      "/api/offer/suggest", "/api/offer/preview", "/api/offer/propose",
                      "/api/prospects/[^/]+/stage", "/api/prospects/[^/]+/meeting",
                      # A text draft waits for the user; the check and a block send nothing.

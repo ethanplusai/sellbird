@@ -3037,6 +3037,29 @@ function campaignToggleBtn(c, i) {
     (action === 'pause' ? 'Pause' : 'Resume') + '</button>';
 }
 
+// New campaign: a name, one first email and its people (a CSV or people
+// already in People). It is created as a draft; its email waits in the Outbox.
+function toggleNewCampaign() {
+  const f = document.getElementById('new-campaign');
+  if (f) f.hidden = !f.hidden;
+}
+
+async function createCampaign() {
+  const v = id => (document.getElementById(id).value || '').trim();
+  const file = document.getElementById('nc-csv').files[0];
+  const csv = file ? await file.text() : '';
+  const emails = v('nc-people').split(/[\s,;]+/).filter(e => e.includes('@'));
+  const r = await api('/api/campaigns', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({name: v('nc-name'), subject: v('nc-subject'), body: v('nc-body'), csv, prospect_emails: emails})});
+  if (r && r.success) {
+    showToast('Draft campaign created for ' + r.people + ' ' + (r.people === 1 ? 'person' : 'people') +
+      (r.left_out ? ' (' + r.left_out + ' left out)' : ''), 'success');
+    document.getElementById('new-campaign').reset();
+    toggleNewCampaign();
+    loadCampaigns();
+  } else showToast((r && r.message) || 'Could not reach Sellbird. Try again.', 'error');
+}
+
 async function toggleCampaign(i, action) {
   const c = _campaigns[i];
   if (!c) return;

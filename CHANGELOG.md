@@ -9,6 +9,14 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **New campaign from the dashboard.** Outbound, Campaigns has a **New
+  campaign** button: a name, the first email (subject and body, with merge
+  fields) and its people, from a CSV (imported as `sellbird import` does) or
+  people already in People (`POST /api/campaigns`). Nobody on the never-email
+  list or opted out is included. The campaign is a draft: its email is staged
+  into the Outbox and waits for you like any other. Your coding agent can
+  create one too (MCP `campaign_create`); sending still needs your approval.
+
 - **Pause and resume any campaign from the dashboard.** Every running campaign
   shows **Pause** on its card, and a paused one shows **Resume**
   (`POST /api/campaigns/{id}/pause|resume`); a completed one has nothing left to

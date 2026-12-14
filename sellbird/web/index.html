@@ -429,7 +429,18 @@
 
 <!-- Campaigns -->
 <div id="campaigns" class="section">
-  <div class="section-head"><div><h1 tabindex="-1">Campaigns</h1><p>Email sequences Sellbird has written, and how far each one has got.</p></div></div>
+  <div class="section-head"><div><h1 tabindex="-1">Campaigns</h1><p>Email sequences Sellbird has written, and how far each one has got.</p></div>
+    <button class="btn btn-primary btn-sm" onclick="toggleNewCampaign()">New campaign</button></div>
+  <form id="new-campaign" hidden onsubmit="event.preventDefault();createCampaign()" style="margin:0 0 16px;display:grid;gap:8px;max-width:640px">
+    <input id="nc-name" class="form-input" placeholder="Campaign name" required maxlength="120">
+    <input id="nc-subject" class="form-input" placeholder="Subject, e.g. A question for {{company}}" required maxlength="200">
+    <textarea id="nc-body" class="form-input" rows="6" placeholder="Email body. {{first_name}} and {{company}} are filled per person." required></textarea>
+    <label>People from a CSV (email, first_name, company, ...): <input id="nc-csv" type="file" accept=".csv,text/csv"></label>
+    <textarea id="nc-people" class="form-input" rows="3" placeholder="Or people already in People: one email per line"></textarea>
+    <p class="ask" style="margin:0">Nobody on your never-email list or opted out is added. Nothing is sent: the emails wait in Waiting for you.</p>
+    <div><button class="btn btn-primary btn-sm" type="submit">Create draft</button>
+      <button class="btn btn-ghost btn-sm" type="button" onclick="toggleNewCampaign()">Cancel</button></div>
+  </form>
   <div id="campaigns-list"></div>
 </div>
 

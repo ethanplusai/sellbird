@@ -54,6 +54,7 @@ AGENT_ROUTES: tuple[tuple[str, str], ...] = (
     ("POST", r"/api/offer/propose"),       # you confirm it on Your company
     ("POST", r"/api/inboxes/[^/]+/pause"), # one inbox; resuming is yours too
     ("POST", r"/api/campaigns/[^/]+/pause"),  # one campaign; resuming is yours too
+    ("POST", r"/api/campaigns"),           # a draft; its email waits in the Outbox
     ("GET", r"/api/calendar"),
     ("GET", r"/api/numbers"),
     ("GET", r"/api/agent/report"),              # what it did and where things stand; for its cards
@@ -105,7 +106,7 @@ ROUTE_WORDS: tuple[tuple[str, str], ...] = (
     (r"/api/sending-mode", "Read the sending mode"),
     (r"/api/sellbird/status", "Read the engine's state"),
     (r"/api/runs", "Read past runs"),
-    (r"/api/campaigns", "Read campaigns"),
+    (r"/api/campaigns", "Read campaigns or create a draft one"),
     (r"/api/companies", "Read companies"),
     (r"/api/companies/[^/]+/contacts", "Read a company's people"),
     (r"/api/companies/[^/]+/profile", "Read a company's profile"),

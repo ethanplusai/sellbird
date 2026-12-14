@@ -43,7 +43,8 @@ writes cold email, sends it from the user's own inboxes and handles replies.
 
 You can read everything (today's summary, campaigns, prospects, companies, conversations,
 the Outbox, signals, inboxes, usage, setup, the company profile), estimate what a
-discovery run would cost, and pause sending, one inbox or one campaign. You also
+discovery run would cost, and pause sending, one inbox or one campaign, create a draft campaign (campaign_create;
+its email still waits for approval). You also
 help the user design the offer every first email ends with (offer_suggest, offer_preview,
 offer_propose): they confirm it in the dashboard. You cannot approve or send email, resume
 sending or a campaign, confirm signals, run discovery, change settings or keys, or delete
@@ -597,6 +598,20 @@ def build_server(client_factory: Callable[[], CoreClient] = default_client, *,
             return {**result, "paused": True,
                     "message": "The campaign is paused. Only the user can resume it, in the dashboard."}
         return await guarded(call)
+
+    @server.tool()
+    async def campaign_create(name: str, subject: str, body: str,
+                              prospect_emails: list[str] | None = None,
+                              prospect_ids: list[str] | None = None,
+                              csv: str = "") -> dict:
+        """Create a draft campaign: one first email (subject and body; {{first_name}},
+        {{company}} and the other merge fields are filled per person) to people already
+        in People (by email or id) and/or a CSV of new people (imported like
+        `sellbird import`). Nobody on the never-email list or opted out is included.
+        Nothing is sent: its email waits in the Outbox for the user to approve."""
+        return await guarded(lambda c: c.post("/api/campaigns", {
+            "name": name, "subject": subject, "body": body, "csv": csv,
+            "prospect_emails": prospect_emails or [], "prospect_ids": prospect_ids or []}))
 
     @server.tool()
     async def campaign_resume(campaign_id: str) -> dict:
