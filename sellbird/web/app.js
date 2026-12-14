@@ -3175,8 +3175,8 @@ async function loadCampaigns() {
     // each card folds on its header: the list reads at a glance, a campaign opens on demand
     html += '<div class="campaign-card"><details data-fold="c-' + escHtml(String(c.id)) + '"><summary style="list-style:none;cursor:pointer" title="Fold or unfold this campaign"><div class="campaign-top">' +
       '<div class="campaign-title"><h3 class="fold-head">' + icon('chevron', 'fold-arrow') + '<span>' + escHtml(c.name || 'Untitled Campaign') + '</span></h3>' +
-        campaignToggleBtn(c, i) +
-        '<button class="btn btn-ghost btn-sm" onclick="event.preventDefault();fbCampaign(' + i + ')">Feedback</button></div>' +
+        '<div class="campaign-actions">' + campaignToggleBtn(c, i) +
+        '<button class="btn btn-ghost btn-sm" onclick="event.preventDefault();fbCampaign(' + i + ')">Feedback</button></div></div>' +
       '<div class="meta">' + badge(c.status) + '<span>' + pc + ' prospect' + (pc !== 1 ? 's' : '') + '</span>' +
         '<span>' + (c.sequence || []).length + ' emails</span><span>Created ' + relTime(c.created_at) + '</span></div>' +
       campaignProgress(c) + '</div></summary>' +

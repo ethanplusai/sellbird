@@ -924,6 +924,10 @@ select.form-input { padding-right: 8px; }
 .campaign-top { padding: var(--sp-5); }
 .campaign-title { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
 .campaign-title h3 { font-size: var(--fs-h3); font-weight: 600; letter-spacing: -0.01em; }
+/* Pause/Resume and Feedback stay pinned to the right at one width, whatever the title or state */
+.campaign-title h3 { flex: 1 1 auto; min-width: 0; }
+.campaign-actions { display: flex; gap: var(--sp-2, 8px); margin-left: auto; flex: 0 0 auto; }
+.campaign-actions .btn { min-width: 84px; justify-content: center; }
 .campaign-card .meta { display: flex; gap: var(--sp-3); flex-wrap: wrap; align-items: center; font-size: var(--fs-caption); color: var(--text-3); margin-top: 6px; }
 .campaign-progress { margin-top: var(--sp-4); }
 .campaign-progress .bar { height: 8px; gap: 2px; background: var(--surface-3); }
