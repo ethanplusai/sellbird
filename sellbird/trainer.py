@@ -474,7 +474,16 @@ class Trainer:
         3. Extract product info, ICP, objections, competitive intel
         4. Generate complete config + product knowledge skill
         """
-        load_dotenv()
+        from sellbird.workspace_home import current_home
+        home = current_home()
+        if home.config_file is None:
+            load_dotenv()
+            cf_account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID", "")
+            cf_api_token = os.getenv("CLOUDFLARE_API_TOKEN", "")
+        else:
+            from sellbird.config import env_value
+            cf_account_id = env_value("CLOUDFLARE_ACCOUNT_ID")
+            cf_api_token = env_value("CLOUDFLARE_API_TOKEN")
         await self.state.init_db()
 
         url = _normalize_start_url(url)
@@ -493,9 +502,6 @@ class Trainer:
         print(f"{'='*60}\n")
 
         # Step 1: Deep crawl
-        cf_account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID", "")
-        cf_api_token = os.getenv("CLOUDFLARE_API_TOKEN", "")
-
         if cf_account_id and cf_api_token:
             print(f"[1/6] Deep crawling with Cloudflare (up to {max_pages} pages)...")
             crawler = CloudflareCrawler(cf_account_id, cf_api_token)
@@ -559,7 +565,10 @@ class Trainer:
         # so training works no matter what directory it's launched from)
         config_path = Path(output_path)
         if not config_path.is_absolute():
-            config_path = PROJECT_ROOT / config_path
+            from sellbird.workspace_home import current_home
+            home = current_home()
+            root = home.root if home.config_file is not None else PROJECT_ROOT
+            config_path = root / config_path
         guessed_email = config["persona"]["email"]
         config = write_trained_config(config, config_path)
 
@@ -899,7 +908,11 @@ Do NOT pursue prospects who:
 {product_info.get('tone', 'professional, consultative, confident')}
 """
 
-        skills_path = PROJECT_ROOT / "skills" / "product_knowledge.md"
+        from sellbird.workspace_home import current_home
+        home = current_home()
+        skills_dir = home.skills_dir if home.config_file is not None else PROJECT_ROOT / "skills"
+        skills_dir.mkdir(parents=True, exist_ok=True)
+        skills_path = skills_dir / "product_knowledge.md"
         skills_path.write_text(knowledge, encoding="utf-8")
         print(f"      Generated: skills/product_knowledge.md")
 
@@ -947,7 +960,11 @@ What prospects do instead of buying a solution like ours:
 ---
 """
 
-        skills_path = PROJECT_ROOT / "skills" / "competitive_intel.md"
+        from sellbird.workspace_home import current_home
+        home = current_home()
+        skills_dir = home.skills_dir if home.config_file is not None else PROJECT_ROOT / "skills"
+        skills_dir.mkdir(parents=True, exist_ok=True)
+        skills_path = skills_dir / "competitive_intel.md"
         skills_path.write_text(cards, encoding="utf-8")
         print(f"      Generated: skills/competitive_intel.md")
 

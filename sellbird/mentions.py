@@ -37,7 +37,6 @@ from __future__ import annotations
 import asyncio
 import html
 import logging
-import os
 import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, urlparse
@@ -120,7 +119,10 @@ def _web_url(value: str) -> str:
 
 
 def _env(env, name: str) -> str:
-    return str((env if env is not None else os.environ).get(name, "") or "").strip()
+    if env is not None:
+        return str(env.get(name, "") or "").strip()
+    from sellbird.config import env_value
+    return env_value(name)
 
 
 def source_ready(key: str, env=None) -> bool:

@@ -35,11 +35,14 @@ logger = logging.getLogger("sellbird.dashboard")
 
 from sellbird import agent_policy  # noqa: E402
 from sellbird import dashboard_auth as auth  # noqa: E402
+from sellbird import workspaces  # noqa: E402
 from sellbird.paths import PACKAGE_ROOT, PROJECT_ROOT, is_checkout  # noqa: E402
 from sellbird import storage  # noqa: E402
 from sellbird.pidfile import LOCK_FILE, loop_lock_held, pid_alive  # noqa: E402
 from sellbird.textio import read_user_text  # noqa: E402
-from sellbird.workspace_home import NotOnHosted, require_self_hosted, use_home  # noqa: E402
+from sellbird.workspace_home import (  # noqa: E402
+    NotOnHosted, current_home, require_self_hosted, use_home,
+)
 DB_PATH = PROJECT_ROOT / "data" / "sellbird.db"
 ENV_FILE = PROJECT_ROOT / ".env"
 CONFIG_FILE = PROJECT_ROOT / "sellbird.yaml"
@@ -47,6 +50,43 @@ PID_FILE = PROJECT_ROOT / "data" / "sellbird.pid"
 LOG_FILE = PROJECT_ROOT / "data" / "sellbird.log"
 TOKEN_FILE = PROJECT_ROOT / "data" / "dashboard-token"
 AGENT_TOKEN_FILE = PROJECT_ROOT / "data" / "agent-token"
+WORKSPACE_HEADER = "x-sellbird-workspace"
+
+
+def _db_path() -> Path:
+    return Path(current_home().db_path)
+
+
+def _env_file() -> Path:
+    return Path(current_home().env_file)
+
+
+def _root() -> Path:
+    return Path(current_home().root)
+
+
+def _data_dir() -> Path:
+    return Path(current_home().data_dir)
+
+
+def _pid_file() -> Path:
+    home = current_home()
+    return Path(PID_FILE) if home.config_file is None else home.data_dir / "sellbird.pid"
+
+
+def _lock_file() -> Path:
+    home = current_home()
+    return Path(LOCK_FILE) if home.config_file is None else home.data_dir / "sellbird.lock"
+
+
+def _log_file() -> Path:
+    home = current_home()
+    return Path(LOG_FILE) if home.config_file is None else home.data_dir / "sellbird.log"
+
+
+def _env_value(name: str, default: str = "") -> str:
+    from sellbird.config import env_value
+    return env_value(name, default)
 
 
 def _resolve_config_file() -> Path:
@@ -58,7 +98,7 @@ def _resolve_config_file() -> Path:
     try:
         return Path(_find_config_file())
     except ConfigFileNotFoundError:
-        return CONFIG_FILE
+        return Path(current_home().config_file or CONFIG_FILE)
 
 # No /docs, /redoc or /openapi.json: the API is for this UI only, and every
 # route except the static shell needs the token (see dashboard_auth).
@@ -71,7 +111,8 @@ AGENT_ACCESS_KEY = "agent_access"   # 'off' cuts the agent off; anything else is
 
 
 async def _agent_is_off() -> bool:
-    if not DB_PATH.exists():
+    db_path = _db_path()
+    if not db_path.exists():
         return False
     return (await _state().get_setting(AGENT_ACCESS_KEY) or "") == "off"
 
@@ -92,16 +133,53 @@ class home_middleware:
 
     Pure ASGI, so the ContextVar set here is seen by everything inside it:
     the guard, async handlers and the sync handlers Starlette runs in its
-    threadpool. An app with no ``state.home`` sets nothing, and the default
-    home (the module globals) applies, which is every self-hosted install."""
+    threadpool. Without ``app.state.home``, a self-hosted dashboard picks the
+    workspace named by ``X-Sellbird-Workspace`` (or the active workspace). An
+    app with no workspace header or choice sets nothing, and the default home
+    (the module globals) applies, which is every single-workspace install."""
 
     def __init__(self, app):
         self.app = app
 
+    async def _not_found(self, scope, send, ref: str):
+        body = json.dumps({
+            "error": "workspace_not_found",
+            "message": f"No workspace named {ref!r}.",
+        }).encode()
+        if scope["type"] == "websocket":
+            return await send({"type": "websocket.close", "code": 1008})
+        await send({"type": "http.response.start", "status": 404,
+                    "headers": [(b"content-type", b"application/json"),
+                                (b"content-length", str(len(body)).encode())]})
+        await send({"type": "http.response.body", "body": body})
+
     async def __call__(self, scope, receive, send):
         home = None
         if scope["type"] in ("http", "websocket"):
-            home = getattr(getattr(scope.get("app"), "state", None), "home", None)
+            app_state = getattr(scope.get("app"), "state", None)
+            home = getattr(app_state, "home", None)
+            if home is None:
+                ref = ""
+                if scope["type"] == "http":
+                    for key, value in scope.get("headers") or []:
+                        if key.decode("latin-1").lower() == WORKSPACE_HEADER:
+                            ref = value.decode("latin-1").strip()
+                            break
+                base = getattr(app_state, "workspace_base", None)
+                try:
+                    workspace = workspaces.resolve_workspace(ref or None, base=base)
+                except workspaces.WorkspaceNotFound:
+                    return await self._not_found(scope, send, ref)
+                except workspaces.WorkspaceError as e:
+                    if scope["type"] == "http":
+                        body = json.dumps({"error": "workspace_error", "message": str(e)}).encode()
+                        await send({"type": "http.response.start", "status": 400,
+                                    "headers": [(b"content-type", b"application/json"),
+                                                (b"content-length", str(len(body)).encode())]})
+                        return await send({"type": "http.response.body", "body": body})
+                    return await self._not_found(scope, send, ref)
+                if workspace is not None and not workspace.is_default:
+                    home = workspace.home
         if home is None:
             await self.app(scope, receive, send)
             return
@@ -132,10 +210,11 @@ async def query_db(sql: str, params: tuple = ()) -> list[dict]:
     Never raises: a missing DB file, missing table, or malformed schema
     returns [] so no dashboard route can 500 on an empty install.
     """
-    if not DB_PATH.exists():
+    db_path = _db_path()
+    if not db_path.exists():
         return []
     try:
-        async with storage.connect(str(DB_PATH)) as db:
+        async with storage.connect(str(db_path)) as db:
             db.row_factory = aiosqlite.Row
             async with db.execute(sql, params) as cursor:
                 rows = await cursor.fetchall()
@@ -154,9 +233,10 @@ def _mask_key(key: str) -> str:
 
 def _read_env_file() -> dict[str, str]:
     """Read .env file and return as dict."""
+    env_file = _env_file()
     env_vars = {}
-    if ENV_FILE.exists():
-        for line in read_user_text(ENV_FILE).splitlines():
+    if env_file.exists():
+        for line in read_user_text(env_file).splitlines():
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
                 key, _, value = line.partition("=")
@@ -184,12 +264,13 @@ def _write_env_file(updates: dict[str, str]):
     result is owner-only (0600 on POSIX) whether .env existed or not. A
     symlinked .env is refused rather than replaced or followed.
     """
-    if ENV_FILE.is_symlink():
-        raise OSError(f"{ENV_FILE} is a symbolic link; edit it by hand.")
-    if ENV_FILE.exists() and not ENV_FILE.is_file():
-        raise OSError(f"{ENV_FILE} is not a regular file.")
-    lines = (read_user_text(ENV_FILE).splitlines()
-             if ENV_FILE.exists() else [])
+    env_file = _env_file()
+    if env_file.is_symlink():
+        raise OSError(f"{env_file} is a symbolic link; edit it by hand.")
+    if env_file.exists() and not env_file.is_file():
+        raise OSError(f"{env_file} is not a regular file.")
+    lines = (read_user_text(env_file).splitlines()
+             if env_file.exists() else [])
 
     out, written = [], set()
     for line in lines:
@@ -203,7 +284,7 @@ def _write_env_file(updates: dict[str, str]):
             out.append(line)
     out += [f"{k}={v}" for k, v in updates.items() if k not in written]
 
-    fd, tmp = tempfile.mkstemp(prefix=".env.", suffix=".tmp", dir=str(ENV_FILE.parent))
+    fd, tmp = tempfile.mkstemp(prefix=".env.", suffix=".tmp", dir=str(env_file.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             if os.name != "nt":
@@ -211,14 +292,15 @@ def _write_env_file(updates: dict[str, str]):
             f.write("\n".join(out) + "\n")
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, ENV_FILE)
+        os.replace(tmp, env_file)
     except BaseException:
         try:
             os.unlink(tmp)
         except FileNotFoundError:
             pass
         raise
-    load_dotenv(str(ENV_FILE), override=True)
+    if current_home().config_file is None:
+        load_dotenv(str(env_file), override=True)
 
 
 def _check_sellbird_pid() -> int | None:
@@ -226,18 +308,19 @@ def _check_sellbird_pid() -> int | None:
     global _sellbird_process, _sellbird_started_at
     if _sellbird_process and _sellbird_process.poll() is None:
         return _sellbird_process.pid
-    if PID_FILE.exists():
+    pid_file = _pid_file()
+    if pid_file.exists():
         try:
-            pid = int(PID_FILE.read_text(encoding="utf-8").strip())
+            pid = int(pid_file.read_text(encoding="utf-8").strip())
         except (OSError, ValueError):
             pid = None
         # pid_alive, never os.kill(pid, 0): on Windows that terminates the loop.
         # And only while a loop holds the lock: after a crash or a reboot the
         # PID can belong to an unrelated program, which Stop must not signal.
-        if pid is not None and pid_alive(pid) and loop_lock_held(LOCK_FILE):
+        if pid is not None and pid_alive(pid) and loop_lock_held(_lock_file()):
             return pid
         try:
-            PID_FILE.unlink(missing_ok=True)
+            pid_file.unlink(missing_ok=True)
         except OSError:
             pass
     return None
@@ -278,7 +361,7 @@ async def get_setup_status():
 
     # 2. Env file
     env_vars = _read_env_file()
-    env_exists = ENV_FILE.exists() and bool(env_vars)
+    env_exists = _env_file().exists() and bool(env_vars)
     checks.append({
         "id": "env_file", "label": "Add your keys",
         "done": env_exists,
@@ -290,23 +373,23 @@ async def get_setup_status():
     provider = _current_provider()
 
     def _has(*keys):
-        return all((env_vars.get(k, "") or os.getenv(k, "")).strip() for k in keys)
+        return all((env_vars.get(k, "") or _env_value(k)).strip() for k in keys)
 
     if provider == "gmail":
         provider_done = _has("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET") and \
-            (PROJECT_ROOT / "data" / "gmail_token.json").is_file()
+            (_data_dir() / "gmail_token.json").is_file()
         provider_help = ("Add your Google OAuth client ID and secret in Sending and keys, then sign "
                          "in under Set up, Inboxes (or run 'sellbird gmail auth').")
     elif provider == "microsoft":
         provider_done = _has("M365_CLIENT_ID") and \
-            (PROJECT_ROOT / "data" / "m365_token.json").is_file()
+            (_data_dir() / "m365_token.json").is_file()
         provider_help = ("Add your Microsoft 365 client and tenant IDs in Sending and keys, then sign "
                          "in under Set up, Inboxes (or run 'sellbird microsoft auth').")
     elif provider == "smtp":
         provider_done = _has("SMTP_HOST", "SMTP_USERNAME", "SMTP_PASSWORD")
         provider_help = "Enter your SMTP host, username, and password in Sending and keys."
     else:
-        instantly_key = env_vars.get("INSTANTLY_API_KEY", "") or os.getenv("INSTANTLY_API_KEY", "")
+        instantly_key = env_vars.get("INSTANTLY_API_KEY", "") or _env_value("INSTANTLY_API_KEY")
         provider_done = bool(instantly_key) and instantly_key != "your_instantly_api_key_here"
         provider_help = "Enter your Instantly API key in Settings."
     checks.append({
@@ -348,7 +431,7 @@ async def get_setup_status():
     })
 
     # 6. Product trained
-    product_trained = (PROJECT_ROOT / "skills" / "product_knowledge.md").exists()
+    product_trained = (current_home().skills_dir / "product_knowledge.md").exists()
     checks.append({
         "id": "product_trained", "label": "Teach Sellbird your product",
         "done": product_trained,
@@ -357,8 +440,8 @@ async def get_setup_status():
     })
 
     # 7. LinkedIn (optional)
-    linkedin_email = env_vars.get("LINKEDIN_EMAIL", "") or os.getenv("LINKEDIN_EMAIL", "")
-    linkedin_pass = env_vars.get("LINKEDIN_PASSWORD", "") or os.getenv("LINKEDIN_PASSWORD", "")
+    linkedin_email = env_vars.get("LINKEDIN_EMAIL", "") or _env_value("LINKEDIN_EMAIL")
+    linkedin_pass = env_vars.get("LINKEDIN_PASSWORD", "") or _env_value("LINKEDIN_PASSWORD")
     checks.append({
         "id": "linkedin", "label": "Connect LinkedIn",
         "done": bool(linkedin_email) and bool(linkedin_pass),
@@ -367,8 +450,8 @@ async def get_setup_status():
     })
 
     # 8. Cloudflare (optional)
-    cf_id = env_vars.get("CLOUDFLARE_ACCOUNT_ID", "") or os.getenv("CLOUDFLARE_ACCOUNT_ID", "")
-    cf_token = env_vars.get("CLOUDFLARE_API_TOKEN", "") or os.getenv("CLOUDFLARE_API_TOKEN", "")
+    cf_id = env_vars.get("CLOUDFLARE_ACCOUNT_ID", "") or _env_value("CLOUDFLARE_ACCOUNT_ID")
+    cf_token = env_vars.get("CLOUDFLARE_API_TOKEN", "") or _env_value("CLOUDFLARE_API_TOKEN")
     checks.append({
         "id": "cloudflare", "label": "Read sites that need JavaScript",
         "done": bool(cf_id) and bool(cf_token),
@@ -476,7 +559,7 @@ async def get_suite():
 
         setup = await get_setup_status()
         sending_ready = isinstance(setup, dict) and setup.get("percent", 0) == 100
-        warmup = bool(await ti.get_choice(state)) or bool(os.getenv("TRULYINBOX_API_KEY", "").strip()) \
+        warmup = bool(await ti.get_choice(state)) or bool(_env_value("TRULYINBOX_API_KEY")) \
             or bool((_read_env_file().get("TRULYINBOX_API_KEY") or "").strip())
         companies = await count("SELECT COUNT(*) AS n FROM companies")
         campaigns = await count("SELECT COUNT(*) AS n FROM campaigns")
@@ -632,13 +715,13 @@ async def get_settings():
     ]
     for key in all_keys:
         if key not in env_vars:
-            env_vars[key] = os.getenv(key, "")
+            env_vars[key] = _env_value(key)
 
     def is_set(k):
         return bool((env_vars.get(k) or "").strip())
 
     # Gmail is authorized once sellbird gmail auth has stored a token file.
-    gmail_token = (PROJECT_ROOT / "data" / "gmail_token.json").is_file()
+    gmail_token = (_data_dir() / "gmail_token.json").is_file()
 
     return {
         "provider": _current_provider(),
@@ -664,7 +747,7 @@ async def get_settings():
         # in as a public client with PKCE); the token file means signed in.
         "m365_client_id": env_vars.get("M365_CLIENT_ID", ""),
         "m365_tenant_id": env_vars.get("M365_TENANT_ID", ""),
-        "m365_authorized": (PROJECT_ROOT / "data" / "m365_token.json").is_file(),
+        "m365_authorized": (_data_dir() / "m365_token.json").is_file(),
         "reoon_api_key_set": is_set("REOON_API_KEY"),
         "zerobounce_api_key_set": is_set("ZEROBOUNCE_API_KEY"),
         "hunter_api_key_set": is_set("HUNTER_API_KEY"),
@@ -712,9 +795,10 @@ async def save_env_settings(request: Request):
                 return {"success": False, "message": "Could not write .env file."}
             # The sign-in clients take effect now, so the Inboxes tab can sign in
             # without a restart (load_dotenv never overwrites a value already set).
-            for key in ("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "M365_CLIENT_ID", "M365_TENANT_ID"):
-                if key in updates:
-                    os.environ[key] = updates[key]
+            if current_home().config_file is None:
+                for key in ("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "M365_CLIENT_ID", "M365_TENANT_ID"):
+                    if key in updates:
+                        os.environ[key] = updates[key]
     return {"success": True}
 
 
@@ -741,7 +825,7 @@ async def trulyinbox_connect(request: Request):
     if not address:
         return JSONResponse({"success": False, "message": ti.NO_ADDRESS}, status_code=400)
     workspace = (_read_env_file().get("TRULYINBOX_WORKSPACE_ID", "")
-                 or os.getenv("TRULYINBOX_WORKSPACE_ID", "")).strip()
+                 or _env_value("TRULYINBOX_WORKSPACE_ID")).strip()
     ti.forget_rejected(key)
     try:
         client = ti.TrulyInbox(key, workspace)
@@ -767,13 +851,13 @@ async def trulyinbox_connect(request: Request):
 async def get_rename_notice():
     """Whether to say "Harvey is now Sellbird": once, after an upgrade moved files."""
     from sellbird import legacy
-    return {"show": legacy.welcome_pending(legacy.PROJECT_ROOT)}
+    return {"show": legacy.welcome_pending(_root())}
 
 
 @app.post("/api/rename-notice/dismiss")
 async def dismiss_rename_notice():
     from sellbird import legacy
-    legacy.dismiss_welcome(legacy.PROJECT_ROOT)
+    legacy.dismiss_welcome(_root())
     return {"success": True}
 
 
@@ -887,7 +971,7 @@ async def get_company():
         await state.init_db()
         raw = await state.get_setting(PROPOSED_KEY)
         proposed = json.loads(raw) if raw else None
-        return company_view(load_config(), PROJECT_ROOT, proposed)
+        return company_view(load_config(), _root(), proposed)
     except Exception as e:
         return JSONResponse({"error": f"Couldn't read your config: {e}"}, status_code=500)
 
@@ -1063,8 +1147,9 @@ async def add_feedback(request: Request):
         return {"success": False, "message": "Comment is required."}
     feedback_id = uuid.uuid4().hex[:12]
     try:
-        DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-        async with storage.connect(str(DB_PATH)) as db:
+        db_path = _db_path()
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        async with storage.connect(str(db_path)) as db:
             # Ensure the table exists so feedback works even on a fresh install
             await db.execute(
                 """CREATE TABLE IF NOT EXISTS feedback (
@@ -1127,17 +1212,20 @@ async def start_sellbird():
                 "message": "Sellbird isn't set up yet. Run `sellbird setup` in a terminal first."}
 
     # Ensure data dir exists
-    (PROJECT_ROOT / "data").mkdir(parents=True, exist_ok=True)
+    _data_dir().mkdir(parents=True, exist_ok=True)
 
     # The native Claude CLI installer puts claude in ~/.local/bin without
     # always adding it to PATH; the heartbeat can't think without it.
     env = os.environ.copy()
+    workspace_id = workspaces.workspace_id_for_home(current_home())
+    if workspace_id and workspace_id != workspaces.DEFAULT_ID:
+        env[workspaces.ENV_WORKSPACE] = workspace_id
     local_bin = Path.home() / ".local" / "bin"
     if not shutil.which("claude") and local_bin.is_dir():
         env["PATH"] = str(local_bin) + os.pathsep + env.get("PATH", "")
 
     try:
-        log_handle = open(LOG_FILE, "a", encoding="utf-8")
+        log_handle = open(_log_file(), "a", encoding="utf-8")
         try:
             _sellbird_process = subprocess.Popen(
                 [sys.executable, "-m", "sellbird", "run"],
@@ -1204,7 +1292,7 @@ async def stop_sellbird():
 
     _sellbird_process = None
     _sellbird_started_at = None
-    PID_FILE.unlink(missing_ok=True)
+    _pid_file().unlink(missing_ok=True)
 
     return {"success": True}
 
@@ -1212,11 +1300,12 @@ async def stop_sellbird():
 @app.get("/api/sellbird/logs")
 async def get_sellbird_logs():
     """Get recent log lines."""
-    if not LOG_FILE.exists():
+    log_file = _log_file()
+    if not log_file.exists():
         return {"lines": []}
     try:
         # Tail only the last 64KB so a huge log file never blocks the UI
-        with open(LOG_FILE, "rb") as f:
+        with open(log_file, "rb") as f:
             f.seek(0, os.SEEK_END)
             size = f.tell()
             f.seek(max(0, size - 65536))
@@ -1628,8 +1717,9 @@ async def dismiss_lead(lead_id: str):
 
 def _load_dotenv_now() -> None:
     """Pick up keys added to .env since the dashboard started."""
-    from dotenv import load_dotenv
-    load_dotenv(ENV_FILE, override=False)
+    if current_home().config_file is None:
+        from dotenv import load_dotenv
+        load_dotenv(_env_file(), override=False)
 
 
 @app.get("/api/mentions")
@@ -1956,7 +2046,7 @@ async def send_test_event():
                 results.append({"host": shown["host"], "ok": False, "detail": shown["problem"]})
                 continue
             status, error = await events._post(client, str(ep.url).strip(),
-                                               os.environ[ep.secret_env].strip(), payload)
+                                               _env_value(ep.secret_env), payload)
             results.append({"host": shown["host"], "ok": not error,
                             "detail": f"answered {status}" if status else "no answer (" + error + ")"})
     return {"success": True, "results": results}
@@ -1978,7 +2068,7 @@ def _sending_domains(config, addresses: list[str]) -> list[str]:
     inbox, each once, in that order."""
     from sellbird import deliverability as d
     email = config.channels.email
-    smtp_user = os.getenv("SMTP_USERNAME", "").strip() if email.provider == "smtp" else ""
+    smtp_user = _env_value("SMTP_USERNAME") if email.provider == "smtp" else ""
     main = smtp_user if "@" in smtp_user else (config.persona.email or "")
     out: list[str] = []
     for address in [main, *addresses]:
@@ -2257,7 +2347,7 @@ async def agents_connect_list(request: Request):
         rows = await asyncio.to_thread(connect.agent_states)
     except NotOnHosted as e:
         return _refuse(e.payload["message"], 400)
-    return {"agents": rows, "folder": str(PROJECT_ROOT)}
+    return {"agents": rows, "folder": str(_root())}
 
 
 @app.post("/api/agents/connect")
@@ -2682,7 +2772,7 @@ async def record_prospect_meeting(prospect_id: str, request: Request):
 
 def _state():
     from sellbird.state import StateManager
-    return StateManager(db_path=str(DB_PATH))
+    return StateManager(db_path=str(_db_path()))
 
 
 # What a reviewer needs next to a draft to check its claims against the facts.
@@ -2977,10 +3067,11 @@ def _extra_inboxes_connected() -> bool:
     """Whether an inbox besides the main one is connected (sellbird inboxes):
     Sellbird sends from it even while the main mailbox isn't signed in."""
     import sqlite3
-    if not Path(DB_PATH).exists():
-        return False
+    db_path = _db_path()
+    if not Path(db_path).exists():
+        return []
     try:
-        with sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True) as db:
+        with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True) as db:
             row = db.execute("SELECT 1 FROM mailboxes WHERE state != 'retired' LIMIT 1").fetchone()
     except sqlite3.Error:
         return False   # no table yet: no extra inbox
@@ -3179,7 +3270,7 @@ async def export_prospects(all: bool = False, min_score: int = 0, email_status: 
     from sellbird.state import StateManager
     from sellbird.export import export_prospects_csv
 
-    state = StateManager(db_path=str(DB_PATH))
+    state = StateManager(db_path=str(_db_path()))
     try:
         await state.init_db()
         statuses = [s.strip() for s in email_status.split(",") if s.strip()] or None
@@ -4726,6 +4817,10 @@ from sellbird.inbox_routes import router as _inbox_router  # noqa: E402
 
 app.include_router(_inbox_router)
 
+from sellbird.workspace_routes import router as _workspace_router  # noqa: E402
+
+app.include_router(_workspace_router)
+
 
 # ── Extensions (sellbird.extensions): their routes, after every built-in one,
 # so an extension can add paths but never replace one. ──
@@ -4772,9 +4867,9 @@ def start_dashboard(host: str = "127.0.0.1", port: int = 5555):
         print("  Windows: the token file is protected by your folder's permissions,")
         print("  not POSIX file modes.\n")
     from sellbird import dashboard_instance
-    dashboard_instance.write(DB_PATH.parent, host=bind, port=port, instance=INSTANCE_ID)
+    dashboard_instance.write(_data_dir(), host=bind, port=port, instance=INSTANCE_ID)
     try:
         uvicorn.run(app, host=bind, port=port, log_level="warning",
                     proxy_headers=False, server_header=False, date_header=False)
     finally:
-        dashboard_instance.remove(DB_PATH.parent, instance=INSTANCE_ID)
+        dashboard_instance.remove(_data_dir(), instance=INSTANCE_ID)

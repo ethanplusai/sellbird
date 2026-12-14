@@ -65,7 +65,10 @@ def load_signature(config) -> Signature | None:
     try:
         path = Path(logo).expanduser()
         if not path.is_absolute():
-            path = PROJECT_ROOT / path
+            from sellbird.workspace_home import current_home
+            home = current_home()
+            base = PROJECT_ROOT if home.config_file is None else home.root
+            path = base / path
         size = path.stat().st_size
         if size > MAX_LOGO_BYTES:
             raise SignatureError(

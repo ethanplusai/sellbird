@@ -9,6 +9,12 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **Self-hosted workspaces.** One install can now keep separate B2B, creator or
+  other workspaces, each with its own pitches, inboxes, leads, campaigns,
+  prompts, skills, `.env` and database. The existing folder stays the Default
+  workspace. Use `sellbird workspace create|list|use|rename|delete` or the
+  workspace picker in the dashboard's top bar to switch without restarting.
+
 - **OpenStreetMap finds restaurants and cafes.** The free source had no
   food-and-drink categories, so an ICP of restaurants or cafes stopped with
   "OpenStreetMap has no category". `restaurant`, `cafe` and `coffee` now map

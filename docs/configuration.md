@@ -70,6 +70,12 @@ sellbird trulyinbox connect    # connect TrulyInbox so Sellbird reads the mailbo
 sellbird retry-writes          # retry prospects the Writer gave up on
 sellbird gmail auth            # one-time Gmail OAuth
 sellbird microsoft auth|test  # one-time Microsoft 365 sign-in (docs/microsoft365.md)
+sellbird workspace create "B2B Sales"  # add a workspace (or create one in the dashboard)
+sellbird workspace list                # all workspaces; * marks the active one
+sellbird workspace use "B2B Sales"     # switch the active workspace for CLI commands
+sellbird workspace rename OLD NEW      # change the display name
+sellbird workspace delete NAME         # remove it and its folder (not the default)
+sellbird --workspace NAME status       # use a workspace for one command
 ```
 
 Prospect CSV exports exclude opted-out contacts, including when using
@@ -77,6 +83,19 @@ Prospect CSV exports exclude opted-out contacts, including when using
 raw-data export for inspection: it includes opted-out and unverified contacts
 and should not be imported as an outreach list. The dashboard's prospect CSV
 download follows the same policy; `?all=true` selects its raw export.
+
+## Self-hosted workspaces
+
+One Sellbird install can hold several workspaces, each with its own pitches,
+inboxes, leads, campaigns, prompts, skills, `.env` and database. The existing
+home folder is the **Default** workspace, so upgrading changes nothing. Extra
+workspaces live under `workspaces/<id>/` in the home folder, and
+`sellbird workspace use NAME` makes CLI commands target that workspace.
+
+The dashboard's top bar has a workspace picker. Switching reloads the pages
+for that workspace without restarting the dashboard, and **+** creates a new
+one. The active workspace is also the default for API calls that don't send an
+`X-Sellbird-Workspace` header (id or name).
 
 ## Several sending inboxes
 

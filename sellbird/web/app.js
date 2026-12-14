@@ -3,6 +3,78 @@ let companyDrill = false;      // true while viewing a single company's contacts
 let _companies = [], _prospects = [], _campaigns = [];
 let _signals = null;           // last /api/signals payload, for the cohort builder
 let _desk = { items: [], i: 0 };
+let _workspaces = [];          // self-hosted workspaces from /api/workspaces
+
+// ── Workspaces ──
+
+function storedWorkspace() {
+  try { return sessionStorage.getItem('sellbird-workspace') || ''; } catch { return ''; }
+}
+
+function rememberWorkspace(id) {
+  try {
+    if (id) sessionStorage.setItem('sellbird-workspace', id);
+    else sessionStorage.removeItem('sellbird-workspace');
+  } catch { /* private mode */ }
+}
+
+function renderWorkspacePicker(current) {
+  const sel = document.getElementById('workspace-picker');
+  if (!sel) return;
+  sel.innerHTML = _workspaces.map(w =>
+    '<option value="' + escHtml(w.id) + '">' + escHtml(w.name) + '</option>').join('');
+  sel.value = current || 'default';
+  const wrap = document.getElementById('workspace-switch');
+  if (wrap) wrap.style.display = _workspaces.length ? '' : 'none';
+}
+
+async function initWorkspaces() {
+  sellbirdWorkspace = storedWorkspace();
+  let data = await api('/api/workspaces');
+  if (!data && sellbirdWorkspace) {
+    // The saved choice may have been deleted: fall back to the active one.
+    sellbirdWorkspace = '';
+    rememberWorkspace('');
+    data = await api('/api/workspaces');
+  }
+  if (!data || !Array.isArray(data.workspaces)) return;
+  _workspaces = data.workspaces;
+  const current = data.current || data.active || 'default';
+  sellbirdWorkspace = current;
+  rememberWorkspace(current);
+  renderWorkspacePicker(current);
+}
+
+async function switchWorkspace(id) {
+  if (!id) return;
+  sellbirdWorkspace = id;
+  rememberWorkspace(id);
+  const r = await api('/api/workspaces/switch', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({workspace: id}),
+  });
+  if (!r || !r.success) {
+    showToast((r && r.message) || 'Could not switch workspace.', 'error');
+    return;
+  }
+  window.location.reload();
+}
+
+async function createWorkspace() {
+  const name = (window.prompt('Name for the new workspace?') || '').trim();
+  if (!name) return;
+  const r = await api('/api/workspaces', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({name, activate: true}),
+  });
+  if (!r || !r.success || !r.workspace) {
+    showToast((r && r.message) || 'Could not create the workspace.', 'error');
+    return;
+  }
+  sellbirdWorkspace = r.workspace.id;
+  rememberWorkspace(r.workspace.id);
+  window.location.reload();
+}
 
 // ── Appearance ──
 //
@@ -5787,11 +5859,14 @@ async function listenForGoTo() {
 // ── Init & live refresh ──
 
 document.body.classList.add('first-load');
-showTab(fromHash(), {fromHash: true, focus: false, initial: true});
-setTimeout(() => document.body.classList.remove('first-load'), 700);
-loadSellbirdStatus();
-loadAgentReport();
-listenForGoTo();
+(async function bootDashboard() {
+  await initWorkspaces();
+  showTab(fromHash(), {fromHash: true, focus: false, initial: true});
+  setTimeout(() => document.body.classList.remove('first-load'), 700);
+  loadSellbirdStatus();
+  loadAgentReport();
+  listenForGoTo();
+})();
 // The agent chip and the answer lines: what the agent did, kept fresh.
 setInterval(() => { if (!document.hidden && !_locked) loadAgentReport(); }, 30000);
 

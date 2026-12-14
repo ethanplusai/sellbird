@@ -17,7 +17,6 @@ credential.
 
 from __future__ import annotations
 
-import os
 import re
 from collections.abc import Mapping
 
@@ -101,7 +100,10 @@ class SecretStore:
     def _env(self) -> Mapping[str, str]:
         if self._explicit_env is not None:
             return self._explicit_env
-        return {} if current_home().hosted else os.environ
+        if current_home().hosted:
+            return {}
+        from sellbird.config import _env_values
+        return _env_values()
 
     def get(self, ref: str, env_var: str | None = None) -> str | None:
         _check_ref(ref)

@@ -13,7 +13,7 @@ from typing import Iterator
 import yaml
 
 from sellbird.textio import read_user_text
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 from pydantic import (
     BaseModel, Field, PrivateAttr, TypeAdapter, ValidationError, field_validator, model_validator,
 )
@@ -810,7 +810,10 @@ def load_email_rules(config) -> str:
         return ""
     path = Path(raw).expanduser()
     if not path.is_absolute():
-        path = PROJECT_ROOT / path
+        from sellbird.workspace_home import current_home
+        home = current_home()
+        base = PROJECT_ROOT if home.config_file is None else home.root
+        path = base / path
     try:
         text = read_user_text(path).strip()
     except FileNotFoundError:
@@ -1068,35 +1071,72 @@ def load_brain_config(config_path: str | None = None) -> BrainConfig:
         )
 
 
+def _env_file_values(path) -> dict[str, str]:
+    """KEY=value from a workspace's .env, without touching os.environ."""
+    path = Path(path)
+    if not path.is_file():
+        return {}
+    try:
+        values = dotenv_values(path)
+    except OSError:
+        return {}
+    return {k: v for k, v in values.items() if v is not None}
+
+
+def _env_values() -> dict[str, str]:
+    """Environment values for the current home.
+
+    The default self-hosted home keeps the historic behaviour: load_dotenv()
+    merges its .env into the process environment. An explicit home (a
+    workspace or a hosted home) reads only its own .env over the process
+    environment, so switching workspaces never leaks one workspace's keys
+    into another.
+    """
+    from sellbird.workspace_home import current_home
+    home = current_home()
+    if home.config_file is None:
+        load_dotenv()
+        return dict(os.environ)
+    values = dict(os.environ)
+    values.update(_env_file_values(home.env_file))
+    return values
+
+
+def env_value(name: str, default: str = "") -> str:
+    """One environment setting for the current home, stripped."""
+    value = _env_values().get(name, default)
+    return str(value if value is not None else default).strip()
+
+
 def load_env() -> EnvConfig:
     """Load environment variables from .env file."""
-    load_dotenv()
+    source = _env_values()
     env = EnvConfig(
-        instantly_api_key=os.getenv("INSTANTLY_API_KEY", "").strip(),
-        dataforseo_login=os.getenv("DATAFORSEO_LOGIN", "").strip(),
-        dataforseo_password=os.getenv("DATAFORSEO_PASSWORD", "").strip(),
-        dataforseo_sandbox=os.getenv("DATAFORSEO_SANDBOX", "").strip(),
-        linkedin_email=os.getenv("LINKEDIN_EMAIL", "").strip(),
-        linkedin_password=os.getenv("LINKEDIN_PASSWORD", "").strip(),
-        hunter_api_key=os.getenv("HUNTER_API_KEY", "").strip(),
-        serper_api_key=os.getenv("SERPER_API_KEY", "").strip(),
-        scavio_api_key=os.getenv("SCAVIO_API_KEY", "").strip(),
-        tinyfish_api_key=os.getenv("TINYFISH_API_KEY", "").strip(),
-        reoon_api_key=os.getenv("REOON_API_KEY", "").strip(),
-        zerobounce_api_key=os.getenv("ZEROBOUNCE_API_KEY", "").strip(),
-        gmail_client_id=os.getenv("GMAIL_CLIENT_ID", "").strip(),
-        gmail_client_secret=os.getenv("GMAIL_CLIENT_SECRET", "").strip(),
-        smtp_host=os.getenv("SMTP_HOST", "").strip(),
-        smtp_port=int(os.getenv("SMTP_PORT", "587").strip() or 587),
-        smtp_username=os.getenv("SMTP_USERNAME", "").strip(),
-        smtp_password=os.getenv("SMTP_PASSWORD", "").strip(),
-        imap_host=os.getenv("IMAP_HOST", "").strip(),
-        imap_port=int(os.getenv("IMAP_PORT", "993").strip() or 993),
-        imap_username=os.getenv("IMAP_USERNAME", "").strip(),
-        imap_password=os.getenv("IMAP_PASSWORD", "").strip(),
-        m365_client_id=os.getenv("M365_CLIENT_ID", "").strip(),
-        m365_tenant_id=os.getenv("M365_TENANT_ID", "").strip(),
-        precleared_api_key=os.getenv("PRECLEARED_API_KEY", "").strip(),
+        instantly_api_key=source.get("INSTANTLY_API_KEY", "").strip(),
+        dataforseo_login=source.get("DATAFORSEO_LOGIN", "").strip(),
+        dataforseo_password=source.get("DATAFORSEO_PASSWORD", "").strip(),
+        dataforseo_sandbox=source.get("DATAFORSEO_SANDBOX", "").strip(),
+        linkedin_email=source.get("LINKEDIN_EMAIL", "").strip(),
+        linkedin_password=source.get("LINKEDIN_PASSWORD", "").strip(),
+        hunter_api_key=source.get("HUNTER_API_KEY", "").strip(),
+        serper_api_key=source.get("SERPER_API_KEY", "").strip(),
+        scavio_api_key=source.get("SCAVIO_API_KEY", "").strip(),
+        tinyfish_api_key=source.get("TINYFISH_API_KEY", "").strip(),
+        reoon_api_key=source.get("REOON_API_KEY", "").strip(),
+        zerobounce_api_key=source.get("ZEROBOUNCE_API_KEY", "").strip(),
+        gmail_client_id=source.get("GMAIL_CLIENT_ID", "").strip(),
+        gmail_client_secret=source.get("GMAIL_CLIENT_SECRET", "").strip(),
+        smtp_host=source.get("SMTP_HOST", "").strip(),
+        smtp_port=int(source.get("SMTP_PORT", "587").strip() or 587),
+        smtp_username=source.get("SMTP_USERNAME", "").strip(),
+        smtp_password=source.get("SMTP_PASSWORD", "").strip(),
+        imap_host=source.get("IMAP_HOST", "").strip(),
+        imap_port=int(source.get("IMAP_PORT", "993").strip() or 993),
+        imap_username=source.get("IMAP_USERNAME", "").strip(),
+        imap_password=source.get("IMAP_PASSWORD", "").strip(),
+        m365_client_id=source.get("M365_CLIENT_ID", "").strip(),
+        m365_tenant_id=source.get("M365_TENANT_ID", "").strip(),
+        precleared_api_key=source.get("PRECLEARED_API_KEY", "").strip(),
     )
     return env
 
@@ -1283,6 +1323,9 @@ def _find_config_file() -> str:
     from sellbird.workspace_home import current_home
     home_config = current_home().config_file
     if home_config is not None:
+        local = home_config.with_name("sellbird.local.yaml")
+        if local.exists():
+            return str(local)
         if not home_config.exists():
             raise ConfigFileNotFoundError(
                 f"sellbird.yaml not found at {home_config}. "

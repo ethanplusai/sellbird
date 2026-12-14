@@ -29,7 +29,6 @@ With no handoff configured, nothing is called: the person shows up as
 """
 
 import logging
-import os
 import re
 
 logger = logging.getLogger("sellbird.handoff")
@@ -89,7 +88,9 @@ async def call_tool(h, arguments: dict, env: dict | None = None) -> dict:
     Never raises: a handoff that fails leaves the person on Conversations
     as "said yes to your offer", for you to act on."""
     from mcp import ClientSession
-    env = env if env is not None else os.environ
+    if env is None:
+        from sellbird.config import _env_values
+        env = _env_values()
     try:
         if h.mcp_url:
             from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client

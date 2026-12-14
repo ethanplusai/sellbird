@@ -1480,6 +1480,12 @@ body { font-size: 14px; line-height: 20px; background: var(--paper); }
 .brand-tools { margin-left: 0; gap: 6px; }
 .tool-btn { width: 32px; height: 32px; border-radius: var(--r-ctl); }
 .tool-btn .icon { width: 16px; height: 16px; }
+.workspace-switch { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.workspace-picker {
+  max-width: 180px; height: 32px; padding: 0 8px; min-width: 0;
+  border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface);
+  color: var(--fg); font: 500 13px/1 var(--sans);
+}
 .agentchip {
   margin-left: auto; display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px 0 9px; min-width: 0;
   border: 1px solid var(--line); border-radius: 999px; background: var(--surface); box-shadow: var(--shadow-xs);
@@ -1494,8 +1500,8 @@ body { font-size: 14px; line-height: 20px; background: var(--paper); }
 .agentchip.off .dot-live { background: var(--bad-solid); box-shadow: 0 0 0 3px var(--bad-bg); }
 @media (hover: hover) { .agentchip:hover { background: var(--hover); } }
 @media (prefers-reduced-motion: no-preference) { .agentchip:active { scale: .96; } }
-@container app (max-width: 560px) { .brandrow { padding-left: 14px; padding-right: 14px; } .engine > span:last-child { display: none; } }
-@container app (max-width: 380px) { .agentchip .lbl { display: none; } .agentchip { padding: 0 10px; } }
+@container app (max-width: 560px) { .brandrow { padding-left: 14px; padding-right: 14px; } .engine > span:last-child { display: none; } .workspace-picker { max-width: 120px; } }
+@container app (max-width: 380px) { .agentchip .lbl { display: none; } .agentchip { padding: 0 10px; } .workspace-picker { max-width: 92px; } }
 
 /* ── The page ── */
 .inner { max-width: 1280px; padding: 24px max(28px, env(safe-area-inset-right, 0px)) 24px max(28px, env(safe-area-inset-left, 0px)); }

@@ -3,7 +3,6 @@
 import asyncio
 import getpass
 import logging
-import os
 import shutil
 from pathlib import Path
 
@@ -23,6 +22,24 @@ from sellbird.textio import read_user_text
 ENV_FILE = PROJECT_ROOT / ".env"
 ENV_EXAMPLE = PROJECT_ROOT / ".env.example"
 CONFIG_FILE = PROJECT_ROOT / "sellbird.yaml"
+
+
+def _env_file() -> Path:
+    from sellbird.workspace_home import current_home
+    home = current_home()
+    return ENV_FILE if home.config_file is None else home.env_file
+
+
+def _config_base() -> Path:
+    from sellbird.workspace_home import current_home
+    home = current_home()
+    return CONFIG_FILE if home.config_file is None else home.config_file
+
+
+def _env_example() -> Path:
+    from sellbird.workspace_home import current_home
+    home = current_home()
+    return ENV_EXAMPLE if home.config_file is None else home.root / ".env.example"
 
 
 def _print_sellbird(message: str):
@@ -73,8 +90,9 @@ def _ask_yes_no(prompt: str, default: bool = True) -> bool:
 def _read_env_file() -> dict[str, str]:
     """The KEY=value pairs already in .env (comments and blank lines skipped)."""
     existing: dict[str, str] = {}
-    if ENV_FILE.exists():
-        for line in read_user_text(ENV_FILE).splitlines():
+    env_file = _env_file()
+    if env_file.exists():
+        for line in read_user_text(env_file).splitlines():
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
                 key, _, value = line.partition("=")
@@ -86,8 +104,9 @@ def _config_file() -> Path:
     """The config Sellbird loads: sellbird.local.yaml (what `sellbird train` writes)
     wins over sellbird.yaml when it exists, as in config._find_config_file.
     Setup reads and writes this file, so its answers are the ones Sellbird uses."""
-    local = CONFIG_FILE.with_name("sellbird.local.yaml")
-    return local if local.exists() else CONFIG_FILE
+    base = _config_base()
+    local = base.with_name("sellbird.local.yaml")
+    return local if local.exists() else base
 
 
 def _current_precleared() -> dict:
@@ -803,7 +822,8 @@ class SetupWizard:
         right here, so nobody has to leave setup for a browser.
         """
         saved_key = _read_env_file().get("PRECLEARED_API_KEY", "").strip("'\" ")
-        has_key = bool(saved_key or os.getenv("PRECLEARED_API_KEY", "").strip())
+        from sellbird.config import env_value
+        has_key = bool(saved_key or env_value("PRECLEARED_API_KEY"))
         if not has_key:
             _print_sellbird("Without a key Precleared allows 10 checks a day. A free key")
             _print_sellbird("gives Sellbird 100 a day for its first 14 days, then 25 a day.")
@@ -860,12 +880,13 @@ class SetupWizard:
                 merged[key] = value
 
         lines = [f"{key}={value}" for key, value in merged.items()]
-        ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        env_file = _env_file()
+        env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
         try:
-            ENV_FILE.chmod(0o600)  # credentials — owner read/write only
+            env_file.chmod(0o600)  # credentials — owner read/write only
         except OSError:
             pass
-        logger.info(f"Wrote {ENV_FILE}")
+        logger.info(f"Wrote {env_file}")
 
     def _write_config(self):
         """Write sellbird.yaml (only if we have manual config — trainer writes its own)."""

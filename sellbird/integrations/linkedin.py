@@ -22,6 +22,14 @@ DATA_DIR = PROJECT_ROOT / "data"
 COOKIES_PATH = DATA_DIR / "linkedin_cookies.json"
 ACTIVITY_PATH = DATA_DIR / "linkedin_activity.json"
 
+
+def _data_file(name: str) -> Path:
+    from sellbird.workspace_home import current_home
+    home = current_home()
+    if home.config_file is None:
+        return DATA_DIR / name
+    return home.data_dir / name
+
 USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -51,9 +59,10 @@ class LinkedInAutomation:
     def _load_activity() -> dict:
         """Load today's activity counters (persisted so restarts don't reset caps)."""
         today = date.today().isoformat()
+        activity_path = _data_file("linkedin_activity.json")
         try:
-            if ACTIVITY_PATH.exists():
-                data = json.loads(ACTIVITY_PATH.read_text(encoding="utf-8"))
+            if activity_path.exists():
+                data = json.loads(activity_path.read_text(encoding="utf-8"))
                 if isinstance(data, dict) and data.get("date") == today:
                     return {
                         "date": today,
@@ -66,8 +75,9 @@ class LinkedInAutomation:
 
     def _save_activity(self):
         try:
-            ACTIVITY_PATH.parent.mkdir(parents=True, exist_ok=True)
-            ACTIVITY_PATH.write_text(json.dumps(self._activity), encoding="utf-8")
+            activity_path = _data_file("linkedin_activity.json")
+            activity_path.parent.mkdir(parents=True, exist_ok=True)
+            activity_path.write_text(json.dumps(self._activity), encoding="utf-8")
         except OSError as e:
             logger.debug(f"Could not save LinkedIn activity log: {e}")
 
@@ -137,9 +147,10 @@ class LinkedInAutomation:
         )
 
         # Load cookies if we have them (avoids re-login)
-        if COOKIES_PATH.exists():
+        cookies_path = _data_file("linkedin_cookies.json")
+        if cookies_path.exists():
             try:
-                cookies = json.loads(COOKIES_PATH.read_text(encoding="utf-8"))
+                cookies = json.loads(cookies_path.read_text(encoding="utf-8"))
                 if isinstance(cookies, list):
                     await self.context.add_cookies(cookies)
                     logger.info("Loaded saved LinkedIn cookies.")
@@ -150,10 +161,11 @@ class LinkedInAutomation:
 
     def _save_cookies_sync(self, cookies: list):
         try:
-            COOKIES_PATH.parent.mkdir(parents=True, exist_ok=True)
-            COOKIES_PATH.write_text(json.dumps(cookies), encoding="utf-8")
+            cookies_path = _data_file("linkedin_cookies.json")
+            cookies_path.parent.mkdir(parents=True, exist_ok=True)
+            cookies_path.write_text(json.dumps(cookies), encoding="utf-8")
             try:
-                COOKIES_PATH.chmod(0o600)  # session cookies are credentials
+                cookies_path.chmod(0o600)  # session cookies are credentials
             except OSError:
                 pass
         except OSError as e:

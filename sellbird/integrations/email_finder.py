@@ -21,7 +21,6 @@ Only ``verified`` (and optionally ``risky``) should ever be emailed.
 
 import asyncio
 import logging
-import os
 import random
 import re
 from dataclasses import dataclass
@@ -379,7 +378,8 @@ def _translate_hunter_pattern(hunter_pattern: str) -> Optional[str]:
 
 
 def _hunter_api_key() -> str:
-    return os.getenv("HUNTER_API_KEY", "").strip()
+    from sellbird.config import env_value
+    return env_value("HUNTER_API_KEY")
 
 
 # Hunter's free tier is 25 domain-searches/month for the whole account, and
@@ -391,7 +391,8 @@ HUNTER_FREE_MONTHLY_SEARCHES = 25
 
 
 def _hunter_monthly_cap() -> int:
-    raw = os.getenv("HUNTER_MONTHLY_SEARCHES", "").strip()
+    from sellbird.config import env_value
+    raw = env_value("HUNTER_MONTHLY_SEARCHES")
     if not raw:
         return HUNTER_FREE_MONTHLY_SEARCHES
     try:

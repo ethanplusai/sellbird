@@ -497,6 +497,7 @@ def autopilot_review(subject: str, body: str, config, root=None, recipient: str 
     ``recipient``'s own domain is fine to mention to them ("saw
     joesroofing.com"): it's theirs."""
     from sellbird.paths import PROJECT_ROOT
+    from sellbird.workspace_home import current_home
     reasons: list[str] = []
     text = f"{subject or ''}\n{body or ''}"
     allowed = allowed_link_domains(config)
@@ -520,7 +521,9 @@ def autopilot_review(subject: str, body: str, config, root=None, recipient: str 
     if payment:
         reasons.append(f"asks about sending money (\"{payment.group(0)}\")")
     words = _words(text)
-    runs = _instruction_runs(root or PROJECT_ROOT)
+    home = current_home()
+    base_root = home.root if home.config_file is not None else PROJECT_ROOT
+    runs = _instruction_runs(root or base_root)
     for i in range(len(words) - LEAK_RUN_WORDS + 1):
         source = runs.get(tuple(words[i:i + LEAK_RUN_WORDS]))
         if source:
