@@ -180,3 +180,13 @@ async def test_a_paused_campaign_holds_its_follow_ups(tmp_path):
     await state.update_campaign(campaign.id, status="active")
     await sender._drain_due()
     assert len(provider.sent) == 2
+
+
+def test_campaign_card_lists_its_recipients_and_each_opens_the_person():
+    """Owner 2026-12-13: «Poder ver los emails de destino. Ahora no hay manera de verlos»."""
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[1] / "sellbird" / "web" / "app.js").read_text()
+    assert "'<div class=\"sequence\">' + campaignRecipients(c)" in js
+    fn = js[js.index("function campaignRecipients"):]
+    fn = fn[:fn.index("\n}\n")]
+    assert "r.email" in fn and "openPerson(" in fn and "Recipients (" in fn

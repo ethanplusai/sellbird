@@ -3028,6 +3028,22 @@ async function markSent(ci, ri, sent) {
   return ok && sent === !!res.sent && !res.status && !res.already;
 }
 
+// Every address the campaign writes to, folded under the header: who, where it goes, where
+// they stand. A row opens the person (every email, reply and text). Owner 2026-12-13:
+// «Poder ver los emails de destino. Ahora no hay manera de verlos».
+function campaignRecipients(c) {
+  const rs = c.recipients || [];
+  if (!rs.length) return '';
+  const rows = rs.map(r => {
+    const who = [r.first_name, r.last_name].filter(Boolean).join(' ');
+    return '<a class="rcpt-row" href="#person/' + encodeURIComponent(r.id) + '" onclick="openPerson(' + jsq(r.id) + ');return false">' +
+      '<span class="rcpt-co">' + escHtml(r.company || who || r.email) + (who && r.company ? ' &middot; ' + escHtml(who) : '') + '</span>' +
+      '<span class="rcpt-mail">' + escHtml(r.email || '') + '</span>' +
+      '<span class="muted rcpt-st">' + escHtml(r.status || '') + '</span></a>';
+  }).join('');
+  return '<details class="rcpt-list" data-fold="r-' + escHtml(String(c.id)) + '"><summary>Recipients (' + rs.length + ')</summary>' + rows + '</details>';
+}
+
 // Pause a running campaign, or resume a paused one (on Instantly, or in
 // Sellbird's own sender). Resuming is refused for the agent.
 function campaignToggleBtn(c, i) {
@@ -3180,7 +3196,7 @@ async function loadCampaigns() {
       '<div class="meta">' + badge(c.status) + '<span>' + pc + ' prospect' + (pc !== 1 ? 's' : '') + '</span>' +
         '<span>' + (c.sequence || []).length + ' emails</span><span>Created ' + relTime(c.created_at) + '</span></div>' +
       campaignProgress(c) + '</div></summary>' +
-      '<div class="sequence">' +
+      '<div class="sequence">' + campaignRecipients(c) +
       (stepsHtml || '<p class="muted" style="font-size:13px;padding-top:16px">No email steps in this campaign.</p>') + '</div></details></div>';
   });
   // the list refreshes itself every few seconds: keep open what the person opened

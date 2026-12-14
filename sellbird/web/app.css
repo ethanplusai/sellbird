@@ -2093,3 +2093,11 @@ th.num .sortbtn { flex-direction: row-reverse; }
   border-radius: 6px; background: var(--surface-2, rgba(127,127,127,.15)); transition: transform .15s; }
 .campaign-card details[open] .fold-arrow { transform: rotate(90deg); }
 .campaign-card > details > summary::before { content: none; display: none; }
+
+/* A campaign's recipients: folded list, one row per address, the row opens the person */
+.rcpt-list { padding: 12px 0 4px; font-size: var(--fs-caption, 13px); }
+.rcpt-list > summary { cursor: pointer; font-weight: 600; }
+.rcpt-row { display: grid; grid-template-columns: minmax(0,1.2fr) minmax(0,1.4fr) auto; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border, #eee); color: inherit; text-decoration: none; }
+.rcpt-row:hover { background: var(--hover, rgba(0,0,0,.03)); }
+.rcpt-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) { .rcpt-row { grid-template-columns: 1fr; gap: 2px; } }
