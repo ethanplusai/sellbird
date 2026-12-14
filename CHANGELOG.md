@@ -7,6 +7,15 @@ minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **Pause and resume one Instantly campaign from the dashboard.** A campaign
+  running on Instantly shows **Pause** on its card, and a paused one shows
+  **Resume** (`POST /api/campaigns/{id}/pause|resume`). If Instantly refuses,
+  nothing changes and the card says why. Your coding agent can pause a campaign
+  (MCP `campaign_pause`) but never resume one: `campaign_resume` is refused for
+  it, like resuming sending.
+
 ### Fixed
 
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading

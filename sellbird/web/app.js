@@ -3028,6 +3028,25 @@ async function markSent(ci, ri, sent) {
   return ok && sent === !!res.sent && !res.status && !res.already;
 }
 
+// Pause a running Instantly campaign, or resume a paused one. Only campaigns
+// already on Instantly get the button; resuming is refused for the agent.
+function campaignToggleBtn(c, i) {
+  if (!c.instantly_campaign_id) return '';
+  const action = c.status === 'active' ? 'pause' : c.status === 'paused' ? 'resume' : '';
+  if (!action) return '';
+  return '<button class="btn btn-secondary btn-sm" onclick="event.preventDefault();toggleCampaign(' + i + ',\'' + action + '\')">' +
+    (action === 'pause' ? 'Pause' : 'Resume') + '</button>';
+}
+
+async function toggleCampaign(i, action) {
+  const c = _campaigns[i];
+  if (!c) return;
+  const r = await api('/api/campaigns/' + encodeURIComponent(c.id) + '/' + action, {method: 'POST'});
+  if (r && r.success) showToast(action === 'pause' ? 'Campaign paused' : 'Campaign resumed', 'success');
+  else showToast((r && r.message) || 'Could not reach Sellbird. Try again.', 'error');
+  loadCampaigns();
+}
+
 // Where a campaign's people stand, as one stacked bar.
 function campaignProgress(c) {
   const rs = c.recipients || [];
@@ -3113,6 +3132,7 @@ async function loadCampaigns() {
     // each card folds on its header: the list reads at a glance, a campaign opens on demand
     html += '<div class="campaign-card"><details data-fold="c-' + escHtml(String(c.id)) + '"><summary style="list-style:none;cursor:pointer" title="Fold or unfold this campaign"><div class="campaign-top">' +
       '<div class="campaign-title"><h3 class="fold-head">' + icon('chevron', 'fold-arrow') + '<span>' + escHtml(c.name || 'Untitled Campaign') + '</span></h3>' +
+        campaignToggleBtn(c, i) +
         '<button class="btn btn-ghost btn-sm" onclick="event.preventDefault();fbCampaign(' + i + ')">Feedback</button></div>' +
       '<div class="meta">' + badge(c.status) + '<span>' + pc + ' prospect' + (pc !== 1 ? 's' : '') + '</span>' +
         '<span>' + (c.sequence || []).length + ' emails</span><span>Created ' + relTime(c.created_at) + '</span></div>' +

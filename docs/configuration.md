@@ -125,7 +125,9 @@ sellbird inboxes list                                           # each inbox and
   password goes straight to your system keychain and is never shown again.
   On a server with no browser, use `sellbird inboxes connect` instead.
 - Your coding agent can list inboxes and pause one (`inboxes_list`,
-  `inbox_pause`); only you resume one or change its cap.
+  `inbox_pause`); only you resume one or change its cap. It can also pause one
+  Instantly campaign (`campaign_pause`); `campaign_resume` is always refused for
+  it, because resuming is yours, with **Resume** on the campaign's card.
 - An extension can add another way to connect an inbox with
   `registry.add_mailbox_connection` ([docs/extensions.md](extensions.md)).
 

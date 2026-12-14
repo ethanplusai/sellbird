@@ -43,11 +43,11 @@ writes cold email, sends it from the user's own inboxes and handles replies.
 
 You can read everything (today's summary, campaigns, prospects, companies, conversations,
 the Outbox, signals, inboxes, usage, setup, the company profile), estimate what a
-discovery run would cost, and pause sending or one inbox. You also help the user design
-the offer every first email ends with (offer_suggest, offer_preview, offer_propose): they
-confirm it in the dashboard. You cannot approve or send email, resume sending, confirm
-signals, run discovery, change settings or keys, or delete anything: those are the
-user's, in the dashboard (`sellbird dashboard`). When something needs them, say which tab
+discovery run would cost, and pause sending, one inbox or one Instantly campaign. You also
+help the user design the offer every first email ends with (offer_suggest, offer_preview,
+offer_propose): they confirm it in the dashboard. You cannot approve or send email, resume
+sending or a campaign, confirm signals, run discovery, change settings or keys, or delete
+anything: those are the user's, in the dashboard (`sellbird dashboard`). When something needs them, say which tab
 to open (Today, Outbound, Inbound, People, Set up) and what to click. To open it for them,
 call dashboard_open and open the link in your built-in browser or side panel: it signs that
 pane in once, without the token. To show where things stand in the chat, use show_today,
@@ -584,6 +584,27 @@ def build_server(client_factory: Callable[[], CoreClient] = default_client, *,
         Inboxes tab. To stop every inbox, use sending_pause."""
         return await guarded(lambda c: c.post(
             f"/api/inboxes/{quote(inbox_id, safe='')}/pause", {"reason": reason}))
+
+    @server.tool()
+    async def campaign_pause(campaign_id: str) -> dict:
+        """Pause one campaign on Instantly (an id from the campaigns). Safe to repeat.
+        Only the user can resume it, in the dashboard's Campaigns tab. To stop
+        everything, use sending_pause."""
+        async def call(c: CoreClient) -> dict:
+            result = await c.post(f"/api/campaigns/{quote(campaign_id, safe='')}/pause")
+            if result.get("ok") is False:
+                return result
+            return {**result, "paused": True,
+                    "message": "The campaign is paused. Only the user can resume it, in the dashboard."}
+        return await guarded(call)
+
+    @server.tool()
+    async def campaign_resume(campaign_id: str) -> dict:
+        """Ask to resume one paused campaign. Resuming is the user's alone, so for
+        an agent this is always refused: tell the user to click Resume on the
+        campaign in the dashboard's Campaigns tab."""
+        return await guarded(lambda c: c.post(
+            f"/api/campaigns/{quote(campaign_id, safe='')}/resume"))
 
     # The dashboard in the agent's browser pane, and cards in its chat. The
     # sign-in link is local only: a server reaching several workspaces has

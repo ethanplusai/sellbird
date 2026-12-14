@@ -117,7 +117,7 @@ async def test_the_agent_can_pause_but_never_resume(core):
     ("POST", "/api/prospects/p1/opt-out/undo"), ("POST", "/api/sellbird/start"),
     ("POST", "/api/inboxes/x/resume"), ("POST", "/api/inboxes/x/cap"),
     ("POST", "/api/inboxes/x/remove"), ("POST", "/api/inboxes/x/name"),
-    ("POST", "/api/campaigns/c/inboxes"),
+    ("POST", "/api/campaigns/c/inboxes"), ("POST", "/api/campaigns/c/resume"),
 ])
 @pytest.mark.asyncio
 async def test_everything_else_is_the_users(core, method, path):
@@ -139,6 +139,7 @@ def test_the_allowlist_is_reads_estimates_pause_and_offer_proposals_only():
     # Moving a person's stage sends nothing, and recording a booking can only
     # stop email: neither lets the agent cause a send.
     allowed_posts = ("/api/discover/estimate", "/api/sending/pause", "/api/inboxes/[^/]+/pause",
+                     "/api/campaigns/[^/]+/pause",
                      "/api/offer/suggest", "/api/offer/preview", "/api/offer/propose",
                      "/api/prospects/[^/]+/stage", "/api/prospects/[^/]+/meeting",
                      # A text draft waits for the user; the check and a block send nothing.

@@ -56,7 +56,8 @@ mid-cycle: emails autopilot approved that haven't gone out come back to the
 Outbox, and nothing it approved is sent after that. Emails you approved
 yourself stay approved. (Emails approved before this version also come back
 the first time, since Sellbird can't tell who approved those.) On Instantly,
-campaigns already running there keep running: pause them in Instantly.
+campaigns already running there keep running: pause each one with **Pause**
+on its card under Outbound, Campaigns (or in Instantly). Only you resume one.
 
 **What autopilot still holds for you.** Text from outside reaches the model:
 the websites Sellbird researches, and the replies people send. Either can carry

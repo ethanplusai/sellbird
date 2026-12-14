@@ -3173,6 +3173,61 @@ async def sending_toggle(action: str, request: Request):
         return JSONResponse({"success": False, "message": str(e)}, status_code=500)
 
 
+def _instantly_client():
+    """The Instantly client the dashboard uses for one campaign's pause or resume."""
+    from sellbird.config import load_env
+    from sellbird.integrations.instantly import InstantlyClient
+    return InstantlyClient(load_env().instantly_api_key)
+
+
+@app.post("/api/campaigns/{campaign_id}/pause")
+async def campaign_pause(campaign_id: str, request: Request):
+    return await _campaign_toggle(campaign_id, "pause", request)
+
+
+@app.post("/api/campaigns/{campaign_id}/resume")
+async def campaign_resume(campaign_id: str, request: Request):
+    return await _campaign_toggle(campaign_id, "resume", request)
+
+
+async def _campaign_toggle(campaign_id: str, action: str, request: Request):
+    """Pause or resume one campaign on Instantly. Pausing works from anywhere;
+    resuming is yours alone, like resuming sending."""
+    refused = _yours_alone(request) if action == "resume" else None
+    if refused:
+        return refused
+    rows = await query_db("SELECT id, status, instantly_campaign_id FROM campaigns WHERE id = ?",
+                          (campaign_id,))
+    if not rows:
+        return _refuse("No campaign with that id.", 404)
+    remote = (rows[0].get("instantly_campaign_id") or "").strip()
+    if not remote:
+        return _refuse("This campaign isn't on Instantly yet, so there is nothing to "
+                       + ("pause." if action == "pause" else "resume."))
+    try:
+        client = _instantly_client()
+        result = await (client.pause_campaign(remote) if action == "pause"
+                        else client.activate_campaign(remote))
+    except Exception as e:
+        result, why = None, str(e)
+    else:
+        why = ""
+    if result is None:
+        verb = "pause" if action == "pause" else "resume"
+        return JSONResponse({"success": False, "message": (
+            f"Instantly didn't {verb} the campaign, so nothing changed. Check your "
+            "Instantly API key in Set up, then try again." + (f" ({why})" if why else ""))},
+            status_code=502)
+    status = "paused" if action == "pause" else "active"
+    try:
+        state = _state()
+        await state.init_db()
+        await state.update_campaign(campaign_id, status=status)
+    except Exception as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=500)
+    return {"success": True, "status": status}
+
+
 @app.get("/api/export/prospects.csv")
 async def export_prospects(all: bool = False, min_score: int = 0, email_status: str = ""):
     """Sequencer-ready CSV download of the prospect list."""
