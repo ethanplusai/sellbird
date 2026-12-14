@@ -628,7 +628,7 @@ class Scout:
         default_industry = (
             self.config.icp.industries[0] if self.config.icp.industries else ""
         )
-        count = 0
+        found: list[Prospect] = []
         for company in companies:
             domain = (company.get("domain") or "").strip()
             if not domain:
@@ -677,17 +677,10 @@ class Scout:
                 if await self._is_duplicate_prospect(prospect):
                     continue
 
-                await self.state.add_prospect(prospect)
                 self._remember_prospect(prospect)
-                count += 1
-                logger.info(
-                    f"Scout: Added {prospect.full_name()} ({prospect.title}) "
-                    f"at {prospect.company} [hunter]"
-                )
-                if count >= MAX_PROSPECTS_PER_CYCLE:
-                    return count
+                found.append(prospect)
 
-        return count
+        return await self._save_scored(found, "hunter")
 
     # ── Strategy 0: Known companies with zero prospects ──
 
@@ -718,7 +711,7 @@ class Scout:
 
         logger.info(f"Scout: Backfilling contacts for {len(companies)} known companies...")
 
-        count = 0
+        found: list[Prospect] = []
         for company in companies:
             domain = (company.get("domain") or "").strip()
             if not domain:
@@ -743,16 +736,26 @@ class Scout:
             except Exception as e:
                 logger.debug(f"mark_prospects_checked failed for {domain}: {e}")
 
-            for prospect in contacts:
-                await self.state.add_prospect(prospect)
-                count += 1
-                logger.info(
-                    f"Scout: Added {prospect.full_name()} ({prospect.title}) "
-                    f"at {prospect.company} [backfill]"
-                )
-                if count >= MAX_PROSPECTS_PER_CYCLE:
-                    return count
+            found.extend(contacts)
 
+        return await self._save_scored(found, "backfill")
+
+    async def _save_scored(self, found: list[Prospect], tag: str) -> int:
+        """Score, then save, the people a backfill found.
+
+        Without this, backfilled prospects were saved with score 0, so the
+        scorer's own rules (competitors and agencies score low and drop out)
+        never ran on them, and the Writer wrote for them anyway."""
+        count = 0
+        for prospect in await self._score_contacts(found):
+            await self.state.add_prospect(prospect)
+            count += 1
+            logger.info(
+                f"Scout: Added {prospect.full_name()} ({prospect.title}) "
+                f"at {prospect.company} [{tag}] [score: {prospect.score}]"
+            )
+            if count >= MAX_PROSPECTS_PER_CYCLE:
+                break
         return count
 
     # ── Strategy 1: LinkedIn ──

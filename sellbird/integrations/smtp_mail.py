@@ -50,6 +50,34 @@ _DEFINITE_SMTP_ERRORS = (
 )
 
 
+_SENT_NAMES = ("Sent", "INBOX.Sent", "Sent Items", "Sent Messages", "Sent Mail")
+
+
+def _sent_folder(conn) -> str | None:
+    """The folder the server flags \\Sent (RFC 6154), else a usual name."""
+    status, lines = conn.list()
+    if status != "OK":
+        return None
+    names = []
+    for line in lines or []:
+        text = line.decode(errors="replace") if isinstance(line, bytes) else str(line)
+        # (\HasNoChildren \Sent) "/" Sent   or   ... "." "INBOX.Sent Items"
+        flags, _, rest = text.partition(")")
+        name = rest.strip().split(" ", 1)[-1].strip().strip('"')
+        if "\\sent" in flags.lower().split():
+            return _quoted(name)
+        names.append(name)
+    for wanted in _SENT_NAMES:
+        for name in names:
+            if name.lower() == wanted.lower():
+                return _quoted(name)
+    return None
+
+
+def _quoted(name: str) -> str:
+    return f'"{name}"' if " " in name else name
+
+
 class ImapReadError(Exception):
     """The inbox couldn't be read. Raised (not swallowed into "no replies")
     so the Handler holds sending and Today says why: an unread reply can't
@@ -160,7 +188,37 @@ class SmtpImapProvider(MailProvider):
             logger.error(f"SMTP send failed to {to_email}: {e}")
             return SendResult(ok=False, error=str(e)[:300],
                               uncertain=not isinstance(e, _DEFINITE_SMTP_ERRORS))
+        if not self._server_files_sent():
+            try:
+                await asyncio.get_event_loop().run_in_executor(None, self._save_to_sent, msg)
+            except Exception as e:
+                # The email went; only the copy didn't. Never fail the send for it.
+                logger.warning(f"Sent to {to_email}, but no copy saved to Sent: {e}")
         return SendResult(ok=True, message_id=message_id, thread_ref=message_id)
+
+    def _server_files_sent(self) -> bool:
+        """Gmail and Microsoft 365 file SMTP-sent mail in Sent themselves:
+        a second copy would show every email twice."""
+        host = (self.smtp_host or "").lower()
+        return host.endswith(("gmail.com", "googlemail.com", "office365.com", "outlook.com"))
+
+    def _save_to_sent(self, msg: EmailMessage) -> None:
+        """Put a copy in the mailbox's Sent folder, so it shows in webmail
+        like any email the person sent. Most SMTP servers don't do this."""
+        conn = imaplib.IMAP4_SSL(self.imap_host, self.imap_port)
+        try:
+            conn.login(self.imap_user, self.imap_pass)
+            folder = _sent_folder(conn)
+            if folder is None:
+                raise RuntimeError("no Sent folder found")
+            status, _ = conn.append(folder, r"(\Seen)", None, msg.as_bytes())
+            if status != "OK":
+                raise RuntimeError(f"IMAP APPEND to {folder} answered {status}")
+        finally:
+            try:
+                conn.logout()
+            except Exception:
+                pass
 
     async def get_replies(self, limit: int = 50) -> list[InboundMessage]:
         loop = asyncio.get_event_loop()
