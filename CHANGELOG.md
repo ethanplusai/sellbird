@@ -9,6 +9,15 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **Codex on Windows.** The Codex provider ran on macOS and Linux only and
+  refused Windows up front. It now runs there too: Sellbird resolves npm's
+  `codex.cmd` shim to the native `codex.exe` it wraps (global and local
+  installs, x64 and ARM64) and runs that directly, never through cmd.exe;
+  ends a stuck call's whole process tree with `taskkill /T`; and points the
+  child's `USERPROFILE` at the private runtime alongside `HOME`. The login
+  file's owner and mode check stays on macOS and Linux, which have them.
+  Any other platform is still refused before the login is read.
+
 - **OpenStreetMap finds restaurants and cafes.** The free source had no
   food-and-drink categories, so an ICP of restaurants or cafes stopped with
   "OpenStreetMap has no category". `restaurant`, `cafe` and `coffee` now map

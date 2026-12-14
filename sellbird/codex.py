@@ -72,19 +72,28 @@ MAX_PROTOCOL_LINE_BYTES = 8 * 1024 * 1024
 MAX_STDERR_TAIL_BYTES = 16 * 1024
 KILL_WAIT_SECONDS = 5.0
 MAX_STATUS_PAGES = 20
-# Platforms the Codex provider supports. Windows isn't one of them (yet):
-# every public entry point refuses it before reading the login or starting
-# anything. Module-level so tests can exercise the refusal on any OS.
+# Platforms the Codex provider supports: macOS, Linux and Windows. Any other
+# is refused by every public entry point before reading the login or
+# starting anything. Module-level so tests can exercise each platform on any OS.
 _PLATFORM = sys.platform
+
+# The npm package's native binary on Windows, by machine type: the codex.cmd
+# shim runs node, which runs this exe (see @openai/codex bin/codex.js).
+_WINDOWS_TARGETS = {
+    "amd64": ("codex-win32-x64", "x86_64-pc-windows-msvc"),
+    "x86_64": ("codex-win32-x64", "x86_64-pc-windows-msvc"),
+    "arm64": ("codex-win32-arm64", "aarch64-pc-windows-msvc"),
+    "aarch64": ("codex-win32-arm64", "aarch64-pc-windows-msvc"),
+}
+_MIN_NATIVE_BYTES = 4096
 
 
 def require_supported_platform() -> None:
-    if _PLATFORM == "darwin" or _PLATFORM.startswith("linux"):
+    if _PLATFORM in ("darwin", "win32") or _PLATFORM.startswith("linux"):
         return
     raise CodexError(
-        "Sellbird's Codex provider supports macOS and Linux only; it isn't "
-        "supported on Windows yet. Use the Claude provider there "
-        "(brain.provider: claude in sellbird.yaml).",
+        "Sellbird's Codex provider supports macOS, Linux and Windows only. "
+        "Use the Claude provider here (brain.provider: claude in sellbird.yaml).",
         kind="setup",
     )
 
@@ -279,7 +288,50 @@ def native_codex_home() -> Path:
 
 
 def find_codex() -> str | None:
-    return shutil.which("codex")
+    """Full path of the ``codex`` executable on PATH.
+
+    On Windows npm puts a ``codex.cmd`` shim on PATH that runs cmd.exe, then
+    node, then the native ``codex.exe``. Sellbird runs the native exe directly,
+    as it does for Claude: no cmd.exe re-parsing, and killing the process
+    kills Codex itself, not a wrapper.
+    """
+    found = shutil.which("codex")
+    if not found or _PLATFORM != "win32" or not found.lower().endswith((".cmd", ".bat", ".ps1")):
+        return found
+    native = _windows_native_codex(Path(found))
+    if native is None:
+        raise _setup_error(
+            f"Found the codex shim ({found}), but not the codex.exe it launches. "
+            "Reinstall Codex: npm install -g @openai/codex@"
+            f"{SUPPORTED_CODEX_VERSIONS[-1]}")
+    return str(native)
+
+
+def _windows_native_codex(shim: Path) -> Path | None:
+    """The codex.exe an npm ``codex.cmd`` shim launches, or None.
+
+    npm hoists the platform package next to ``@openai/codex`` or nests it
+    inside it, and the shim sits either in the npm prefix (global install) or
+    in ``node_modules/.bin`` (local install). Every layout is tried.
+    """
+    import platform
+    target = _WINDOWS_TARGETS.get(platform.machine().lower())
+    if target is None:
+        return None
+    package, triple = target
+    base = shim.parent
+    roots = [base / "node_modules" / "@openai"]
+    if base.name.lower() == ".bin":
+        roots.append(base.parent / "@openai")
+    for root in roots:
+        for pkg_dir in (root / package, root / "codex" / "node_modules" / "@openai" / package):
+            exe = pkg_dir / "vendor" / triple / "bin" / "codex.exe"
+            try:
+                if exe.is_file() and exe.stat().st_size >= _MIN_NATIVE_BYTES:
+                    return exe
+            except OSError:
+                continue
+    return None
 
 
 def check_native_auth(home: Path | None = None) -> Path:
@@ -309,9 +361,12 @@ def _load_native_auth(home: Path | None = None) -> tuple[Path, dict]:
         raise _setup_error(f"Cannot access {auth_file}: {e.strerror or e}")
     if not stat.S_ISREG(st.st_mode):
         raise _setup_error(f"{auth_file} is not a regular file.")
-    if st.st_uid != os.getuid():
+    # POSIX only: Windows has no uid or mode bits here. There the login sits
+    # in the user's profile, which only that user (and admins) can read by
+    # default, as Codex itself relies on.
+    if hasattr(os, "getuid") and st.st_uid != os.getuid():
         raise _setup_error(f"{auth_file} is not owned by the user running Sellbird.")
-    if st.st_mode & 0o077:
+    if hasattr(os, "getuid") and st.st_mode & 0o077:
         raise _setup_error(
             f"{auth_file} is readable by other users. Run: chmod 600 {auth_file}"
         )
@@ -523,6 +578,7 @@ def build_child_env(private_root: str, codex_home: str, base_env=None) -> dict:
         if upper in ENV_ALLOWLIST or upper.startswith("LC_"):
             env[key] = value
     env["HOME"] = private_root
+    env["USERPROFILE"] = private_root  # Windows' HOME: keep ~/.codex, ~/.agents out
     env["CODEX_HOME"] = codex_home
     return env
 
@@ -1186,11 +1242,19 @@ class _AppServer:
 async def _kill_tree(proc):
     """Kill the child and everything it started: the npm ``codex`` wrapper
     runs the native binary as a grandchild that holds the pipes."""
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-        return
-    except (ProcessLookupError, PermissionError, OSError):
-        pass
+    if _PLATFORM == "win32" or not hasattr(os, "killpg"):
+        # No process groups: taskkill /T ends the child's whole tree.
+        try:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=15)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+            return
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
     try:
         proc.kill()
     except ProcessLookupError:

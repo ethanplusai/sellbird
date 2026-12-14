@@ -22,9 +22,10 @@ import pytest
 import sellbird.brain as brain_mod
 import sellbird.codex as hc
 
-# The Codex provider supports macOS and Linux only (see sellbird.codex).
+# These suites drive a POSIX fake Codex CLI, so they run on macOS and Linux.
+# Windows is covered by tests/test_codex_platform.py.
 pytestmark = pytest.mark.skipif(sys.platform == "win32",
-                                reason="the Codex provider isn't supported on Windows")
+                                reason="the fake Codex CLI these tests drive is POSIX-only")
 from sellbird.brain import Brain
 from sellbird.config import BrainConfig
 from sellbird.state import StateManager
