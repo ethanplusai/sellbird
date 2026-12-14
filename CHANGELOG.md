@@ -17,6 +17,14 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **Gmail waits out its rate limit instead of holding every send.** Gmail
+  answers a read over its per-minute quota with 403 "Quota exceeded" (or 429).
+  One such refusal failed the whole inbox read, and a failed read holds sending,
+  so a mailbox with a busy week, warmup mail say, could stay held cycle after
+  cycle. Reads now wait 61 seconds and retry, up to 4 attempts. Sends are never
+  retried, so an email can't go twice, and a 403 for a missing permission
+  isn't either.
+
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All
