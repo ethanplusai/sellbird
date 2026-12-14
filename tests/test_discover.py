@@ -1574,6 +1574,32 @@ def test_new_junk_filters_reject_aggregators(domain):
     assert Scout._is_noise_domain(None, domain)
 
 
+@pytest.mark.parametrize("domain", [
+    # Job boards and aggregators: a listing there names some other employer,
+    # so the board itself is never the company that's hiring.
+    "weworkremotely.com", "remoteok.com", "remotive.com", "www.flexjobs.com",
+    "workingnomads.com", "himalayas.app", "builtin.com", "builtinnyc.com",
+    "dice.com", "monster.com", "careerbuilder.com", "simplyhired.com",
+    "jooble.org", "adzuna.com", "talent.com", "welcometothejungle.com",
+    "remote.co", "justremote.co", "nodesk.co", "jobgether.com", "hired.com",
+    # Any domain named for jobs: example-jobs.com, examplejobs.io
+    "examplejobs.com", "remote-jobs.io",
+    "www.examplejobs.net",
+])
+def test_job_boards_are_junk(domain):
+    from sellbird.agents.scout import Scout
+    assert D.is_junk(domain), f"{domain} should have been filtered out"
+    assert Scout._is_noise_domain(None, domain)
+
+
+@pytest.mark.parametrize("domain", [
+    "jobs.example.com", "careers.example.org", "acme-robotics.com",
+    "dicey.example", "monsterenergy.example", "talentcloud.example",
+])
+def test_job_board_filter_keeps_employers(domain):
+    assert not D.is_junk(domain)
+
+
 @pytest.mark.asyncio
 async def test_serper_caps_request_and_estimate():
     import json

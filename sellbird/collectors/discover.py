@@ -47,6 +47,22 @@ TIMEOUT = httpx.Timeout(connect=10.0, read=45.0, write=10.0, pool=10.0)
 # list: a literal list is exactly how `whatclinic.com` and `ufhealth.org` get
 # through on the first run.
 
+# Job boards and aggregators. Scout's noise filter uses these too.
+_JOB_BOARD_DOMAINS = (
+    # Any domain whose name ends in "jobs" (remote-jobs.io,
+    # examplejobs.com). A listing there is some other employer's, so the
+    # board is never the company that's hiring. jobs.acme.com still passes.
+    r"(^|\.)[a-z0-9-]*jobs\.((co|com|org|net)\.)?[a-z]{2,}$",
+    # remote and aggregator job boards
+    r"(^|\.)(weworkremotely|remoteok|remotive|workingnomads|jobgether)\.",
+    r"(^|\.)(careerbuilder|simplyhired|jooble|adzuna|welcometothejungle)\.",
+    r"(^|\.)(monster|dice|hired|talent)\.com$",
+    r"(^|\.)(remote|justremote|nodesk)\.co$",
+    r"(^|\.)himalayas\.app$",
+    r"(^|\.)builtin(nyc|sf|la|chicago|boston|seattle|austin|colorado)?\.com$",
+)
+JOB_BOARD_PATTERNS = tuple(re.compile(p, re.I) for p in _JOB_BOARD_DOMAINS)
+
 # Anchored on a dot boundary, not the string start: SERP results arrive as
 # `en.wikipedia.org` and `m.facebook.com` at least as often as bare domains,
 # and `^(www\.)?` catches neither.
@@ -94,6 +110,7 @@ JUNK_DOMAIN_PATTERNS = tuple(re.compile(p, re.I) for p in (
     r"\.jobs\.personio\.(de|com)$",
     # job sites named for the job: jobs.com, careers.co.uk
     r"^(jobs|careers)\.((co|com|org|net|ac)\.)?[a-z]{2,}$",
+    *_JOB_BOARD_DOMAINS,
     # accelerators' own sites (the accelerator preset's noise)
     r"(^|\.)(techstars|antler|joinef|southparkcommons|aigrant|a16z|pioneer|plugandplaytechcenter|plugandplay)\.",
     r"(^|\.)(500\.co|neo\.com)$",

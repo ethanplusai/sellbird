@@ -2146,7 +2146,11 @@ Respond ONLY with the JSON array."""
         }
         if domain in noise:
             return True
-        return any(domain == n or domain.endswith(f".{n}") for n in noise)
+        if any(domain == n or domain.endswith(f".{n}") for n in noise):
+            return True
+        # Job boards: discovery's junk filter keeps the full list.
+        from sellbird.collectors.discover import JOB_BOARD_PATTERNS
+        return any(p.search(domain) for p in JOB_BOARD_PATTERNS)
 
     def _domain_to_name(self, domain: str) -> str:
         """Convert a domain to a rough company name."""
