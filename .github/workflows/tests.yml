@@ -1,7 +1,7 @@
 # Test matrix. No secrets, no credentials, no network services: the Codex
-# tests use a scripted CLI or localhost mocks. The Codex provider supports
-# macOS and Linux only; on Windows the suite covers Claude and checks that
-# Codex is refused (Codex-only test modules skip themselves there).
+# tests use a scripted CLI or localhost mocks. The scripted Codex CLI is
+# POSIX-only, so on Windows the Codex-only test modules skip themselves and
+# tests/test_codex_platform.py covers the Windows paths.
 name: tests
 
 on:
