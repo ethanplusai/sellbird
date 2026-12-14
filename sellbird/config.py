@@ -1006,7 +1006,7 @@ def load_config(config_path: str | None = None) -> SellbirdConfig:
     except FileNotFoundError:
         raise ConfigFileNotFoundError(
             f"Config file not found: {config_path}. "
-            "Create one from sellbird.yaml.example or run 'sellbird setup'."
+            "Create a YAML config file at this path or select an existing config file."
         )
     except yaml.YAMLError as e:
         raise ConfigError(f"Invalid YAML in {config_path}:\n  {e}")
@@ -1286,7 +1286,7 @@ def _find_config_file() -> str:
         if not home_config.exists():
             raise ConfigFileNotFoundError(
                 f"sellbird.yaml not found at {home_config}. "
-                "Create one from sellbird.yaml.example or run 'sellbird setup'."
+                "Create a YAML config file at this path."
             )
         return str(home_config)
     # The working directory counts only for a checkout run in place. A home
@@ -1309,5 +1309,5 @@ def _find_config_file() -> str:
     raise ConfigFileNotFoundError(
         "sellbird.yaml not found in "
         + ", ".join(str(p.parent) for p in candidates)
-        + ". Create one from sellbird.yaml.example or run 'sellbird setup'."
+        + ". Run 'sellbird setup' to configure Sellbird."
     )

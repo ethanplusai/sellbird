@@ -41,6 +41,40 @@ def test_an_explicit_path_still_reads_that_file(tmp_path):
         assert load_config(str(other)).persona.company == "Acme Roofing"
 
 
+def test_missing_explicit_config_asks_for_yaml_at_the_requested_path(tmp_path):
+    path = tmp_path / "custom.yaml"
+
+    with pytest.raises(ConfigFileNotFoundError) as error:
+        load_config(str(path))
+
+    assert str(error.value) == (
+        f"Config file not found: {path}. "
+        "Create a YAML config file at this path or select an existing config file."
+    )
+
+
+def test_missing_workspace_config_asks_for_yaml_in_the_workspace(tmp_path):
+    with use_home(Home.for_root(tmp_path)):
+        with pytest.raises(ConfigFileNotFoundError) as error:
+            load_config()
+
+    assert str(error.value) == (
+        f"sellbird.yaml not found at {tmp_path / 'sellbird.yaml'}. "
+        "Create a YAML config file at this path."
+    )
+
+
+def test_missing_default_config_suggests_setup(tmp_path, monkeypatch):
+    monkeypatch.setattr(config_mod, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setenv("SELLBIRD_HOME", str(tmp_path))
+
+    with pytest.raises(ConfigFileNotFoundError) as error:
+        load_config()
+
+    assert str(tmp_path) in str(error.value)
+    assert str(error.value).endswith("Run 'sellbird setup' to configure Sellbird.")
+
+
 def test_a_hosted_home_without_loaded_settings_is_an_error(tmp_path):
     with use_home(Home.for_root(tmp_path, mode="hosted")):
         with pytest.raises(ConfigFileNotFoundError, match="weren't loaded"):
