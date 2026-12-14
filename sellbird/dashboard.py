@@ -3190,8 +3190,28 @@ async def campaign_resume(campaign_id: str, request: Request):
     return await _campaign_toggle(campaign_id, "resume", request)
 
 
+async def _native_campaign_toggle(campaign_id: str, current: str, action: str):
+    """Pause or resume a campaign Sellbird sends itself: its status is all
+    the sender reads, so a paused campaign's email waits in the Outbox."""
+    status = "paused" if action == "pause" else "active"
+    if current == status:
+        return {"success": True, "status": status}
+    if current != ("active" if action == "pause" else "paused"):
+        return _refuse(f"Only {'a running' if action == 'pause' else 'a paused'} campaign can be "
+                       + ("paused." if action == "pause" else "resumed.")
+                       + f" This one is {current or 'unknown'}.")
+    try:
+        state = _state()
+        await state.init_db()
+        await state.update_campaign(campaign_id, status=status)
+    except Exception as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=500)
+    return {"success": True, "status": status}
+
+
 async def _campaign_toggle(campaign_id: str, action: str, request: Request):
-    """Pause or resume one campaign on Instantly. Pausing works from anywhere;
+    """Pause or resume one campaign: on Instantly when it lives there, else
+    in Sellbird's own sender. Pausing works from anywhere;
     resuming is yours alone, like resuming sending."""
     refused = _yours_alone(request) if action == "resume" else None
     if refused:
@@ -3202,8 +3222,7 @@ async def _campaign_toggle(campaign_id: str, action: str, request: Request):
         return _refuse("No campaign with that id.", 404)
     remote = (rows[0].get("instantly_campaign_id") or "").strip()
     if not remote:
-        return _refuse("This campaign isn't on Instantly yet, so there is nothing to "
-                       + ("pause." if action == "pause" else "resume."))
+        return await _native_campaign_toggle(campaign_id, rows[0].get("status") or "", action)
     try:
         client = _instantly_client()
         result = await (client.pause_campaign(remote) if action == "pause"

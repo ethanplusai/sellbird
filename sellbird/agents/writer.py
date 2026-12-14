@@ -445,6 +445,9 @@ class Writer:
         (campaign, prospect, step 1) slot. If a draft fails, the slot stays
         empty and the sender falls back to the campaign template.
         """
+        if await self.state.campaign_status(campaign_id) == "paused":
+            logger.info("Writer: that campaign is paused; no new drafts for it.")
+            return
         await sync_sending_mode(self.config, self.state)
         require_approval = getattr(
             self.config.channels.email, "require_approval", True

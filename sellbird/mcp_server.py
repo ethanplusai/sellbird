@@ -43,7 +43,7 @@ writes cold email, sends it from the user's own inboxes and handles replies.
 
 You can read everything (today's summary, campaigns, prospects, companies, conversations,
 the Outbox, signals, inboxes, usage, setup, the company profile), estimate what a
-discovery run would cost, and pause sending, one inbox or one Instantly campaign. You also
+discovery run would cost, and pause sending, one inbox or one campaign. You also
 help the user design the offer every first email ends with (offer_suggest, offer_preview,
 offer_propose): they confirm it in the dashboard. You cannot approve or send email, resume
 sending or a campaign, confirm signals, run discovery, change settings or keys, or delete
@@ -587,7 +587,7 @@ def build_server(client_factory: Callable[[], CoreClient] = default_client, *,
 
     @server.tool()
     async def campaign_pause(campaign_id: str) -> dict:
-        """Pause one campaign on Instantly (an id from the campaigns). Safe to repeat.
+        """Pause one campaign (an id from the campaigns): its email waits until resumed. Safe to repeat.
         Only the user can resume it, in the dashboard's Campaigns tab. To stop
         everything, use sending_pause."""
         async def call(c: CoreClient) -> dict:

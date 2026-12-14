@@ -9,12 +9,17 @@ minor versions can still change behaviour.
 
 ### Added
 
-- **Pause and resume one Instantly campaign from the dashboard.** A campaign
-  running on Instantly shows **Pause** on its card, and a paused one shows
-  **Resume** (`POST /api/campaigns/{id}/pause|resume`). If Instantly refuses,
-  nothing changes and the card says why. Your coding agent can pause a campaign
-  (MCP `campaign_pause`) but never resume one: `campaign_resume` is refused for
-  it, like resuming sending.
+- **Pause and resume any campaign from the dashboard.** Every running campaign
+  shows **Pause** on its card, and a paused one shows **Resume**
+  (`POST /api/campaigns/{id}/pause|resume`); a completed one has nothing left to
+  send, so it shows neither. A campaign on Instantly is paused there (if
+  Instantly refuses, nothing changes and the card says why). A campaign Sellbird
+  sends itself is paused in Sellbird: its queued email stays in the Outbox,
+  follow-ups wait, and the writer drafts nothing for it, until you resume it;
+  sending windows and daily limits apply as before. Replies to people who wrote
+  back still go out. Your coding agent can pause a campaign (MCP
+  `campaign_pause`) but never resume one: `campaign_resume` is refused for it,
+  like resuming sending.
 
 ### Fixed
 

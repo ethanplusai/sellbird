@@ -3028,10 +3028,9 @@ async function markSent(ci, ri, sent) {
   return ok && sent === !!res.sent && !res.status && !res.already;
 }
 
-// Pause a running Instantly campaign, or resume a paused one. Only campaigns
-// already on Instantly get the button; resuming is refused for the agent.
+// Pause a running campaign, or resume a paused one (on Instantly, or in
+// Sellbird's own sender). Resuming is refused for the agent.
 function campaignToggleBtn(c, i) {
-  if (!c.instantly_campaign_id) return '';
   const action = c.status === 'active' ? 'pause' : c.status === 'paused' ? 'resume' : '';
   if (!action) return '';
   return '<button class="btn btn-secondary btn-sm" onclick="event.preventDefault();toggleCampaign(' + i + ',\'' + action + '\')">' +

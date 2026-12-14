@@ -247,6 +247,7 @@ class Sender:
         due = await self.state.get_outbox(
             status="approved", due_before=due_before,
             limit=QUIET_HOURS_SCAN, skip_unready_follow_ups=True, kind="sequence",
+            skip_paused_campaigns=True,
         )
         if self.compliance_held and self.precleared is not None:
             # Match the drain's separate follow-up scan: waiting first emails
@@ -255,6 +256,7 @@ class Sender:
             follow_ups = await self.state.get_outbox(
                 status="approved", due_before=due_before,
                 limit=QUIET_HOURS_SCAN, skip_unready_follow_ups=True, follow_ups_only=True,
+                skip_paused_campaigns=True,
             )
             due += [item for item in follow_ups if item["id"] not in seen]
         for item in due:
@@ -932,7 +934,8 @@ class Sender:
         # fetched: replies due ahead of it can't fill the page.
         due = await self.state.get_outbox(
             status="approved", due_before=now, limit=budget * 3,
-            skip_unready_follow_ups=True, kind="sequence" if self.cold_only else None,
+            skip_unready_follow_ups=True, skip_paused_campaigns=True,
+            kind="sequence" if self.cold_only else None,
         )
         # Cold emails held (by an unavailable compliance check, the cold
         # cap, a follow-up's spacing) stay approved and could fill the
@@ -942,7 +945,7 @@ class Sender:
         seen = {item["id"] for item in due}
         unchecked = [] if self.cold_only else await self.state.get_outbox(
             status="approved", due_before=now, limit=budget * 3,
-            exclude_kind="sequence",
+            exclude_kind="sequence", skip_paused_campaigns=True,
         )
         extra = [item for item in unchecked if item["id"] not in seen]
         if self.precleared is not None:
@@ -953,6 +956,7 @@ class Sender:
             follow_ups = await self.state.get_outbox(
                 status="approved", due_before=now, limit=budget * 3,
                 skip_unready_follow_ups=True, follow_ups_only=True,
+                skip_paused_campaigns=True,
             )
             extra += [item for item in follow_ups if item["id"] not in seen]
         if extra:

@@ -36,6 +36,11 @@ from sellbird.storage import BUSY_TIMEOUT_SECONDS  # noqa: E402,F401 (re-exporte
 # Email statuses the Writer drafts for. Shared with the heartbeat so it only
 # chooses write_campaign when there is something the Writer will act on.
 WRITABLE_EMAIL_STATUSES = ("verified", "risky")
+# Email of a campaign you paused waits in the Outbox (still queued) until
+# the campaign is resumed. SQL over the outbox aliased as ``o``.
+PAUSED_CAMPAIGN_FILTER = (
+    "NOT EXISTS (SELECT 1 FROM campaigns pc WHERE pc.id = o.campaign_id "
+    "AND o.campaign_id != '' AND pc.status = 'paused')")
 # Settings key, per prospect: the user emailed them by hand from the
 # dashboard. Its value is the status they had before, so undo is exact; its
 # presence tells the Sender never to email them as well.
@@ -1948,8 +1953,11 @@ class StateManager:
         skip_unready_follow_ups: bool = False,
         kind: str | None = None,
         follow_ups_only: bool = False,
+        skip_paused_campaigns: bool = False,
     ) -> list[dict]:
-        """skip_unready_follow_ups: leave out sequence follow-ups whose
+        """skip_paused_campaigns: leave out email of a campaign you paused;
+        it stays queued and goes again once the campaign is resumed.
+        skip_unready_follow_ups: leave out sequence follow-ups whose
         previous step hasn't gone out yet, so they can't fill the page.
         kind: only that kind ("sequence" for cold email).
         follow_ups_only: only sequence emails after the first step."""
@@ -1968,6 +1976,8 @@ class StateManager:
             params.append(exclude_kind)
         if follow_ups_only:
             where.append("o.kind = 'sequence' AND o.step > 1")
+        if skip_paused_campaigns:
+            where.append(PAUSED_CAMPAIGN_FILTER)
         if skip_unready_follow_ups:
             where.append(
                 "NOT (o.kind = 'sequence' AND o.step > 1 AND EXISTS ("
@@ -2043,7 +2053,8 @@ class StateManager:
                "SELECT 1 FROM outbox p WHERE p.prospect_id = o.prospect_id "
                "AND p.campaign_id = o.campaign_id AND p.kind = 'sequence' "
                "AND p.step = o.step - 1 "
-               "AND p.status IN ('pending_review', 'approved', 'sending')))")
+               "AND p.status IN ('pending_review', 'approved', 'sending')))"
+               " AND " + PAUSED_CAMPAIGN_FILTER)
         if stored_verdicts:
             # A verdict is stored as JSON under prefix + the lower-cased
             # address, with the facts it was decided on and when.
@@ -3298,6 +3309,15 @@ class StateManager:
             )
             await db.commit()
         return campaign.id
+
+    async def campaign_status(self, campaign_id: str) -> str:
+        """One campaign's status, or "" when there is no such campaign."""
+        async with self._connect() as db:
+            async with db.execute(
+                "SELECT status FROM campaigns WHERE id = ?", (campaign_id,)
+            ) as cursor:
+                row = await cursor.fetchone()
+        return (row[0] or "") if row else ""
 
     async def get_campaigns_by_status(self, status: str) -> list[Campaign]:
         async with self._connect() as db:
