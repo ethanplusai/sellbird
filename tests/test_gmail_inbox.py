@@ -200,3 +200,62 @@ async def test_a_garbled_token_answer_is_no_token_not_a_crash(monkeypatch, expir
     assert token in (None, 't')
     if expires_in is None:
         assert token == 't'
+
+
+QUOTA_403 = ('{"error": {"code": 403, "message": "Quota exceeded for quota metric '
+             '\'Total Query Cost\' and limit \'Units per minute per user\'"}}')
+
+
+def _http(monkeypatch, answers):
+    """Gmail over a fake transport answering ``answers`` in order; returns the
+    list of requests made and the recorded sleeps."""
+    import httpx
+    import sellbird.integrations.gmail as gmail
+    calls, sleeps = [], []
+    queue = list(answers)
+
+    def handle(request):
+        calls.append(request)
+        status, body = queue.pop(0)
+        return httpx.Response(status, text=body)
+    client = httpx.AsyncClient
+    transport = httpx.MockTransport(handle)
+    monkeypatch.setattr(gmail.httpx, 'AsyncClient', lambda **kw: client(transport=transport, **kw))
+
+    async def no_wait(s):
+        sleeps.append(s)
+    monkeypatch.setattr(gmail.asyncio, 'sleep', no_wait)
+    p = GmailProvider(SimpleNamespace(), SimpleNamespace())
+    p._token = AsyncMock(return_value='synthetic-token')
+    return p, calls, sleeps
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('status', [403, 429])
+async def test_read_over_quota_waits_and_retries(monkeypatch, status):
+    p, calls, sleeps = _http(monkeypatch, [(status, QUOTA_403), (200, '{"id": "m1"}')])
+    assert await p._request('GET', '/messages/m1') == {'id': 'm1'}
+    assert len(calls) == 2 and len(sleeps) == 1
+
+
+@pytest.mark.asyncio
+async def test_permission_403_is_not_retried(monkeypatch):
+    p, calls, sleeps = _http(monkeypatch, [(403, '{"error": {"message": "Insufficient Permission"}}')])
+    assert await p._request('GET', '/messages/m1') is None
+    assert len(calls) == 1 and not sleeps
+
+
+@pytest.mark.asyncio
+async def test_send_over_quota_is_never_retried(monkeypatch):
+    p, calls, sleeps = _http(monkeypatch, [(429, QUOTA_403), (200, '{"id": "sent"}')])
+    assert await p._request('POST', '/messages/send', sending=True, json={}) is None
+    assert len(calls) == 1 and not sleeps
+
+
+@pytest.mark.asyncio
+async def test_quota_that_never_lifts_gives_up(monkeypatch):
+    import sellbird.integrations.gmail as gmail
+    n = gmail.RATE_LIMIT_ATTEMPTS
+    p, calls, sleeps = _http(monkeypatch, [(403, QUOTA_403)] * n)
+    assert await p._request('GET', '/messages/m1') is None
+    assert len(calls) == n and len(sleeps) == n - 1
