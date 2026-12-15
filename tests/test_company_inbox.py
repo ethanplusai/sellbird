@@ -181,6 +181,7 @@ async def test_published_address_is_cleaned(html):
 def fallback_scout(team, existing=(), duplicate=False):
     """A Scout whose team page, email resolution and DB are stand-ins."""
     scout = Scout.__new__(Scout)
+    scout.config = SimpleNamespace(icp=SimpleNamespace(exclude=[]))
     scout._seen_prospect_keys = set()
     scout.inbox_calls = 0
 

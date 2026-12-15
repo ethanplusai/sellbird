@@ -15,14 +15,36 @@ minor versions can still change behaviour.
   to `amenity=restaurant` and `amenity=cafe`, along with the Turkish
   `restoran`, `lokanta`, `meyhane` (restaurants and bars) and `kafe`.
 
+- **Leave out kinds of company.** `icp.exclude` takes plain descriptions
+  ("Marketing agencies", "News sites and directories"). Search results file a
+  company under the industry and city that were searched, so publishers and
+  companies abroad could end up with a draft. Scout now checks each new
+  company's homepage against the list first. Off until you add to it.
+
 ### Fixed
 
+- **Reaching the usage limit no longer holds approved email.** Over the
+  limit, the whole cycle slept, so emails already written and approved waited
+  until the quota reset (days, for a weekly limit). With Gmail, Microsoft 365
+  or SMTP, Sellbird now keeps reading the inbox and sending what's due, with no
+  model call. A reply it can't classify yet stops the emails queued to that
+  person and their colleagues, and is answered once the limit resets.
+- **One dropped connection no longer fails a whole Gmail read.** A timeout on
+  a single message failed the inbox read and held that cycle's sending. Reads
+  are now retried up to three times; sends never are.
+- **A busy Gmail inbox no longer stops sending.** Reading the week's inbox is
+  one request per message, so a large mailbox hit Gmail's per-minute quota,
+  the read failed and every cycle skipped sending. Sellbird now waits out
+  the limit and retries; permission errors and sends are never retried.
+- **Arabic (and other non-Latin) Gmail replies are readable.** Gmail hands
+  text over already converted to UTF-8 while the header still names the
+  sender's charset (Outlook's windows-1256), and decoding by that label
+  garbled the reply. UTF-8 text is now read as UTF-8.
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All
   three read as "0 businesses here", so a blocked run looked like a clean one.
   They now fail the query with Overpass's reason.
-
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading
   as empty.** A refused IMAP login (a Gmail account that wants an app
   password, a changed password) was logged and then reported as "no new

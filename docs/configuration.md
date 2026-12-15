@@ -11,7 +11,7 @@ Two files, both plain text.
 ```yaml
 persona:      { name, company, role, email, tone }
 product:      { name, description, pricing, key_benefits, objection_responses, offer }
-icp:          { industries, titles, company_size, geography, hiring_signals, geo_coordinates }
+icp:          { industries, titles, company_size, geography, hiring_signals, exclude, geo_coordinates }
 channels:
   email:      { provider: gmail | microsoft | smtp | instantly, max_daily_sends, per_inbox_daily_cap,
                 require_approval, send_to_risky, min_write_score, max_bounce_rate, follow_ups, warmup, send_window, signature }
@@ -28,6 +28,12 @@ writer:       { humanizer, site_facts, require_tip }   # optional; humanizer tru
               # them as "Nothing to write about yet"; `sellbird retry-writes --no-tip` puts them back in line.
               # email_rules: your own markdown rules for the emails' shape (see The skills library)
 ```
+
+`icp.exclude` lists kinds of company to leave out, in plain words, such as
+"Marketing agencies" or "Companies outside Saudi Arabia". Scout reads each new
+company's homepage against the list before looking for anyone there, with one
+short model call per company. Empty (the default) means no check. Companies
+that already have contacts aren't checked again.
 
 `min_write_score` (0-100, default 0) is the lowest Scout fit score the writer
 drafts for: a prospect below it keeps its deliverable address but gets no

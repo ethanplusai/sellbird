@@ -276,6 +276,20 @@ async def record_send_phase(state, held_reason: str):
         logger.warning(f"Couldn't record the send hold: {e}")
 
 
+async def send_without_model(handler, sender, state):
+    """Over the usage limit: approved email is already written, so it still
+    goes out. Replies are read first, with no model call, so stop-on-reply
+    runs; if they can't all be read, nothing is sent."""
+    outcomes = await _run_agents([("read_replies", handler.run_without_model())])
+    if outcomes.get("read_replies") is not True:
+        logger.error("Not sending this cycle: replies couldn't all be read. Queued emails wait.")
+        await record_send_phase(state, send_hold_reason(
+            ["read_replies"], "", getattr(handler, "last_read_problem", "")))
+        return
+    await record_send_phase(state, "")
+    await _run_agents([("send_outbox", sender.run())])
+
+
 async def heartbeat(stop_event: asyncio.Event | None = None):
     """Sellbird's main loop. Wakes up, decides, acts, sleeps. Repeat."""
     if stop_event is None:
@@ -391,9 +405,13 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
                 logger.info(
                     f"{brain.provider_label} usage limit reached "
                     f"({config.usage.max_daily_claude_percent}% of quota or "
-                    f"{max_calls} calls). Sleeping 1h, then re-checking."
+                    f"{max_calls} calls). No prospecting, writing or answering "
+                    "until it resets"
+                    + ("; approved email still goes out." if sender.is_native else ".")
                 )
-                if await _interruptible_sleep(3600, stop_event):
+                if sender.is_native:
+                    await send_without_model(handler, sender, state)
+                if await _interruptible_sleep(interval if sender.is_native else 3600, stop_event):
                     break
                 continue
 
