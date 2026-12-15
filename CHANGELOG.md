@@ -9,6 +9,14 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **People filters by email status.** After a bulk discover and backfill,
+  there was no quick way to see who has a usable address. People now has a
+  row of chips next to the sources: All emails, Verified, Catch-all,
+  Unverified, Invalid and No email, each with its count. A person's status is
+  read the same way as the tag on their row (rows from before `email_status`
+  fall back to `email_verified`), and the chips combine with the stage,
+  source and search filters, whose counts follow them. Part of #393.
+
 - **OpenStreetMap finds restaurants and cafes.** The free source had no
   food-and-drink categories, so an ICP of restaurants or cafes stopped with
   "OpenStreetMap has no category". `restaurant`, `cafe` and `coffee` now map

@@ -2684,7 +2684,7 @@ function fbCampaign(i) {
 
 // Search and the stage filter live outside the list, so the 15-second refresh
 // re-renders rows without losing what you typed.
-let _contactQuery = '', _contactFilter = 'all', _contactSource = 'all';
+let _contactQuery = '', _contactFilter = 'all', _contactSource = 'all', _contactEmail = 'all';
 let _pipeline = null;   // /api/pipeline: stage and source names, sequence length
 const STAGE_FALLBACK = {new: 'New', talking: 'Talking', meeting_booked: 'Meeting booked',
                         proposal: 'Proposal', won: 'Won', lost: 'Lost'};
@@ -2727,6 +2727,7 @@ async function loadProspects() {
         '<input class="form-input" id="contact-search" type="search" placeholder="Search name, company, email" ' +
         'aria-label="Search people" oninput="_contactQuery=this.value;renderContacts()"></label>' +
       '<div class="chips" id="contact-sources" role="group" aria-label="Filter by source"></div>' +
+      '<div class="chips" id="contact-emails" role="group" aria-label="Filter by email status"></div>' +
       '</div><div id="contact-rows"></div>';
     // A rebuild after an offline blip must show the search still applied.
     document.getElementById('contact-search').value = _contactQuery;
@@ -2751,6 +2752,19 @@ function contactMatches(p, f) {
 
 function setContactFilter(f) { _contactFilter = f; renderContacts(); }
 function setContactSource(s) { _contactSource = s; renderContacts(); }
+function setContactEmail(s) { _contactEmail = s; renderContacts(); }
+
+// The email status a person is filtered by: the same reading emailTag shows
+// (legacy rows fall back to the email_verified boolean), or 'none' when
+// there is no address at all.
+function emailStatusOf(p) {
+  if (!p.email) return 'none';
+  return p.email_status || (p.email_verified ? 'verified' : 'guess');
+}
+
+function emailStatusName(s) {
+  return s === 'none' ? 'No email' : statusMeta(s).label;
+}
 
 // Move someone to another stage. It sends nothing; a booking goes through
 // markMeeting, which also stops their follow-ups.
@@ -2832,20 +2846,30 @@ function renderContacts() {
   const q = _contactQuery.trim().toLowerCase();
   const found = p => !q || [p.first_name, p.last_name, p.company, p.email, p.title].join(' ').toLowerCase().includes(q);
   const inSource = p => _contactSource === 'all' || sourceOf(p) === _contactSource;
+  const inEmail = p => _contactEmail === 'all' || emailStatusOf(p) === _contactEmail;
   const stages = [['all', 'Everyone']].concat(Object.keys(stageNames()).map(k => [k, stageNames()[k]]));
   filtersEl.innerHTML = stages.map(f =>
     '<button type="button" class="stage' + (f[0] === _contactFilter ? ' on' : '') + '" aria-pressed="' + (f[0] === _contactFilter) +
       '" onclick="setContactFilter(\'' + f[0] + '\')"><b>' +
-      _prospects.filter(p => contactMatches(p, f[0]) && found(p) && inSource(p)).length + '</b><span>' + escHtml(f[1]) + '</span></button>'
+      _prospects.filter(p => contactMatches(p, f[0]) && found(p) && inSource(p) && inEmail(p)).length + '</b><span>' + escHtml(f[1]) + '</span></button>'
   ).join('');
   const sources = [...new Set(_prospects.map(sourceOf))].sort();
   const sourcesEl = document.getElementById('contact-sources');
   if (sourcesEl) sourcesEl.innerHTML = [['all', 'All sources']].concat(sources.map(s => [s, sourceName(s)])).map(s =>
     '<button type="button" class="chip-btn' + (s[0] === _contactSource ? ' on' : '') + '" aria-pressed="' + (s[0] === _contactSource) +
       '" onclick="setContactSource(' + jsq(s[0]) + ')">' + escHtml(s[1]) + ' <b>' +
-      _prospects.filter(p => (s[0] === 'all' || sourceOf(p) === s[0]) && found(p)).length + '</b></button>').join('');
+      _prospects.filter(p => (s[0] === 'all' || sourceOf(p) === s[0]) && found(p) && inEmail(p)).length + '</b></button>').join('');
+  // Email status chips, most useful first; any other status follows.
+  const order = ['verified', 'risky', 'guess', 'invalid', 'none'];
+  const emails = [...new Set(_prospects.map(emailStatusOf))]
+    .sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99) || a.localeCompare(b));
+  const emailsEl = document.getElementById('contact-emails');
+  if (emailsEl) emailsEl.innerHTML = [['all', 'All emails']].concat(emails.map(s => [s, emailStatusName(s)])).map(s =>
+    '<button type="button" class="chip-btn' + (s[0] === _contactEmail ? ' on' : '') + '" aria-pressed="' + (s[0] === _contactEmail) +
+      '" onclick="setContactEmail(' + jsq(s[0]) + ')">' + escHtml(s[1]) + ' <b>' +
+      _prospects.filter(p => (s[0] === 'all' || emailStatusOf(p) === s[0]) && found(p) && inSource(p)).length + '</b></button>').join('');
 
-  const rows = _prospects.map((p, i) => [p, i]).filter(([p]) => contactMatches(p, _contactFilter) && found(p) && inSource(p));
+  const rows = _prospects.map((p, i) => [p, i]).filter(([p]) => contactMatches(p, _contactFilter) && found(p) && inSource(p) && inEmail(p));
   if (!rows.length) {
     rowsEl.innerHTML = '<div class="w">' + emptyState(icon('discover'), 'No matches',
       'Nothing matches that search and filter.') + '</div>';
