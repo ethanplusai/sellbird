@@ -1422,9 +1422,17 @@ async def get_usage():
     }
 
 
+# The newest people /api/prospects returns. Agents (the MCP prospects_list
+# tool) keep the short default; the People page asks for more, so its
+# filters and counts cover a whole backfill, up to the ceiling.
+PROSPECTS_DEFAULT_LIMIT = 200
+PROSPECTS_MAX_LIMIT = 5000
+
+
 @app.get("/api/prospects")
-async def get_prospects():
-    rows = await query_db("SELECT * FROM prospects ORDER BY created_at DESC LIMIT 200")
+async def get_prospects(limit: int = PROSPECTS_DEFAULT_LIMIT):
+    limit = max(1, min(int(limit), PROSPECTS_MAX_LIMIT))
+    rows = await query_db("SELECT * FROM prospects ORDER BY created_at DESC LIMIT ?", (limit,))
     # Someone whose opt-out was undone keeps a way to see what happened.
     undone = {r["pid"] for r in await query_db(
         "SELECT DISTINCT json_extract(details_json, '$.prospect_id') AS pid FROM actions "

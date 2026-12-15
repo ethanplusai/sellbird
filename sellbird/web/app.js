@@ -2700,7 +2700,7 @@ function sourceName(key) {
 
 async function loadProspects() {
   const el = document.getElementById('prospects-table');
-  const [data, pipe] = await Promise.all([api('/api/prospects'), api('/api/pipeline')]);
+  const [data, pipe] = await Promise.all([api('/api/prospects?limit=' + PEOPLE_LOADED), api('/api/pipeline')]);
   if (!data) { el.innerHTML = offlineState(); return; }
   _prospects = data;
   if (pipe && !pipe.error) _pipeline = pipe;
@@ -2824,6 +2824,9 @@ function contactRow(p, i) {
 }
 
 const CONTACTS_SHOWN = 200;   // rows drawn at once; search narrows the rest
+// People loaded for filtering and counts: the API's ceiling (dashboard
+// PROSPECTS_MAX_LIMIT). The API's own default stays short for agents.
+const PEOPLE_LOADED = 5000;
 
 function renderContacts() {
   const rowsEl = document.getElementById('contact-rows');
@@ -2854,6 +2857,7 @@ function renderContacts() {
   rowsEl.innerHTML = '<div class="w">' + rows.slice(0, CONTACTS_SHOWN).map(([p, i]) => contactRow(p, i)).join('') +
     '<p class="w-f">' + (rows.length > CONTACTS_SHOWN ? 'Showing the first ' + CONTACTS_SHOWN + ' of ' : '') +
     rows.length + ' of ' + _prospects.length + ' people' +
+    (_prospects.length >= PEOPLE_LOADED ? ' (the newest ' + PEOPLE_LOADED.toLocaleString() + ' are loaded)' : '') +
     (rows.length > CONTACTS_SHOWN ? '. Search to narrow it down.' : '') + '</p></div>';
 }
 
