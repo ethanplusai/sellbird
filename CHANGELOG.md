@@ -15,6 +15,12 @@ minor versions can still change behaviour.
   to `amenity=restaurant` and `amenity=cafe`, along with the Turkish
   `restoran`, `lokanta`, `meyhane` (restaurants and bars) and `kafe`.
 
+- **Leave out kinds of company.** `icp.exclude` takes plain descriptions
+  ("Marketing agencies", "News sites and directories"). Search results file a
+  company under the industry and city that were searched, so publishers and
+  companies abroad could end up with a draft. Scout now checks each new
+  company's homepage against the list first. Off until you add to it.
+
 ### Fixed
 
 - **Reaching the usage limit no longer holds approved email.** Over the

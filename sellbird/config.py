@@ -74,6 +74,11 @@ class ICPConfig(BaseModel):
     # hiring a "Head of Growth" is buying growth tooling). Empty → falls back
     # to `titles`. Used for careers-page scanning and job-board discovery.
     hiring_signals: list[str] = []
+    # Kinds of company to leave out, in plain words ("Marketing agencies",
+    # "Companies outside Saudi Arabia"). Scout reads each new company's
+    # homepage against them before looking for anyone there: one short model
+    # call per company. Empty → no check.
+    exclude: list[str] = []
     # Discovery needs a radius, not a place name. Maps each entry in
     # `geography` to "lat,lng,radius_km" — e.g.
     #   "Denver, CO": "39.7392,-104.9903,50"
