@@ -9,6 +9,13 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **People loads up to 5,000 people, not 200.** `/api/prospects` returned the
+  newest 200 people, so after a larger backfill the People filters, counts
+  and search only covered part of the list. It now takes an optional
+  `limit` (default 200, so the agents' `prospects_list` tool is unchanged;
+  at most 5,000), the People page asks for 5,000, and its footer says when
+  only the newest 5,000 are loaded. Part of #393.
+
 - **OpenStreetMap finds restaurants and cafes.** The free source had no
   food-and-drink categories, so an ICP of restaurants or cafes stopped with
   "OpenStreetMap has no category". `restaurant`, `cafe` and `coffee` now map
