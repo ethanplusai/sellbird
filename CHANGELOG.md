@@ -17,6 +17,15 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **Reaching the usage limit no longer holds approved email.** Over the
+  limit, the whole cycle slept, so emails already written and approved waited
+  until the quota reset (days, for a weekly limit). With Gmail, Microsoft 365
+  or SMTP, Sellbird now keeps reading the inbox and sending what's due, with no
+  model call. A reply it can't classify yet stops the emails queued to that
+  person and their colleagues, and is answered once the limit resets.
+- **One dropped connection no longer fails a whole Gmail read.** A timeout on
+  a single message failed the inbox read and held that cycle's sending. Reads
+  are now retried up to three times; sends never are.
 - **A busy Gmail inbox no longer stops sending.** Reading the week's inbox is
   one request per message, so a large mailbox hit Gmail's per-minute quota,
   the read failed and every cycle skipped sending. Sellbird now waits out

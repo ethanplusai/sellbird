@@ -63,6 +63,7 @@ _GONE = object()
 
 # Waits 4, 8, 16, 32, 60 s: past Gmail's one-minute quota window.
 RATE_LIMIT_RETRIES = 5
+DROPPED_READ_RETRIES = 3
 
 
 class GmailError(RuntimeError):
@@ -220,9 +221,18 @@ class GmailProvider(MailProvider):
         try:
             async with self._client() as client:
                 for attempt in range(RATE_LIMIT_RETRIES + 1):
-                    resp = await client.request(
-                        method, f"{API_BASE}{path}", headers=headers, **kwargs
-                    )
+                    try:
+                        resp = await client.request(
+                            method, f"{API_BASE}{path}", headers=headers, **kwargs
+                        )
+                    except httpx.TransportError as e:
+                        # One dropped connection or timeout must not fail a
+                        # read of hundreds of messages. Reads only.
+                        if method != "GET" or sending or attempt >= DROPPED_READ_RETRIES:
+                            raise
+                        logger.info(f"Gmail read dropped ({type(e).__name__}); retrying.")
+                        await asyncio.sleep(2 ** attempt)
+                        continue
                     # Gmail's per-minute quota: wait it out rather than fail the
                     # whole read (a 7-day inbox is one request per message).
                     # Never for a send, whose outcome must stay unambiguous.
@@ -232,7 +242,7 @@ class GmailProvider(MailProvider):
                     logger.info(f"Gmail rate limit; waiting {wait}s before retrying.")
                     await asyncio.sleep(wait)
         except httpx.HTTPError as e:
-            logger.error(f"Gmail request failed ({path}): {e}")
+            logger.error(f"Gmail request failed ({path}): {type(e).__name__} {e}")
             if sending:
                 # The request may have reached Gmail before the connection failed.
                 raise RuntimeError("Gmail send outcome is unknown") from e

@@ -243,3 +243,46 @@ async def test_permission_403_is_not_retried(monkeypatch):
     p._token = AsyncMock(return_value='synthetic-token')
     assert await p._request('GET', '/messages/m1') is None
     assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('drops,ok,calls_made', [(2, True, 3), (9, False, 4)])
+async def test_a_dropped_read_is_retried_a_few_times(monkeypatch, drops, ok, calls_made):
+    import httpx
+    import sellbird.integrations.gmail as gmail
+    calls = []
+
+    def answer(request):
+        calls.append(request)
+        if len(calls) <= drops:
+            raise httpx.ReadTimeout('', request=request)
+        return httpx.Response(200, json={'id': 'm1'})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(gmail.httpx, 'AsyncClient',
+                        lambda **kwargs: client(transport=httpx.MockTransport(answer), **kwargs))
+    monkeypatch.setattr(gmail.asyncio, 'sleep', AsyncMock())
+    p = GmailProvider(SimpleNamespace(), SimpleNamespace())
+    p._token = AsyncMock(return_value='synthetic-token')
+    assert await p._request('GET', '/messages/m1') == ({'id': 'm1'} if ok else None)
+    assert len(calls) == calls_made
+
+
+@pytest.mark.asyncio
+async def test_a_dropped_send_is_never_retried(monkeypatch):
+    import httpx
+    import sellbird.integrations.gmail as gmail
+    calls = []
+
+    def answer(request):
+        calls.append(request)
+        raise httpx.ReadTimeout('', request=request)
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(gmail.httpx, 'AsyncClient',
+                        lambda **kwargs: client(transport=httpx.MockTransport(answer), **kwargs))
+    p = GmailProvider(SimpleNamespace(), SimpleNamespace())
+    p._token = AsyncMock(return_value='synthetic-token')
+    with pytest.raises(RuntimeError):
+        await p._request('POST', '/messages/send', sending=True, json={})
+    assert len(calls) == 1
