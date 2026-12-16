@@ -443,6 +443,85 @@ async def test_bounce_marks_invalid_and_kill_switch(state):
     assert await state.get_setting("sending_paused") != ""
 
 
+async def _seed_sent(state, pid, count, sent_at, tag, message_id=""):
+    for i in range(count):
+        oid = await state.add_outbox_item(
+            prospect_id=pid, to_email="jane@acme.com", subject="s", body="b",
+            send_at=sent_at, status="approved", campaign_id=f"{tag}{i}", step=1,
+        )
+        await state.update_outbox_item(
+            oid, status="sent", sent_at=sent_at,
+            **({"message_id": message_id} if message_id and i == 0 else {}),
+        )
+
+
+async def _seed_bounce_action(state, created_at=None):
+    await state.increment_setting("bounce_count")
+    if created_at is None:
+        await state.log_action(action_type="bounce", agent="handler", details={})
+        return
+    async with state._connect() as db:
+        await db.execute(
+            "INSERT INTO actions (id, action_type, agent, details_json, created_at) "
+            "VALUES (?, 'bounce', 'handler', '{}', ?)",
+            (f"old-{created_at}-{os.urandom(4).hex()}", created_at),
+        )
+        await db.commit()
+
+
+def _bounce_for(message_id):
+    return InboundMessage(
+        provider_id=f"b-{message_id}", from_email="mailer-daemon@googlemail.com",
+        subject="Delivery Status Notification (Failure)",
+        body="couldn't be delivered", in_reply_to=message_id, is_bounce=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_recent_bounces_with_nothing_sent(state):
+    assert await state.recent_bounces(200) == (0, 0)
+
+
+@pytest.mark.asyncio
+async def test_bounce_burst_after_clean_history_trips_kill_switch(state, monkeypatch):
+    """A long clean history must not hide a burst from one bad list."""
+    import sellbird.agents.handler as handler_mod
+    monkeypatch.setattr(handler_mod, "RECENT_SENDS_FOR_KILL_SWITCH", 20)
+    pid = await seed_prospect(state, status="contacted")
+    month_ago = (datetime.now(timezone.utc) - timedelta(days=30)).replace(tzinfo=None).isoformat()
+    await _seed_sent(state, pid, 200, month_ago, "old")
+    await _seed_sent(state, pid, 20, _now_iso(), "new", message_id="<burst@x>")
+    await _seed_bounce_action(state)   # one recent bounce already recorded
+
+    provider = FakeProvider()
+    provider.inbound = [_bounce_for("<burst@x>")]
+    await make_handler(state, provider)._run_native()
+
+    # All time: 2/220 = 0.9%. Last 20 sends: 2/20 = 10% > 5%.
+    paused = await state.get_setting("sending_paused")
+    assert paused
+    assert "over the last 20 sends" in paused
+
+
+@pytest.mark.asyncio
+async def test_bounces_before_the_recent_window_do_not_count(state, monkeypatch):
+    import sellbird.agents.handler as handler_mod
+    monkeypatch.setattr(handler_mod, "RECENT_SENDS_FOR_KILL_SWITCH", 20)
+    pid = await seed_prospect(state, status="contacted")
+    month_ago = datetime.now(timezone.utc) - timedelta(days=30)
+    await _seed_sent(state, pid, 200, month_ago.replace(tzinfo=None).isoformat(), "old")
+    await _seed_sent(state, pid, 20, _now_iso(), "new", message_id="<late@x>")
+    for _ in range(2):   # bounces from the old batch, long before the window
+        await _seed_bounce_action(state, (month_ago + timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S"))
+
+    provider = FakeProvider()
+    provider.inbound = [_bounce_for("<late@x>")]
+    await make_handler(state, provider)._run_native()
+
+    # All time: 3/220 = 1.4%. Last 20 sends: 1/20 = 5%, not over 5%.
+    assert not await state.get_setting("sending_paused")
+
+
 @pytest.mark.asyncio
 async def test_inbound_dedup(state):
     await seed_prospect(state, status="contacted")

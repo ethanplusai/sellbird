@@ -17,6 +17,13 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **A burst of bounces trips the kill switch even after a long clean
+  history.** `max_bounce_rate` was measured over every email ever sent, so 30
+  bounces from one bad list after 1,000 clean sends read as 3% and sending
+  carried on. The rate is now also measured over the last 200 sends, as the
+  setting's own comment already said, and either one over the limit pauses
+  sending. The all-time check is unchanged.
+
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All
