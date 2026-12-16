@@ -41,6 +41,9 @@ KILL_SWITCH_KEY = "sending_paused"
 BOUNCE_COUNT_KEY = "bounce_count"
 # Kill switch only engages after this many sends (a tiny sample lies).
 MIN_SENDS_FOR_KILL_SWITCH = 10
+# The bounce rate is also measured over this many most recent sends, so a
+# burst from one bad list trips the switch even after a long clean history.
+RECENT_SENDS_FOR_KILL_SWITCH = 200
 
 INTENT_LABELS = {
     "accepted_offer",
@@ -1367,13 +1370,19 @@ class Handler:
         )
 
         max_rate = getattr(self.config.channels.email, "max_bounce_rate", 0.05)
-        if (
-            max_rate > 0
-            and total_sent >= MIN_SENDS_FOR_KILL_SWITCH
-            and bounces / total_sent > max_rate
-        ):
+        if max_rate <= 0:
+            return
+        recent_bounces, recent_sent = await self.state.recent_bounces(
+            RECENT_SENDS_FOR_KILL_SWITCH)
+        over = None
+        if total_sent >= MIN_SENDS_FOR_KILL_SWITCH and bounces / total_sent > max_rate:
+            over = f"bounce rate {bounces}/{total_sent}"
+        elif (recent_sent >= MIN_SENDS_FOR_KILL_SWITCH
+              and recent_bounces / recent_sent > max_rate):
+            over = f"bounce rate {recent_bounces}/{recent_sent} over the last {recent_sent} sends"
+        if over:
             reason = (
-                f"bounce rate {bounces}/{total_sent} exceeded "
+                f"{over} exceeded "
                 f"{max_rate:.0%} — check list quality before resuming"
             )
             await self.state.set_setting(KILL_SWITCH_KEY, reason)

@@ -2424,6 +2424,32 @@ class StateManager:
             ) as cursor:
                 return (await cursor.fetchone())[0]
 
+    async def recent_bounces(self, last_sends: int) -> tuple[int, int]:
+        """(bounces, sends) over the most recent ``last_sends`` sent emails.
+
+        The window opens at the oldest of those sends; every bounce recorded
+        since then counts against it. An all-time rate lets a long clean
+        history hide a burst of bounces from one bad list: 30 bounces after
+        1,000 clean sends is 3% all time, and far more than that recently.
+        """
+        async with self._connect() as db:
+            async with db.execute(
+                "SELECT sent_at FROM outbox WHERE status = 'sent' AND sent_at IS NOT NULL "
+                "ORDER BY datetime(sent_at) DESC LIMIT ?",
+                (max(int(last_sends), 1),),
+            ) as cursor:
+                rows = await cursor.fetchall()
+            if not rows:
+                return 0, 0
+            opened = rows[-1][0]
+            async with db.execute(
+                "SELECT COUNT(*) FROM actions WHERE action_type = 'bounce' "
+                "AND datetime(created_at) >= datetime(?)",
+                (opened,),
+            ) as cursor:
+                bounces = (await cursor.fetchone())[0]
+        return bounces, len(rows)
+
     async def count_outbox_sent_today(self, kind: str | None = None,
                                       since: str | None = None,
                                       mailbox_id: str | None = None) -> int:
