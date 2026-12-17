@@ -11,9 +11,14 @@ The dashboard's Outbox is a decisions desk: one email fills the pane, the rest w
 ```bash
 sellbird outbox                 # review from the terminal
 sellbird outbox --approve-all
+sellbird outbox --approve-campaign <campaign-id>   # one campaign's first emails only
 sellbird sending pause          # kill switch, stops everything mid-flight
 sellbird retry-writes           # retry prospects the Writer gave up on after 3 unusable drafts
 ```
+
+**Per campaign.** In Outbound, Campaigns, a campaign with first emails waiting shows **Approve campaign (N)**: after a confirmation with the exact count it approves that campaign's first emails waiting for you, never a reply, a follow-up, another campaign's email or one held for review. **No follow-ups (first email only)** makes a campaign send just its first email: turning it on says how many follow-ups not yet sent it cancels, new people get only the first email, and the sender never sends a follow-up of that campaign.
+
+**Order.** The sender sends due first emails (and replies) before due follow-ups; replies keep their place by time.
 
 Before anything leaves, a **deterministic pre-send gate** — no model involved — rejects: unrendered merge tags, banned phrases, emails over the length cap, too many links, HTML bodies, non-deliverable addresses, and any mismatch between the recipient and the database record.
 

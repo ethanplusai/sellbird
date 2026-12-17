@@ -548,6 +548,14 @@ def cmd_outbox(args):
                 print("  then approve it with --approve <id>.")
             print()
             return
+        if getattr(args, "approve_campaign", ""):
+            if not await state.campaign_status(args.approve_campaign):
+                print("\n  No campaign with that id.\n")
+                return
+            n = await state.approve_campaign(args.approve_campaign)
+            print(f"\n  Approved {n} first email(s) of that campaign. They'll send on schedule.")
+            print("  Replies, follow-ups and emails held for review were left out.\n")
+            return
         if args.approve:
             n = await state.approve_outbox(args.approve)
             print(f"\n  {'Approved.' if n else 'No pending item with that id.'}\n")
@@ -1424,6 +1432,8 @@ def main():
     sub = subparsers.add_parser("outbox", help="Review/approve queued emails")
     sub.add_argument("--approve", metavar="ID", default="", help="Approve one item")
     sub.add_argument("--approve-all", action="store_true", help="Approve all pending")
+    sub.add_argument("--approve-campaign", metavar="CAMPAIGN_ID", default="",
+                     help="Approve one campaign's waiting first emails (not replies, follow-ups or held ones)")
     sub.add_argument("--reject", metavar="ID", default="", help="Reject one item")
     sub.set_defaults(func=cmd_outbox)
 

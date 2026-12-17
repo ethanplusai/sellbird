@@ -3053,6 +3053,48 @@ function campaignToggleBtn(c, i) {
     (action === 'pause' ? 'Pause' : 'Resume') + '</button>';
 }
 
+// «Approve campaign»: its first emails waiting for you, nothing else.
+function campaignApproveBtn(c, i) {
+  const n = c.approvable_first || 0;
+  return n ? '<button class="btn btn-primary btn-sm" onclick="event.preventDefault();approveCampaign(' + i + ')">' +
+    'Approve campaign (' + n + ')</button>' : '';
+}
+
+async function approveCampaign(i) {
+  const c = _campaigns[i];
+  if (!c) return;
+  const n = c.approvable_first || 0;
+  if (!confirm('Approve ' + n + ' first email' + (n === 1 ? '' : 's') + ' of «' + (c.name || 'this campaign') +
+    '»? They will really be sent, on schedule. Replies, follow-ups and emails held for review are left out.')) return;
+  const r = await api('/api/campaigns/' + encodeURIComponent(c.id) + '/approve', {method: 'POST'});
+  if (r && r.success) showToast('Approved ' + r.approved + ' first email' + (r.approved === 1 ? '' : 's'), 'success');
+  else showToast((r && r.message) || 'Could not reach Sellbird. Try again.', 'error');
+  loadCampaigns();
+}
+
+// «No follow-ups»: only the first email; turning it on cancels the follow-ups not yet sent.
+function campaignFollowUpsToggle(c, i) {
+  return '<label class="muted" style="display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;margin:8px 0">' +
+    '<input type="checkbox"' + (c.no_follow_ups ? ' checked' : '') + ' onchange="setNoFollowUps(' + i + ',this)"> ' +
+    'No follow-ups (first email only)</label>';
+}
+
+async function setNoFollowUps(i, box) {
+  const c = _campaigns[i];
+  if (!c) return;
+  const on = box.checked, n = c.pending_follow_ups || 0;
+  if (on && !confirm('Send only the first email of «' + (c.name || 'this campaign') + '»?' +
+      (n ? ' ' + n + ' follow-up' + (n === 1 ? '' : 's') + ' not yet sent will be cancelled.' : ''))) {
+    box.checked = false;
+    return;
+  }
+  const r = await api('/api/campaigns/' + encodeURIComponent(c.id) + '/follow-ups', {method: 'POST',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify({on: !on})});
+  if (r && r.success) showToast(on ? 'No follow-ups' + (r.cancelled ? ': ' + r.cancelled + ' cancelled' : '') : 'Follow-ups on', 'success');
+  else showToast((r && r.message) || 'Could not reach Sellbird. Try again.', 'error');
+  loadCampaigns();
+}
+
 // New campaign: a name, one first email and its people (a CSV or people
 // already in People). It is created as a draft; its email waits in the Outbox.
 function toggleNewCampaign() {
@@ -3191,12 +3233,12 @@ async function loadCampaigns() {
     // each card folds on its header: the list reads at a glance, a campaign opens on demand
     html += '<div class="campaign-card"><details data-fold="c-' + escHtml(String(c.id)) + '"><summary style="list-style:none;cursor:pointer" title="Fold or unfold this campaign"><div class="campaign-top">' +
       '<div class="campaign-title"><h3 class="fold-head">' + icon('chevron', 'fold-arrow') + '<span>' + escHtml(c.name || 'Untitled Campaign') + '</span></h3>' +
-        '<div class="campaign-actions">' + campaignToggleBtn(c, i) +
+        '<div class="campaign-actions">' + campaignApproveBtn(c, i) + campaignToggleBtn(c, i) +
         '<button class="btn btn-ghost btn-sm" onclick="event.preventDefault();fbCampaign(' + i + ')">Feedback</button></div></div>' +
       '<div class="meta">' + badge(c.status) + '<span>' + pc + ' prospect' + (pc !== 1 ? 's' : '') + '</span>' +
         '<span>' + (c.sequence || []).length + ' emails</span><span>Created ' + relTime(c.created_at) + '</span></div>' +
       campaignProgress(c) + '</div></summary>' +
-      '<div class="sequence">' + campaignRecipients(c) +
+      '<div class="sequence">' + campaignRecipients(c) + campaignFollowUpsToggle(c, i) +
       (stepsHtml || '<p class="muted" style="font-size:13px;padding-top:16px">No email steps in this campaign.</p>') + '</div></details></div>';
   });
   // the list refreshes itself every few seconds: keep open what the person opened

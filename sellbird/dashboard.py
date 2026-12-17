@@ -2866,6 +2866,45 @@ async def outbox_approve_all():
         return JSONResponse({"success": False, "message": str(e)}, status_code=500)
 
 
+@app.post("/api/campaigns/{campaign_id}/approve")
+async def campaign_approve(campaign_id: str):
+    """Approve one campaign's first emails waiting for you. Never a reply,
+    never one held for review, never a follow-up or another campaign's."""
+    try:
+        state = _state()
+        await state.init_db()
+        if not await state.campaign_status(campaign_id):
+            return _refuse("No such campaign.", 404)
+        n = await state.approve_campaign(campaign_id)
+        await state.log_action("campaign_approved", "user", {"campaign_id": campaign_id, "approved": n})
+        return {"success": True, "approved": n}
+    except Exception as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=500)
+
+
+@app.post("/api/campaigns/{campaign_id}/follow-ups")
+async def campaign_follow_ups(campaign_id: str, request: Request):
+    """{"on": false} = «No follow-ups»: only the first email; its follow-ups
+    not yet sent are cancelled. {"on": true} turns follow-ups back on (what
+    was cancelled stays cancelled)."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    try:
+        state = _state()
+        await state.init_db()
+        if not await state.campaign_status(campaign_id):
+            return _refuse("No such campaign.", 404)
+        off = not bool((body or {}).get("on", False))
+        n = await state.set_campaign_no_follow_ups(campaign_id, off)
+        await state.log_action("campaign_follow_ups", "user",
+                               {"campaign_id": campaign_id, "no_follow_ups": off, "cancelled": n})
+        return {"success": True, "no_follow_ups": off, "cancelled": n}
+    except Exception as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=500)
+
+
 @app.post("/api/outbox/{item_id}/approve")
 async def outbox_approve(item_id: str):
     try:
@@ -3390,6 +3429,7 @@ async def get_campaigns():
     footer = _compliance_view()["footer"]
     committed = await _sellbird_committed_ids()
     hand_sent = await _hand_sent_ids()
+    from sellbird.state import HELD_FOR_REVIEW as held_prefix
     for row in rows:
         try:
             row["sequence"] = json.loads(row.get("sequence_json", "[]"))
@@ -3408,6 +3448,16 @@ async def get_campaigns():
             tuple(ids),
         ) if ids else []
         row["send_as"] = send_as
+        # For «Approve campaign» and «No follow-ups»: the exact counts the
+        # confirmation shows before anything changes.
+        row["no_follow_ups"] = bool(row.get("no_follow_ups"))
+        row["approvable_first"] = (await query_db(
+            "SELECT COUNT(*) AS n FROM outbox WHERE campaign_id = ? AND kind = 'sequence' "
+            "AND step = 1 AND status = 'pending_review' AND COALESCE(error, '') NOT LIKE ?",
+            (row["id"], held_prefix + "%")))[0]["n"]
+        row["pending_follow_ups"] = (await query_db(
+            "SELECT COUNT(*) AS n FROM outbox WHERE campaign_id = ? AND kind = 'sequence' "
+            "AND step > 1 AND status IN ('pending_review', 'approved')", (row["id"],)))[0]["n"]
         # A cold email sent by hand needs the same footer Sellbird adds.
         row["footer"] = footer
         for r in row["recipients"]:

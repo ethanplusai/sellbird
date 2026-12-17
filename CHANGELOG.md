@@ -9,6 +9,21 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **Approve a campaign.** A campaign with first emails waiting shows
+  **Approve campaign (N)**; it asks first with the exact count and approves
+  only that campaign's waiting first emails (never replies, follow-ups or
+  emails held for review). Also `sellbird outbox --approve-campaign <id>` and
+  `POST /api/campaigns/{id}/approve`.
+- **No follow-ups, per campaign.** A campaign can send its first email only:
+  turning it on cancels its follow-ups not yet sent (the count is shown
+  first), new people get only the first email, and the sender never sends a
+  follow-up of it. `POST /api/campaigns/{id}/follow-ups`.
+
+### Changed
+
+- **First emails go out before follow-ups.** The sender's queue puts due
+  first emails (and replies, which keep their place) ahead of due follow-ups.
+
 - **New campaign from the dashboard.** Outbound, Campaigns has a **New
   campaign** button: a name, the first email (subject and body, with merge
   fields) and its people, from a CSV (imported as `sellbird import` does) or
