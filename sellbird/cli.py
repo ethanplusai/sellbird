@@ -1073,7 +1073,8 @@ def cmd_sending(args):
             print("\n  Sending paused. Nothing will leave the outbox.\n")
         elif args.sending_action == "resume":
             await state.set_setting("sending_paused", "")
-            await state.set_setting("bounce_count", "0")
+            from sellbird.agents.handler import reset_bounce_window
+            await reset_bounce_window(state)
             print("\n  Sending resumed (bounce counter reset).\n")
         else:
             paused = await state.get_setting("sending_paused")

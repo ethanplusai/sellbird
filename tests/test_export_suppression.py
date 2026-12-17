@@ -126,3 +126,24 @@ async def test_authenticated_dashboard_export_uses_the_same_policy(state, monkey
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/csv")
     assert _names(response.text) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind, value, gone", [
+    ("address", "new@example.test", {"New"}),
+    ("address", "NEW@Example.test", {"New"}),
+    ("domain", "example.test", {"New", "Catchall", "Contacted"}),
+])
+async def test_outreach_export_leaves_out_the_never_email_list(state, kind, value, gone):
+    """Adding someone to the never-email list (sellbird suppressions or the
+    dashboard) doesn't change their prospect row; the export must still skip them."""
+    await state.add_suppression(kind, value, reason="manual")
+    rows = await collect_prospects(state)
+    assert {row["first_name"] for row in rows} == {"New", "Catchall", "Contacted"} - gone
+
+
+@pytest.mark.asyncio
+async def test_raw_export_still_shows_suppressed_people(state):
+    await state.add_suppression("address", "new@example.test", reason="manual")
+    rows = await collect_prospects(state, include_all=True)
+    assert "New" in {row["first_name"] for row in rows}

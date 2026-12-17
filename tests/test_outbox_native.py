@@ -175,6 +175,62 @@ def test_bounce_detection():
     assert not looks_like_bounce("jane@acme.com", "Re: your note")
 
 
+@pytest.mark.parametrize("sender,subject,body", [
+    ("mailer-daemon@googlemail.com", "Delivery Status Notification (Delay)", ""),
+    ("mailer-daemon@googlemail.com", "Delivery incomplete",
+     "There was a temporary problem delivering your message. Gmail will retry for 47 more hours."),
+    ("postmaster@outlook.example", "Delivery delayed: hello", ""),
+    ("mailer-daemon@mx.example", "Warning: could not send message for past 4 hours",
+     "Action: delayed\nStatus: 4.4.7"),
+    ("MAILER-DAEMON@mx.example", "Delayed Mail (still being retried)", ""),
+])
+def test_a_delay_notice_is_not_a_bounce(sender, subject, body):
+    from sellbird.integrations.mail_provider import looks_like_delivery_delay
+    assert not looks_like_bounce(sender, subject, body)
+    assert looks_like_delivery_delay(sender, subject, body)
+
+
+@pytest.mark.parametrize("sender,subject,body", [
+    ("mailer-daemon@googlemail.com", "Delivery Status Notification (Failure)",
+     "Address not found. The address couldn't be found."),
+    ("postmaster@outlook.example", "Undeliverable: hello", "Status: 5.1.1"),
+    # A failure wins even when the notice mentions an earlier delay.
+    ("mailer-daemon@mx.example", "Delivery Status Notification",
+     "Your message was delayed and has now failed.\nAction: failed\nStatus: 5.4.7"),
+])
+def test_a_permanent_failure_is_still_a_bounce(sender, subject, body):
+    assert looks_like_bounce(sender, subject, body)
+
+
+def test_a_persons_reply_about_a_delay_is_neither():
+    from sellbird.integrations.mail_provider import looks_like_delivery_delay
+    assert not looks_like_bounce("jane@acme.com", "Re: project delayed", "We will retry next week.")
+    assert not looks_like_delivery_delay("jane@acme.com", "Re: project delayed",
+                                         "We will retry next week.")
+
+
+@pytest.mark.asyncio
+async def test_a_delay_notice_changes_nothing(state):
+    pid = await seed_prospect(state, status="contacted")
+    item = await state.add_outbox_item(
+        prospect_id=pid, to_email="jane@acme.com", subject="hi", body="b",
+        send_at=_now_iso(), status="approved", campaign_id="c1", step=1)
+    await state.update_outbox_item(item, status="sent", message_id="<m1@x>", sent_at=_now_iso())
+    provider = FakeProvider()
+    provider.inbound = [InboundMessage(
+        provider_id="d1", from_email="mailer-daemon@googlemail.com",
+        subject="Delivery Status Notification (Delay)", body="Gmail will retry.",
+        in_reply_to="<m1@x>", is_bounce=looks_like_bounce(
+            "mailer-daemon@googlemail.com", "Delivery Status Notification (Delay)",
+            "Gmail will retry."))]
+    await make_handler(state, provider)._run_native()
+    prospect = await state.get_prospect(pid)
+    assert prospect.status == "contacted"
+    assert prospect.email_status == "verified"
+    assert not await state.is_suppressed("jane@acme.com")
+    assert await state.get_conversations_by_status("needs_human") == []
+
+
 # ── staging ──
 
 
@@ -441,6 +497,58 @@ async def test_bounce_marks_invalid_and_kill_switch(state):
     assert prospect.email_status == "invalid"
     # 1 bounce / 11 sent = 9% > 5% threshold with >= 10 sends → kill switch
     assert await state.get_setting("sending_paused") != ""
+
+
+async def _sent(state, pid, n, days_ago=0, first_message_id=""):
+    when = (datetime.now(timezone.utc) - timedelta(days=days_ago)).replace(tzinfo=None).isoformat()
+    for i in range(n):
+        oid = await state.add_outbox_item(
+            prospect_id=pid, to_email="jane@acme.com", subject="s", body="b",
+            send_at=when, status="approved", campaign_id=f"c{days_ago}-{i}", step=1)
+        await state.update_outbox_item(
+            oid, status="sent", sent_at=when,
+            message_id=first_message_id if i == 0 and first_message_id else "")
+
+
+def _bounce(n, message_id):
+    return InboundMessage(
+        provider_id=f"b{n}", from_email="mailer-daemon@googlemail.com",
+        subject="Delivery Status Notification (Failure)", body="Address not found",
+        in_reply_to=message_id, is_bounce=True)
+
+
+@pytest.mark.asyncio
+async def test_old_sends_dont_dilute_a_bad_new_list(state):
+    """A long good history used to hide a bad new list: 1,000 old sends meant
+    more than 50 new bounces before the switch tripped."""
+    pid = await seed_prospect(state, status="contacted")
+    await _sent(state, pid, 1000, days_ago=30)
+    await _sent(state, pid, 12, days_ago=0, first_message_id="<new1@x>")
+    provider = FakeProvider()
+    provider.inbound = [_bounce(1, "<new1@x>")]
+    await make_handler(state, provider)._run_native()
+    # 1 of the 12 sent this week (8%) is over 5%, though 1 of 1,012 is not.
+    assert "last 7 days" in (await state.get_setting("sending_paused") or "")
+
+
+@pytest.mark.asyncio
+async def test_resuming_starts_the_bounce_rate_afresh(state):
+    from sellbird.agents.handler import reset_bounce_window
+    pid = await seed_prospect(state, status="contacted")
+    await _sent(state, pid, 12, days_ago=1, first_message_id="<old1@x>")
+    provider = FakeProvider()
+    provider.inbound = [_bounce(1, "<old1@x>")]
+    await make_handler(state, provider)._run_native()
+    assert await state.get_setting("sending_paused")
+
+    # The user fixes the list and resumes; the next bounce is measured on the
+    # sends after that, which are still too few to judge.
+    await state.set_setting("sending_paused", "")
+    await reset_bounce_window(state)
+    await _sent(state, pid, 3, days_ago=0, first_message_id="<new1@x>")
+    provider.inbound = [_bounce(2, "<new1@x>")]
+    await make_handler(state, provider)._run_native()
+    assert not await state.get_setting("sending_paused")
 
 
 @pytest.mark.asyncio

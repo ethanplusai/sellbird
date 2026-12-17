@@ -71,6 +71,24 @@ BOUNCE_COUNT_KEY = "bounce_count"
 
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 
+
+def with_list_unsubscribe(headers, item: dict, provider, config) -> list:
+    """The headers plus a List-Unsubscribe for a cold email: mail clients show
+    an Unsubscribe button, which mails the sending inbox with the subject
+    "unsubscribe", and the Handler honours that as an opt-out. Gmail and Yahoo
+    expect it on bulk mail. Only where the inbox can carry headers (Microsoft
+    Graph can't), and never twice: an extension's own List-Unsubscribe wins."""
+    headers = list(headers or [])
+    if item.get("kind") != "sequence" or not getattr(provider, "carries_headers", False):
+        return headers
+    if any(str(name).lower() == "list-unsubscribe" for name, _ in headers):
+        return headers
+    address = (getattr(getattr(provider, "identity", None), "address", "")
+               or getattr(getattr(config, "persona", None), "email", "") or "").strip()
+    if not EMAIL_RE.match(address):
+        return headers
+    return headers + [("List-Unsubscribe", f"<mailto:{address}?subject=unsubscribe>")]
+
 # Only prospects in these statuses may be added as leads. This guarantees
 # we never re-send to someone already contacted, replied, opted out, or lost.
 SENDABLE_STATUSES = {"new", "queued"}
@@ -1168,6 +1186,7 @@ class Sender:
                 await self.state.update_outbox_item(item["id"], status="approved",
                                                     error=f"held: {e}"[:300])
                 continue
+            headers = with_list_unsubscribe(headers, item, provider, self.config)
             if headers and not getattr(provider, "carries_headers", False):
                 # Never send it without them: it waits for an inbox that can.
                 await self.state.update_outbox_item(item["id"], status="approved",

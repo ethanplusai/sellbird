@@ -79,6 +79,11 @@ async def collect_prospects(
         # compliance.do_not_contact, as the send gate would.
         rows = [r for r in rows
                 if not do_not_contact_match(r.get("email") or "", _do_not_contact(config))]
+        # And anyone on the never-email list (sellbird suppressions, the
+        # dashboard, a bounce or an opt-out), by address or by domain: adding
+        # one there doesn't touch their prospect row.
+        suppressed = await state.suppressed_among(r.get("email") or "" for r in rows)
+        rows = [r for r in rows if (r.get("email") or "").strip().lower() not in suppressed]
 
     out = []
     for r in rows:

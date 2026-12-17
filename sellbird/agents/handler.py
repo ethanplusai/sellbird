@@ -12,7 +12,7 @@ import json
 import logging
 import re
 import unicodedata
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sellbird.booking import booking_instruction, said_they_booked
 from sellbird.brain import Brain, BrainUnavailable
@@ -26,7 +26,8 @@ from sellbird.email_style import style_problems, tidy
 from sellbird.humanize import humanize, humanizer_enabled
 from sellbird.integrations.instantly import InstantlyClient
 from sellbird.integrations.mail_provider import (
-    NATIVE_PROVIDERS, get_mail_provider, strip_quoted_reply,
+    BOUNCE_SENDERS, NATIVE_PROVIDERS, get_mail_provider, looks_like_delivery_delay,
+    strip_quoted_reply,
 )
 from sellbird.models.conversation import Conversation, Message
 from sellbird.send_window import recipient_zone
@@ -41,6 +42,29 @@ KILL_SWITCH_KEY = "sending_paused"
 BOUNCE_COUNT_KEY = "bounce_count"
 # Kill switch only engages after this many sends (a tiny sample lies).
 MIN_SENDS_FOR_KILL_SWITCH = 10
+# The bounce rate is measured over this many days of sending, or since sending
+# was last resumed (BOUNCE_WINDOW_START_KEY), whichever is shorter.
+BOUNCE_WINDOW_DAYS = 7
+BOUNCE_WINDOW_START_KEY = "bounce_window_start"
+
+
+async def bounce_window_start(state) -> str:
+    """Where the bounce rate starts counting: a naive UTC ISO time."""
+    start = (datetime.now(timezone.utc) - timedelta(days=BOUNCE_WINDOW_DAYS)).replace(tzinfo=None)
+    resumed = (await state.get_setting(BOUNCE_WINDOW_START_KEY) or "").strip()
+    if resumed:
+        try:
+            start = max(start, datetime.fromisoformat(resumed).replace(tzinfo=None))
+        except ValueError:
+            pass
+    return start.isoformat()
+
+
+async def reset_bounce_window(state) -> None:
+    """Start counting bounces afresh: sending was resumed after a check."""
+    await state.set_setting(BOUNCE_COUNT_KEY, "0")
+    await state.set_setting(BOUNCE_WINDOW_START_KEY,
+                            datetime.now(timezone.utc).replace(tzinfo=None).isoformat())
 
 INTENT_LABELS = {
     "accepted_offer",
@@ -53,6 +77,40 @@ INTENT_LABELS = {
     "unsubscribe",
     "escalate",
 }
+
+# Words a model writes for a label instead of the label itself, after
+# spaces and hyphens become underscores.
+_INTENT_ALIASES = {
+    "out_of_office": "ooo",
+    "auto_reply": "ooo",
+    "autoreply": "ooo",
+    "wrong_contact": "wrong_person",
+    "opt_out": "unsubscribe",
+    "uninterested": "not_interested",
+}
+
+
+def parse_intent_label(result: str) -> str:
+    """The intent label in a classifier answer, or '' if there is none.
+
+    Models sometimes write "Not interested" or "not-interested" instead of
+    "not_interested", or add a sentence around the label. Spaces and hyphens
+    become underscores first, so "not interested" can't match "interested";
+    then the longest label found anywhere wins, so "not_interested" beats the
+    "interested" inside it.
+    """
+    cleaned = (result or "").strip().strip('"').strip("'").strip().lower()
+    cleaned = re.sub(r"[\s\-]+", "_", cleaned).strip("._:")
+    if cleaned in INTENT_LABELS:
+        return cleaned
+    if cleaned in _INTENT_ALIASES:
+        return _INTENT_ALIASES[cleaned]
+    candidates = {label: label for label in INTENT_LABELS}
+    candidates.update(_INTENT_ALIASES)
+    for word in sorted(candidates, key=len, reverse=True):
+        if re.search(rf"(?<![a-z]){re.escape(word)}(?![a-z])", cleaned):
+            return candidates[word]
+    return ""
 
 # Intents that get an automated reply. Everything else is closed,
 # deferred, or escalated to a human.
@@ -429,6 +487,16 @@ class OurText:
                 line = " ".join(flat.split())
             kept.append(line)
         return "\n".join(kept)
+
+
+def unsubscribe_subject(subject: str) -> dict | None:
+    """An opt-out by subject alone: what a mail client's Unsubscribe button
+    sends for our List-Unsubscribe header ("unsubscribe", maybe after "Re:")."""
+    s = re.sub(r"^\s*(?:(?:re|fw|fwd|aw)\s*:\s*)*", "", (subject or "").lower()).strip(" .!")
+    if s in {"unsubscribe", "unsubscribe me", "opt out", "opt-out", "remove me"}:
+        return {"rule": "subject", "matched": s,
+                "why": f'The email\'s subject is "{s}" (an unsubscribe request).'}
+    return None
 
 
 def _opt_out_reason(their_text: str, own_words: str) -> dict | None:
@@ -838,6 +906,23 @@ class Handler:
             "Kept the message; no reply sent."
         )
 
+    async def _prospect_in_thread(self, reply_meta: dict | None):
+        """The person Sellbird wrote to in the thread this reply answers, found
+        by the email it replies to (In-Reply-To) or the provider's thread, or
+        None. For a reply from an address Sellbird doesn't know."""
+        meta = reply_meta or {}
+        item = None
+        for message_id in re.findall(r"<[^<>\s]+>", meta.get("in_reply_to") or ""):
+            item = await self.state.find_outbox_by_message_id(message_id)
+            if item:
+                break
+        if not item and meta.get("thread_ref"):
+            item = (await self.state.find_outbox_by_message_id(meta["thread_ref"])
+                    or await self.state.find_outbox_by_thread_ref(meta["thread_ref"]))
+        if not item or item.get("status") != "sent":
+            return None
+        return await self.state.get_prospect(item["prospect_id"])
+
     async def _process_reply(
         self,
         lead_email: str,
@@ -849,9 +934,20 @@ class Handler:
         """Classify, record, and respond to a single reply."""
         # Find the prospect by email (indexed lookup)
         prospect = await self.state.get_prospect_by_email(lead_email)
+        # Someone else answering in the thread: an assistant, a colleague, the
+        # same person from another address. Their reply still stops the
+        # sequence and an opt-out is still honoured, but Sellbird doesn't
+        # draft an answer to an address it never wrote to: it goes to you.
+        other_sender = ""
         if not prospect:
-            logger.warning(f"Handler: No prospect found for {lead_email}")
-            return
+            automated = any(m in (lead_email or "").lower() for m in BOUNCE_SENDERS)
+            prospect = None if automated else await self._prospect_in_thread(reply_meta)
+            if not prospect:
+                logger.warning(f"Handler: No prospect found for {lead_email}")
+                return
+            other_sender = lead_email
+            logger.info(f"Handler: {lead_email} replied in the thread with "
+                        f"{prospect.email}; treating it as their reply.")
 
         # Their words, without what we sent them. The keyword checks below
         # read every line they wrote, even under or between quoted lines;
@@ -885,7 +981,8 @@ class Handler:
         # 1. Classify intent. Hard keyword checks run FIRST and override
         # the LLM — opt-outs and legal threats must never be missed. An
         # opt-out that also threatens is both: honoured, and handed to you.
-        opt_out = _opt_out_reason(their_text, reply_text)
+        opt_out = (_opt_out_reason(their_text, reply_text)
+                   or unsubscribe_subject((reply_meta or {}).get("subject", "")))
         if opt_out:
             intent = "unsubscribe"
         elif escalate:
@@ -921,7 +1018,9 @@ class Handler:
                 intent=intent,
                 status="open",
             )
-        convo.thread.append(Message(sender="prospect", content=reply_text))
+        convo.thread.append(Message(
+            sender="prospect",
+            content=f"[From {other_sender}] {reply_text}" if other_sender else reply_text))
         convo.intent = intent
         old_stage = convo.stage
         convo.stage = self._determine_stage(intent, convo.stage, reply_text)
@@ -937,10 +1036,11 @@ class Handler:
         # 2a. They said yes to the offer: hand them to the system that
         # delivers it first, so the reply can carry what it answered.
         handoff = None
-        if intent == "accepted_offer" and not listed and not handed_off:
+        if intent == "accepted_offer" and not listed and not handed_off and not other_sender:
             handoff = await self._hand_off_once(prospect, reply_text)
         response = ""
-        if intent in AUTO_REPLY_INTENTS and not held and not listed and not handed_off:
+        if (intent in AUTO_REPLY_INTENTS and not held and not listed and not handed_off
+                and not other_sender):
             response = await self._generate_response(intent, reply_text, prospect, convo,
                                                      handoff=handoff)
 
@@ -988,6 +1088,9 @@ class Handler:
             await self.state.update_prospect_status(prospect.id, "opted_out")
             # Suppressed by address too, so a re-import or another campaign can't reach them.
             await self._suppress(lead_email, "opted_out", "reply")
+            if other_sender and prospect.email and prospect.email.lower() != lead_email.lower():
+                # Asked on their behalf: the person we wrote to is off the list too.
+                await self._suppress(prospect.email, "opted_out", "reply")
             await self.state.log_action(
                 action_type="opt_out",
                 agent="handler",
@@ -1027,6 +1130,19 @@ class Handler:
             logger.warning(
                 f"Handler: ESCALATED reply from {lead_email} — needs human review. No auto-reply sent."
             )
+            return
+
+        if other_sender:
+            await self.state.update_conversation(convo.id, status="needs_human")
+            await self.state.log_action(
+                action_type="escalation",
+                agent="handler",
+                details={"prospect_email": prospect.email,
+                         "reason": f"{other_sender} replied in the thread with {prospect.email}",
+                         "reply_preview": reply_text[:200]},
+            )
+            logger.info(f"Handler: reply from {other_sender} handed to you; "
+                        "Sellbird won't answer an address it didn't write to.")
             return
 
         if handed_off:
@@ -1290,17 +1406,24 @@ class Handler:
             try:
                 if msg.is_bounce:
                     await self._handle_bounce(msg)
+                elif looks_like_delivery_delay(msg.from_email, msg.subject, msg.body):
+                    # Still being retried: the address may be fine. Neither a
+                    # bounce nor a reply; a real failure sends its own notice.
+                    logger.info(f"Handler: delivery delay notice ({msg.subject[:60]}); "
+                                "the server is still trying, nothing to do.")
                 elif is_form_notification(msg.from_email, self.config) \
                         and await self.state.get_prospect_by_email(msg.from_email) is None \
                         and await self._take_form_lead(msg, mailbox_id):
                     pass
-                elif msg.body.strip():
+                elif msg.body.strip() or unsubscribe_subject(msg.subject):
+                    # An Unsubscribe button's email can have no body at all.
                     await self._process_reply(
                         msg.from_email,
-                        msg.body.strip(),
+                        msg.body.strip() or msg.subject.strip(),
                         reply_uuid="",
                         reply_meta={
                             "thread_ref": msg.thread_ref,
+                            "in_reply_to": msg.in_reply_to,
                             "message_id": msg.message_id,
                             "subject": msg.subject,
                             **({"mailbox_id": mailbox_id} if mailbox_id is not None else {}),
@@ -1357,15 +1480,21 @@ class Handler:
                 "match it to a sent email."
             )
 
-        bounces = await self.state.increment_setting(BOUNCE_COUNT_KEY)
-        total_sent = await self.state.count_outbox_sent()
+        lifetime_bounces = await self.state.increment_setting(BOUNCE_COUNT_KEY)
         await self.state.log_action(
             action_type="bounce",
             agent="handler",
             details={"prospect": prospect.email if prospect else "unknown",
-                     "bounces": bounces, "total_sent": total_sent},
+                     "bounces": lifetime_bounces,
+                     "total_sent": await self.state.count_outbox_sent()},
         )
 
+        # The rate over recent sending, not all of it: over a lifetime of good
+        # sends one bad list barely moves the number. Recent means the last
+        # BOUNCE_WINDOW_DAYS, or since sending was last resumed.
+        since = await bounce_window_start(self.state)
+        bounces = await self.state.count_actions_since("bounce", since)
+        total_sent = await self.state.count_outbox_sent_today(since=since)
         max_rate = getattr(self.config.channels.email, "max_bounce_rate", 0.05)
         if (
             max_rate > 0
@@ -1373,8 +1502,8 @@ class Handler:
             and bounces / total_sent > max_rate
         ):
             reason = (
-                f"bounce rate {bounces}/{total_sent} exceeded "
-                f"{max_rate:.0%} — check list quality before resuming"
+                f"bounce rate {bounces}/{total_sent} in the last {BOUNCE_WINDOW_DAYS} days "
+                f"exceeded {max_rate:.0%} — check list quality before resuming"
             )
             await self.state.set_setting(KILL_SWITCH_KEY, reason)
             logger.error(f"Handler: KILL SWITCH ENGAGED — {reason}")
@@ -1467,16 +1596,10 @@ Respond with ONLY the category label, nothing else."""
             logger.warning("Handler: Intent classifier returned nothing. Escalating.")
             return "escalate"
 
-        # Robust extraction: take the first recognized label anywhere in
-        # the response (models sometimes add explanation despite instructions).
-        cleaned = result.strip().strip('"').strip("'").lower()
-        if cleaned in INTENT_LABELS:
-            return cleaned
-        for label in sorted(INTENT_LABELS, key=len, reverse=True):
-            if label in cleaned:
-                return label
-
-        logger.warning(f"Handler: Unknown intent '{cleaned[:80]}'. Defaulting to 'question'.")
+        label = parse_intent_label(result)
+        if label:
+            return label
+        logger.warning(f"Handler: Unknown intent '{result.strip()[:80]}'. Defaulting to 'question'.")
         return "question"
 
     def _determine_stage(self, intent: str, current_stage: str, reply_text: str) -> str:
