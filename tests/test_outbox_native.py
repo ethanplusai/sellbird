@@ -444,6 +444,36 @@ async def test_bounce_marks_invalid_and_kill_switch(state):
 
 
 @pytest.mark.asyncio
+async def test_a_bounce_that_matches_no_sent_email_never_counts(state):
+    pid = await seed_prospect(state, status="contacted")
+    for i in range(11):
+        oid = await state.add_outbox_item(
+            prospect_id=pid, to_email="jane@acme.com", subject="s", body="b",
+            send_at=_now_iso(), status="approved", campaign_id=f"c{i}", step=1,
+        )
+        await state.update_outbox_item(oid, status="sent", sent_at=_now_iso())
+
+    provider = FakeProvider()
+    provider.inbound = [InboundMessage(
+        provider_id=f"b{i}", from_email="mailer-daemon@googlemail.com",
+        subject="Delivery Status Notification (Failure)",
+        body="couldn't be delivered", in_reply_to=f"<other{i}@x>", is_bounce=True,
+    ) for i in range(3)]
+    handler = make_handler(state, provider)
+    await handler._run_native()
+
+    # Three unmatched bounces on 11 sends would be 27%: none of them counts.
+    assert await state.get_setting("sending_paused") in ("", None)
+    assert await state.get_setting("bounce_count") in ("", None, "0", 0)
+    assert (await state.get_prospect(pid)).email_status != "invalid"
+    import aiosqlite
+    async with aiosqlite.connect(state.db_path) as db:
+        async with db.execute("SELECT details_json FROM actions WHERE action_type='bounce'") as cursor:
+            logged = [r[0] for r in await cursor.fetchall()]
+    assert len(logged) == 3 and all('"matched": false' in d for d in logged)
+
+
+@pytest.mark.asyncio
 async def test_inbound_dedup(state):
     await seed_prospect(state, status="contacted")
     provider = FakeProvider()

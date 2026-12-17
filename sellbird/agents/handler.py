@@ -1357,12 +1357,24 @@ class Handler:
                 "match it to a sent email."
             )
 
-        bounces = await self.state.increment_setting(BOUNCE_COUNT_KEY)
         total_sent = await self.state.count_outbox_sent()
+        if not outbox_item:
+            # A bounce that matches no email Sellbird sent (a reply to a
+            # forwarded thread, an old message, someone else's mail in the same
+            # inbox) says nothing about this list. It is logged, but it never
+            # counts toward the bounce rate or the kill switch.
+            await self.state.log_action(
+                action_type="bounce",
+                agent="handler",
+                details={"prospect": "unknown", "matched": False, "total_sent": total_sent},
+            )
+            return
+
+        bounces = await self.state.increment_setting(BOUNCE_COUNT_KEY)
         await self.state.log_action(
             action_type="bounce",
             agent="handler",
-            details={"prospect": prospect.email if prospect else "unknown",
+            details={"prospect": prospect.email if prospect else "unknown", "matched": True,
                      "bounces": bounces, "total_sent": total_sent},
         )
 

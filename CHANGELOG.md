@@ -17,6 +17,7 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **A bounce that matches no sent email no longer counts toward the kill switch.** Bounce notices Sellbird can't tie to an email it sent (an old thread, someone else's mail in the same inbox) were added to the bounce count, so a few of them could pause all sending on a clean list. They are still logged as a bounce action, marked `matched: false`, but only matched bounces count toward `channels.email.max_bounce_rate`.
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All
