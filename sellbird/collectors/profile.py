@@ -253,7 +253,12 @@ ROLE_HINT = re.compile(
     r"estimat(?:eur|rice)|representante?|conseill(?:er|ere)|coordonnat(?:eur|rice)|contremaitre|"
     r"superviseure?|responsable|chargee?|ventes|comptable|administrat(?:eur|rice)|ingenieure?|"
     r"frigoriste|mecanicien(?:ne)?|installat(?:eur|rice)|repartit(?:eur|rice)|secretaire|"
-    r"receptionniste)\b", re.I)
+    r"receptionniste|"
+    # Dutch
+    r"eigena(?:ar|resse)|mede-?eigena(?:ar|resse)|oprichter|oprichtster|bestuurder|"
+    r"zaakvoerder|praktijkhouder|vennoot|dga|medewerk(?:er|ster)|boekhouder|"
+    r"accountmanager|salesmanager|adviseur|adviseuse|relatiebeheerder|"
+    r"kantoormanager|vestigingsmanager|teamleider|assistent(?:e)?)\b", re.I)
 
 
 def title_looks_like_role(text: str) -> bool:

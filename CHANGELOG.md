@@ -9,6 +9,18 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **The people finder reads Dutch owner titles and team pages.** A Dutch
+  company site names its owner with words the finder did not know, so it
+  walked past them: `eigenaar`, `eigenaresse`, `oprichter`, `bestuurder`,
+  `zaakvoerder`, `praktijkhouder`, `vennoot`, `dga` and their feminine forms
+  are now owner titles, and a bare `directeur` or `algemeen directeur` counts
+  only when it stands alone, so the French "Directeur des ventes" stays a
+  non-owner. `adjunct`, `onderdirecteur`, `oud-`, `voormalig` and `wijlen`
+  mark a subordinate or a former owner. Menu links now follow `ons team`,
+  `over ons`, `directie` and `medewerkers`, and skip `nieuws` and
+  `vacatures`. Surnames keep their Dutch particles, the `'t` in
+  "Joost 't Hart" included, and Dutch headings are no longer read as names.
+
 - **OpenStreetMap finds restaurants and cafes.** The free source had no
   food-and-drink categories, so an ICP of restaurants or cafes stopped with
   "OpenStreetMap has no category". `restaurant`, `cafe` and `coffee` now map
