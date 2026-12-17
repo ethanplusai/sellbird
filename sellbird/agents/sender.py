@@ -693,7 +693,8 @@ class Sender:
             cumulative_days = 0
             new_rows = 0
             for step in campaign.sequence:
-                if step.step > 1 and not getattr(self.config.channels.email, "follow_ups", True):
+                if step.step > 1 and (campaign.no_follow_ups or not getattr(
+                        self.config.channels.email, "follow_ups", True)):
                     continue    # first email only; a reply is still answered
                 cumulative_days += max(0, step.delay_days)
                 send_at = now + timedelta(days=cumulative_days)
@@ -962,7 +963,10 @@ class Sender:
         if extra:
             due = sorted(
                 due + extra,
-                key=lambda i: (i.get("send_at") or "", i.get("created_at") or ""),
+                # Same order as the outbox query: first emails (and replies)
+                # before follow-ups, then by time.
+                key=lambda i: (i.get("kind") == "sequence" and (i.get("step") or 1) > 1,
+                               i.get("send_at") or "", i.get("created_at") or ""),
             )
         if not due:
             return

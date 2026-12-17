@@ -41,6 +41,16 @@ WRITABLE_EMAIL_STATUSES = ("verified", "risky")
 PAUSED_CAMPAIGN_FILTER = (
     "NOT EXISTS (SELECT 1 FROM campaigns pc WHERE pc.id = o.campaign_id "
     "AND o.campaign_id != '' AND pc.status = 'paused')")
+# Follow-ups of a campaign set to «no follow-ups» never go out, even one
+# staged before the setting. SQL over the outbox aliased as ``o``.
+NO_FOLLOW_UPS_FILTER = (
+    "NOT (o.kind = 'sequence' AND o.step > 1 AND EXISTS (SELECT 1 FROM campaigns nf "
+    "WHERE nf.id = o.campaign_id AND o.campaign_id != '' AND nf.no_follow_ups = 1))")
+# Outbox cancel reason for follow-ups dropped by a campaign's «no follow-ups».
+NO_FOLLOW_UPS_REASON = "campaign_no_follow_ups"
+# Queue order: first emails (and replies) before follow-ups, then by time.
+FIRST_EMAILS_FIRST = (
+    "(CASE WHEN o.kind = 'sequence' AND o.step > 1 THEN 1 ELSE 0 END), ")
 # Settings key, per prospect: the user emailed them by hand from the
 # dashboard. Its value is the status they had before, so undo is exact; its
 # presence tells the Sender never to email them as well.
@@ -684,6 +694,10 @@ MIGRATIONS: list[str] = [
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, approved_at TIMESTAMP, posted_at TIMESTAMP);
     CREATE INDEX IF NOT EXISTS idx_social_posts_status ON social_posts(status, created_at);
     """,
+    # ── v24: a campaign can send its first email only («no follow-ups») ──
+    """
+    ALTER TABLE campaigns ADD COLUMN no_follow_ups INTEGER DEFAULT 0;
+    """,
 ]
 
 # The deal on a person (set_deal) and the agent's request log.
@@ -711,7 +725,7 @@ _LAST_PROFILED = (
 # Column whitelists for dynamic UPDATEs (prevents SQL injection via kwargs).
 _CAMPAIGN_COLUMNS = frozenset({
     "name", "channel", "instantly_campaign_id",
-    "sequence_json", "prospect_ids_json", "status",
+    "sequence_json", "prospect_ids_json", "status", "no_follow_ups",
 })
 _CONVERSATION_COLUMNS = frozenset({
     "prospect_id", "campaign_id", "channel",
@@ -1978,6 +1992,7 @@ class StateManager:
             where.append("o.kind = 'sequence' AND o.step > 1")
         if skip_paused_campaigns:
             where.append(PAUSED_CAMPAIGN_FILTER)
+            where.append(NO_FOLLOW_UPS_FILTER)
         if skip_unready_follow_ups:
             where.append(
                 "NOT (o.kind = 'sequence' AND o.step > 1 AND EXISTS ("
@@ -1988,7 +2003,9 @@ class StateManager:
         sql = "SELECT * FROM outbox o"
         if where:
             sql += " WHERE " + " AND ".join(where)
-        sql += " ORDER BY send_at ASC, created_at ASC LIMIT ?"
+        # First emails before follow-ups; replies keep their place among
+        # the first emails (never behind a follow-up).
+        sql += " ORDER BY " + FIRST_EMAILS_FIRST + "send_at ASC, created_at ASC LIMIT ?"
         params.append(int(limit))
         async with self._connect() as db:
             db.row_factory = aiosqlite.Row
@@ -2238,6 +2255,67 @@ class StateManager:
                 )
             await db.commit()
             return cursor.rowcount
+
+    async def count_campaign_approvable(self, campaign_id: str, steps=(1,)) -> int:
+        """How many of a campaign's emails approve_campaign would approve."""
+        sql, args = self._campaign_approvable_where(campaign_id, steps)
+        async with self._connect() as db:
+            async with db.execute("SELECT COUNT(*) FROM outbox WHERE " + sql, args) as cursor:
+                return (await cursor.fetchone())[0]
+
+    @staticmethod
+    def _campaign_approvable_where(campaign_id: str, steps) -> tuple[str, tuple]:
+        steps = tuple(int(x) for x in steps) or (1,)
+        return ("campaign_id = ? AND campaign_id != '' AND kind = 'sequence' "
+                f"AND step IN ({','.join('?' * len(steps))}) AND status = 'pending_review' "
+                "AND COALESCE(error, '') NOT LIKE ?",
+                (campaign_id, *steps, HELD_FOR_REVIEW + "%"))
+
+    async def approve_campaign(self, campaign_id: str, steps=(1,)) -> int:
+        """Approve one campaign's waiting cold emails of those steps (first
+        emails by default), as approve_outbox does: approved_by 'you', error
+        cleared. Never a reply, never one held for review, never another
+        campaign's. Returns how many."""
+        sql, args = self._campaign_approvable_where(campaign_id, steps)
+        async with self._connect() as db:
+            cursor = await db.execute(
+                "UPDATE outbox SET status = 'approved', approved_by = 'you', error = '', "
+                "updated_at = ? WHERE " + sql, (_utcnow().isoformat(), *args))
+            await db.commit()
+            return cursor.rowcount
+
+    async def count_campaign_pending_follow_ups(self, campaign_id: str) -> int:
+        """A campaign's follow-ups (step 2 on) still waiting or approved."""
+        async with self._connect() as db:
+            async with db.execute(
+                "SELECT COUNT(*) FROM outbox WHERE campaign_id = ? AND campaign_id != '' "
+                "AND kind = 'sequence' AND step > 1 AND status IN ('pending_review', 'approved')",
+                (campaign_id,)) as cursor:
+                return (await cursor.fetchone())[0]
+
+    async def campaign_no_follow_ups(self, campaign_id: str) -> bool:
+        async with self._connect() as db:
+            async with db.execute(
+                "SELECT no_follow_ups FROM campaigns WHERE id = ?", (campaign_id,)) as cursor:
+                row = await cursor.fetchone()
+        return bool(row and row[0])
+
+    async def set_campaign_no_follow_ups(self, campaign_id: str, on: bool) -> int:
+        """Turn a campaign's «no follow-ups» on or off. Turning it on cancels
+        its follow-ups not yet sent (returns how many); off cancels nothing."""
+        async with self._connect() as db:
+            await db.execute("UPDATE campaigns SET no_follow_ups = ? WHERE id = ?",
+                             (1 if on else 0, campaign_id))
+            n = 0
+            if on:
+                cursor = await db.execute(
+                    "UPDATE outbox SET status = 'cancelled', error = ?, updated_at = ? "
+                    "WHERE campaign_id = ? AND campaign_id != '' AND kind = 'sequence' "
+                    "AND step > 1 AND status IN ('pending_review', 'approved')",
+                    (NO_FOLLOW_UPS_REASON, _utcnow().isoformat(), campaign_id))
+                n = cursor.rowcount
+            await db.commit()
+            return n
 
     async def note_sends_held(self, reason: str):
         """The heartbeat held sending this cycle. Keeps when it started."""

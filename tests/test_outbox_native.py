@@ -202,6 +202,19 @@ async def test_stage_campaign_renders_and_respects_approval(state):
 
 
 @pytest.mark.asyncio
+async def test_stage_no_follow_ups_campaign_stages_only_the_first_email(state):
+    pid = await seed_prospect(state)
+    campaign = await seed_campaign(state, [pid])
+    await state.set_campaign_no_follow_ups(campaign.id, True)
+    sender = make_sender(state, FakeProvider(), require_approval=True)
+
+    await sender._run_native()
+
+    pending = await state.get_outbox(status="pending_review")
+    assert [i["step"] for i in pending] == [1]
+
+
+@pytest.mark.asyncio
 async def test_stage_skips_unverified(state):
     pid = await seed_prospect(state, email="guess@acme.com", estatus="guess")
     await seed_campaign(state, [pid])
