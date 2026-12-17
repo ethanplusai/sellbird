@@ -2487,6 +2487,20 @@ class StateManager:
                 row = await cursor.fetchone()
                 return dict(row) if row else None
 
+    async def find_outbox_by_thread_ref(self, thread_ref: str) -> dict | None:
+        """The latest email sent in a provider thread (Gmail's threadId, or
+        the Message-ID that started an SMTP thread), or None."""
+        if not thread_ref:
+            return None
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                "SELECT * FROM outbox WHERE thread_ref = ? AND status = 'sent' "
+                "ORDER BY sent_at DESC LIMIT 1", (thread_ref,)
+            ) as cursor:
+                row = await cursor.fetchone()
+                return dict(row) if row else None
+
     # ── Signal vocabulary (governed; user-confirmed before collection) ──
 
     async def upsert_signal_code(
@@ -3393,6 +3407,16 @@ class StateManager:
             await db.commit()
 
     # ── Actions Log ──
+
+    async def count_actions_since(self, action_type: str, since: str) -> int:
+        """How many actions of one type were logged at or after `since`, a
+        naive UTC ISO time."""
+        async with self._connect() as db:
+            async with db.execute(
+                "SELECT COUNT(*) FROM actions WHERE action_type = ? "
+                "AND datetime(created_at) >= datetime(?)", (action_type, since),
+            ) as cursor:
+                return (await cursor.fetchone())[0]
 
     async def log_action(self, action_type: str, agent: str, details: dict | None = None):
         async with self._connect() as db:

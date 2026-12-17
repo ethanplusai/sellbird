@@ -508,7 +508,7 @@ class GmailProvider(MailProvider):
             in_reply_to=headers.get("in-reply-to", ""),
             thread_ref=data.get("threadId", ""),
             date=headers.get("date", ""),
-            is_bounce=looks_like_bounce(from_email, subject),
+            is_bounce=looks_like_bounce(from_email, subject, body),
             headers=headers,
         )
 

@@ -433,7 +433,7 @@ class MicrosoftProvider(MailProvider):
             # The Graph id: what createReply needs to answer this message.
             thread_ref=msg_id,
             date=text(item.get("receivedDateTime"), "receivedDateTime"),
-            is_bounce=looks_like_bounce(from_email, subject),
+            is_bounce=looks_like_bounce(from_email, subject, body),
             headers=headers,
         )
 

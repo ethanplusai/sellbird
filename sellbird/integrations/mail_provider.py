@@ -176,10 +176,45 @@ def strip_quoted_reply(body: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", kept)
 
 
-def looks_like_bounce(from_email: str, subject: str) -> bool:
+# A delivery notice that says the mail server is still trying: the address may
+# well be fine, so it is no bounce. Gmail's "Delivery Status Notification
+# (Delay)" and "Delivery incomplete", Microsoft's "Delivery delayed", and the
+# "still being retried" / "will retry" of other servers.
+DELAY_SUBJECTS = ("(delay)", "delayed", "delivery delay", "delivery incomplete",
+                  "still being retried", "will retry", "temporary failure")
+_DELAY_BODY = re.compile(
+    r"action:\s*delayed|status:\s*4\.\d|"
+    r"temporar(?:y|ily)\s+(?:problem|failure|unable|error)|"
+    r"will\s+(?:keep\s+)?(?:retry|retrying|trying|try\s+again)|"
+    r"(?:has|have|been)\s+delayed|not\s+(?:yet\s+)?been\s+delivered\s+yet",
+    re.IGNORECASE)
+# The permanent kind, which wins over anything that looks like a delay.
+_FAILED_BODY = re.compile(r"action:\s*failed|status:\s*5\.\d", re.IGNORECASE)
+
+
+def _looks_like_delivery_notice(from_email: str, subject: str) -> bool:
     f = (from_email or "").lower()
     s = (subject or "").lower()
     return any(m in f for m in BOUNCE_SENDERS) or any(m in s for m in BOUNCE_SUBJECTS)
+
+
+def looks_like_delivery_delay(from_email: str, subject: str, body: str = "") -> bool:
+    """A mail server's notice that it hasn't delivered the email *yet*. Only a
+    notice counts: a person's "Re: project delayed" is a reply."""
+    if not _looks_like_delivery_notice(from_email, subject):
+        return False
+    if _FAILED_BODY.search(body or ""):
+        return False
+    s = (subject or "").lower()
+    return any(m in s for m in DELAY_SUBJECTS) or bool(_DELAY_BODY.search(body or ""))
+
+
+def looks_like_bounce(from_email: str, subject: str, body: str = "") -> bool:
+    """A mail server's notice that the email could not be delivered, for good.
+    A delay notice is not one: marking that address invalid and counting it
+    toward the bounce kill switch would punish a working address."""
+    return (_looks_like_delivery_notice(from_email, subject)
+            and not looks_like_delivery_delay(from_email, subject, body))
 
 
 class MailProvider(ABC):

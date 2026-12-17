@@ -9,8 +9,9 @@ a Google Workspace account with an app password, or self-hosted mail.
     SMTP_USERNAME=        IMAP_USERNAME=   (defaults to SMTP_USERNAME)
     SMTP_PASSWORD=        IMAP_PASSWORD=   (defaults to SMTP_PASSWORD)
 
-Sends as the configured persona (name + email). IMAP polling fetches
-UNSEEN inbox messages and marks them seen after retrieval.
+Sends as the configured persona (name + email). IMAP polling reads the last
+week of the inbox, read or unread, and never marks anything read: the Handler
+skips what it already processed.
 """
 
 import asyncio
@@ -19,6 +20,7 @@ import email.policy
 import imaplib
 import logging
 from dataclasses import asdict, dataclass, field
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid, parseaddr
 
@@ -37,6 +39,13 @@ from sellbird.integrations.signature import SignatureError, load_signature, set_
 _AUTO_REPLY_HEADERS = ("Auto-Submitted", "X-Autoreply", "X-Autorespond", "X-Autoresponse",
                        "Precedence")
 logger = logging.getLogger("sellbird.smtp")
+
+# How far back each read looks, like the Microsoft provider. A reply older
+# than this that was never processed is past acting on.
+REPLY_WINDOW_DAYS = 7
+# The most messages one read fetches (newest kept); a mailbox past this in a
+# week is logged.
+MAX_IMAP_MESSAGES = 300
 
 
 # Refused or never connected: the server definitely has no copy. Anything else
@@ -174,20 +183,36 @@ class SmtpImapProvider(MailProvider):
             raise ImapReadError(problem) from e
 
     def _fetch_unseen(self, limit: int) -> list[InboundMessage]:
+        """The last REPLY_WINDOW_DAYS of the inbox, read or unread, oldest
+        first. Fetched with BODY.PEEK so nothing is marked read: a reply the
+        user already opened on their phone still stops its follow-ups, and one
+        left for later (the model was down) is still there next cycle. The
+        Handler skips what it has already processed by Message-ID."""
         out: list[InboundMessage] = []
         conn = imaplib.IMAP4_SSL(self.imap_host, self.imap_port)
         try:
             conn.login(self.imap_user, self.imap_pass)
-            conn.select("INBOX")
-            status, data = conn.search(None, "UNSEEN")
+            status, _ = conn.select("INBOX", readonly=True)
             if status != "OK":
-                raise ImapReadError(f"IMAP search for new mail failed ({status}).")
-            ids = data[0].split()[-limit:]
-            for msg_id in ids:
-                status, parts = conn.fetch(msg_id, "(RFC822)")
-                if status != "OK" or not parts or not isinstance(parts[0], tuple):
+                raise ImapReadError(f"IMAP couldn't open the inbox ({status}).")
+            since = (datetime.now(timezone.utc) - timedelta(days=REPLY_WINDOW_DAYS))
+            status, data = conn.uid("SEARCH", None, "SINCE", since.strftime("%d-%b-%Y"))
+            if status != "OK":
+                raise ImapReadError(f"IMAP search for recent mail failed ({status}).")
+            uids = (data[0] or b"").split() if data else []
+            cap = max(int(limit), MAX_IMAP_MESSAGES)
+            if len(uids) > cap:
+                logger.warning(f"IMAP: {len(uids)} messages in the last {REPLY_WINDOW_DAYS} days; "
+                               f"reading the newest {cap}.")
+                uids = uids[-cap:]
+            for uid in uids:
+                status, parts = conn.uid("FETCH", uid, "(BODY.PEEK[])")
+                if status != "OK" or not parts:
+                    raise ImapReadError(f"IMAP couldn't fetch a message ({status}).")
+                raw = next((p[1] for p in parts if isinstance(p, tuple) and len(p) > 1), None)
+                if raw is None:
                     continue
-                parsed = self._parse_rfc822(parts[0][1])
+                parsed = self._parse_rfc822(raw)
                 if parsed:
                     out.append(parsed)
         finally:
@@ -229,7 +254,7 @@ class SmtpImapProvider(MailProvider):
             in_reply_to=str(msg.get("In-Reply-To", "")).strip(),
             thread_ref=str(msg.get("In-Reply-To", "")).strip(),
             date=str(msg.get("Date", "")),
-            is_bounce=looks_like_bounce(from_email, subject),
+            is_bounce=looks_like_bounce(from_email, subject, body),
             # Hosted H7: what tells an automatic reply from a person's.
             headers={name.lower(): str(msg.get(name, "")) for name in _AUTO_REPLY_HEADERS
                      if msg.get(name)},

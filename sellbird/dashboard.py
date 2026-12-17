@@ -3167,7 +3167,8 @@ async def sending_toggle(action: str, request: Request):
             await state.set_setting("sending_paused", "paused from dashboard")
         else:
             await state.set_setting("sending_paused", "")
-            await state.set_setting("bounce_count", "0")
+            from sellbird.agents.handler import reset_bounce_window
+            await reset_bounce_window(state)
         return {"success": True}
     except Exception as e:
         return JSONResponse({"success": False, "message": str(e)}, status_code=500)

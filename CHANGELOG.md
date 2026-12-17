@@ -17,6 +17,51 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **"Not interested" is no longer read as interested.** When the reply
+  classifier answered "Not interested" or "not-interested" instead of
+  `not_interested`, the label was matched as a substring and came out as
+  `interested`, so a cheerful answer was drafted to someone who said no.
+  Spaces and hyphens now become underscores first, and the longest label wins.
+
+- **IMAP reads replies the user already opened, and opens none itself.** The
+  SMTP/IMAP inbox searched only unread mail and fetched it in a way that marks
+  it read. A reply read on a phone first was never seen (its follow-ups kept
+  going, an opt-out was missed), and one left for later while the model was
+  down was already marked read. It now reads the last 7 days with
+  `BODY.PEEK[]` in a read-only inbox, and skips what was processed.
+
+- **A reply from another address in the thread is no longer dropped.** An
+  assistant, a colleague or the same person from another address answering
+  the email logged "No prospect found": their follow-ups kept going and an
+  opt-out was ignored. The thread (`In-Reply-To`, or the provider's thread) now
+  finds the person Sellbird wrote to: the sequence stops, an opt-out suppresses
+  both addresses, and anything else goes to you. Sellbird never drafts an
+  answer to an address it didn't write to.
+
+- **A delivery delay is not a bounce.** Gmail's "Delivery Status Notification
+  (Delay)" and "Delivery incomplete", Microsoft's "Delivery delayed" and other
+  "still being retried" notices marked a working address invalid, suppressed
+  it for good and counted toward the bounce kill switch. They are now
+  ignored; a permanent failure (`Action: failed`, a `5.x.x` status) still
+  counts, even when it mentions an earlier delay.
+
+- **The bounce kill switch judges recent sending.** The rate divided lifetime
+  bounces by lifetime sends, so after 1,000 good sends a bad new list needed
+  more than 50 bounces to trip it. It now counts the last 7 days, or since
+  sending was last resumed, whichever is shorter.
+
+- **Export leaves out the never-email list.** An address or domain added
+  with `sellbird suppressions` or on the dashboard didn't change the
+  prospect's row, so it still appeared in the "deliverable" CSV. The outreach
+  export now checks the suppression list too (`--all` still shows everyone).
+
+- **Cold email carries a List-Unsubscribe header.** Gmail and SMTP inboxes
+  now add `List-Unsubscribe: <mailto:you?subject=unsubscribe>` to sequence
+  emails, so mail clients show an Unsubscribe button, and the email that
+  button sends (subject "unsubscribe", often with no body) is honoured as an
+  opt-out. An extension's own List-Unsubscribe still wins; Microsoft Graph,
+  which can't carry custom headers, sends without it.
+
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All
