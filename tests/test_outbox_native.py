@@ -175,6 +175,27 @@ def test_bounce_detection():
     assert not looks_like_bounce("jane@acme.com", "Re: your note")
 
 
+def test_dmarc_and_tls_reports_are_not_bounces():
+    # Aggregate reports about the sending domain often come from a
+    # postmaster-style address, but no email of ours failed: counting them
+    # pushes the bounce rate toward the kill switch.
+    assert not looks_like_bounce(
+        "postmaster@example.net",
+        "Dmarc Aggregate Report Domain: {example.com} Submitter: example.net",
+    )
+    assert not looks_like_bounce(
+        "noreply-dmarc-support@example.net",
+        "Report domain: example.com Submitter: example.net Report-ID: 123",
+    )
+    assert not looks_like_bounce(
+        "postmaster@example.org",
+        "Report Domain: example.com Submitter: example.org Report-ID: <x@example.org>",
+    )
+    assert not looks_like_bounce("dmarc-reports@example.org", "DMARC report for example.com")
+    # A real bounce that merely mentions a report is still a bounce.
+    assert looks_like_bounce("mailer-daemon@example.net", "Undeliverable: weekly report")
+
+
 # ── staging ──
 
 

@@ -176,10 +176,19 @@ def strip_quoted_reply(body: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", kept)
 
 
+# DMARC and TLS aggregate reports about the sending domain. They often come
+# from a postmaster address, but they aren't about an email of ours failing.
+_DOMAIN_REPORT = re.compile(r"\bdmarc\b|report[ -]domain:", re.IGNORECASE)
+
+
 def looks_like_bounce(from_email: str, subject: str) -> bool:
     f = (from_email or "").lower()
     s = (subject or "").lower()
-    return any(m in f for m in BOUNCE_SENDERS) or any(m in s for m in BOUNCE_SUBJECTS)
+    if any(m in s for m in BOUNCE_SUBJECTS):
+        return True
+    if _DOMAIN_REPORT.search(s) or "dmarc" in f:
+        return False
+    return any(m in f for m in BOUNCE_SENDERS)
 
 
 # Bounce wording that means the whole domain can't take mail: its server
