@@ -18,6 +18,7 @@ import email
 import email.policy
 import imaplib
 import logging
+import time
 from dataclasses import asdict, dataclass, field
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid, parseaddr
@@ -160,7 +161,49 @@ class SmtpImapProvider(MailProvider):
             logger.error(f"SMTP send failed to {to_email}: {e}")
             return SendResult(ok=False, error=str(e)[:300],
                               uncertain=not isinstance(e, _DEFINITE_SMTP_ERRORS))
+        # An SMTP server doesn't keep a copy of what it relays: mail apps file
+        # one in Sent themselves. Do the same, so the mailbox shows what went
+        # out. Best effort: the email is already sent, so a failure here only
+        # logs and never changes the result.
+        try:
+            await asyncio.to_thread(self._save_to_sent, msg)
+        except Exception as e:
+            logger.warning(f"Sent to {to_email}, but couldn't file a copy in Sent: {e}")
         return SendResult(ok=True, message_id=message_id, thread_ref=message_id)
+
+    _SENT_NAMES = ("Sent", "Sent Items", "Sent Messages", "INBOX.Sent", "Gesendete Objekte")
+
+    def _save_to_sent(self, msg: EmailMessage) -> None:
+        """File a copy of a sent email in the mailbox's Sent folder over IMAP."""
+        if not (self.imap_host and self.imap_user and self.imap_pass):
+            return
+        conn = imaplib.IMAP4_SSL(self.imap_host, self.imap_port)
+        try:
+            conn.login(self.imap_user, self.imap_pass)
+            folder = ""
+            status, rows = conn.list()
+            names = []
+            for row in rows or []:
+                line = row.decode(errors="replace") if isinstance(row, bytes) else str(row)
+                name = line.rsplit(' "/" ', 1)[-1].rsplit(' "." ', 1)[-1].strip()
+                names.append(name)
+                if "\\Sent" in line and not folder:
+                    folder = name
+            if not folder:
+                folder = next((n for n in names if n.strip('"') in self._SENT_NAMES), "")
+            if not folder:
+                raise RuntimeError("no Sent folder found")
+            if not folder.startswith('"'):
+                folder = f'"{folder}"'
+            status, _ = conn.append(folder, "(\\Seen)", imaplib.Time2Internaldate(
+                time.time()), msg.as_bytes())
+            if status != "OK":
+                raise RuntimeError(f"IMAP append returned {status}")
+        finally:
+            try:
+                conn.logout()
+            except Exception:
+                pass
 
     async def get_replies(self, limit: int = 50) -> list[InboundMessage]:
         loop = asyncio.get_event_loop()

@@ -9,6 +9,12 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **SMTP sends land in your Sent folder.** An SMTP server relays mail
+  without keeping a copy, so email Sellbird sent over SMTP never showed up in
+  the mailbox's Sent folder. After each successful send it now files a copy
+  there over IMAP, marked read: the folder flagged `\Sent`, else one named
+  Sent, Sent Items or Sent Messages. Filing is best effort: if IMAP fails the
+  send still counts and the log says the copy wasn't filed.
 - **OpenStreetMap finds restaurants and cafes.** The free source had no
   food-and-drink categories, so an ICP of restaurants or cafes stopped with
   "OpenStreetMap has no category". `restaurant`, `cafe` and `coffee` now map
