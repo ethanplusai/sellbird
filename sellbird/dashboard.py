@@ -2138,13 +2138,6 @@ def _agent_name() -> str:
         return "Your agent"
 
 
-def _parse_ts(value) -> datetime | None:
-    try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).replace(tzinfo=None)
-    except (TypeError, ValueError):
-        return None
-
-
 @app.get("/api/agent/report")
 async def agent_report(limit: int = 12):
     """What the agent did and where things stand, for the answer line, the
