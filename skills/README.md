@@ -53,6 +53,10 @@ These are created by `sellbird train <url>` and are specific to your product:
 - **`product_knowledge.md`** — Features, benefits, pricing, use cases, pain points, buying triggers
 - **`competitive_intel.md`** — Battle cards for each competitor, differentiation angles, migration paths
 
+## As a Claude Code plugin
+
+The playbooks above also ship as the `sellbird-sfa-skills` plugin in `plugins/sellbirdSFA-skills/`, together with four workflow skills (daily brief, pipeline review, outbox review, account plan). After editing a playbook here, run `python scripts/build_sfa_plugin.py` to update the plugin. See `plugins/sellbirdSFA-skills/README.md`.
+
 ## Adding or Editing Skills
 
 1. Edit any `.md` file in this directory

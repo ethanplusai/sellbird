@@ -1,0 +1,16 @@
+{
+  "name": "sellbird",
+  "owner": {
+    "name": "Mazharul Islam"
+  },
+  "metadata": {
+    "description": "Sellbird plugins for Claude Code: sales force automation skills on top of the Sellbird outreach platform."
+  },
+  "plugins": [
+    {
+      "name": "sellbird-sfa-skills",
+      "source": "./plugins/sellbirdSFA-skills",
+      "description": "Sales force automation skills for Sellbird: daily brief, pipeline review, draft fact-checking, account plans and the full Sellbird sales playbook library."
+    }
+  ]
+}

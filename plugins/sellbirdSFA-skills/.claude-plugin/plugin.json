@@ -1,0 +1,12 @@
+{
+  "name": "sellbird-sfa-skills",
+  "version": "0.1.0",
+  "description": "Sales force automation skills for Sellbird: daily brief, pipeline review, draft fact-checking and account plans, plus Sellbird's prospecting, qualification, cold email, objection and offer playbooks.",
+  "author": {
+    "name": "Mazharul Islam"
+  },
+  "homepage": "https://github.com/mazharulislam181/sellbird",
+  "repository": "https://github.com/mazharulislam181/sellbird",
+  "license": "AGPL-3.0",
+  "keywords": ["sales", "sfa", "outbound", "cold-email", "pipeline", "sellbird"]
+}
