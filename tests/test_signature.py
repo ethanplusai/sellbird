@@ -246,9 +246,9 @@ async def test_outbox_holds_while_the_logo_is_unusable(tmp_path, logo, monkeypat
     from tests.test_outbox_native import Cfg, FakeProvider, _now_iso, make_sender, seed_prospect
     state = StateManager(str(tmp_path / "state.db"))
     await state.init_db()
-    pid = await seed_prospect(state)
+    pid = await seed_prospect(state, email="jane@acme.example")
     item = await state.add_outbox_item(
-        prospect_id=pid, to_email="jane@acme.com", subject="hello", body="Hi Jane.",
+        prospect_id=pid, to_email="jane@acme.example", subject="hello", body="Hi Jane.",
         send_at=_now_iso(), status="approved", campaign_id="c1", step=1,
     )
     provider = FakeProvider()
@@ -265,7 +265,7 @@ async def test_outbox_holds_while_the_logo_is_unusable(tmp_path, logo, monkeypat
 
     monkeypatch.setattr(Cfg.channels.email, "signature", SignatureConfig(logo=str(logo)))
     await sender._drain_due()
-    assert [s["to"] for s in provider.sent] == ["jane@acme.com"]
+    assert [s["to"] for s in provider.sent] == ["jane@acme.example"]
 
 
 def test_an_unusable_logo_is_explained_on_today():
@@ -303,9 +303,9 @@ async def test_a_logo_that_breaks_mid_drain_leaves_email_waiting_not_failed(tmp_
     from tests.test_outbox_native import FakeProvider, _now_iso, make_sender, seed_prospect
     state = StateManager(str(tmp_path / "state.db"))
     await state.init_db()
-    pid = await seed_prospect(state)
+    pid = await seed_prospect(state, email="jane@acme.example")
     await state.add_outbox_item(
-        prospect_id=pid, to_email="jane@acme.com", subject="hello", body="Hi Jane.",
+        prospect_id=pid, to_email="jane@acme.example", subject="hello", body="Hi Jane.",
         send_at=_now_iso(), status="approved", campaign_id="c1", step=1,
     )
     provider = FakeProvider()
@@ -350,9 +350,9 @@ async def test_sender_tells_an_smtp_provider_the_step(tmp_path):
     from tests.test_outbox_native import FakeProvider, _now_iso, make_sender, seed_prospect
     state = StateManager(str(tmp_path / "state.db"))
     await state.init_db()
-    pid = await seed_prospect(state)
+    pid = await seed_prospect(state, email="jane@acme.example")
     await state.add_outbox_item(
-        prospect_id=pid, to_email="jane@acme.com", subject="hello", body="Hi Jane.",
+        prospect_id=pid, to_email="jane@acme.example", subject="hello", body="Hi Jane.",
         send_at=_now_iso(), status="approved", campaign_id="c1", step=1,
     )
     provider = FakeProvider()

@@ -17,7 +17,7 @@ def test_fetch_leaves_mail_unread(monkeypatch):
         def fetch(self, msg_id, what):
             if "PEEK" not in what:  # what a real server does
                 seen.add(msg_id)
-            return "OK", [(b"1", b"From: a@b.com\r\nMessage-ID: <1@b>\r\nSubject: Hi\r\n\r\nHello")]
+            return "OK", [(b"1", b"From: a@example.com\r\nMessage-ID: <1@example.com>\r\nSubject: Hi\r\n\r\nHello")]
 
     monkeypatch.setattr(smtp_mail.imaplib, "IMAP4_SSL", Conn)
     provider = smtp_mail.SmtpImapProvider.__new__(smtp_mail.SmtpImapProvider)
@@ -25,6 +25,6 @@ def test_fetch_leaves_mail_unread(monkeypatch):
         imap_host="h", imap_port=993, imap_user="u", imap_pass="p")))
 
     first = provider._fetch_unseen(50)
-    assert [m.from_email for m in first] == ["a@b.com"]
+    assert [m.from_email for m in first] == ["a@example.com"]
     assert first[0].body.strip() == "Hello"
     assert not seen
