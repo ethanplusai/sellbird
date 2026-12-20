@@ -14,8 +14,18 @@ minor versions can still change behaviour.
   "OpenStreetMap has no category". `restaurant`, `cafe` and `coffee` now map
   to `amenity=restaurant` and `amenity=cafe`, along with the Turkish
   `restoran`, `lokanta`, `meyhane` (restaurants and bars) and `kafe`.
+- **A different picture for each campaign email.** Over SMTP,
+  `channels.email.signature.pictures` swaps the logo for a step of the
+  sequence (`1` is the first email), with its own `alt`. Unlisted steps and
+  replies keep `logo`.
+- **`sellbird import` reads an `industry` column**, so the Writer knows what
+  kind of business each imported person runs.
 
 ### Fixed
+
+- **Reading replies over SMTP/IMAP leaves your mail unread.** Sellbird
+  marked every new message as read when it fetched it, so mail in an inbox
+  you also read yourself looked already seen. It now only peeks.
 
 - **Your own website no longer counts as a mention.** Web search leaves out
   your sending domain and `channels.email.link_domains`, and TinyFish results
