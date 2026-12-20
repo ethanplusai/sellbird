@@ -58,3 +58,6 @@ sellbird.yaml.*
 harvey.local.yaml
 harvey.local.yaml.*
 harvey.yaml.*
+
+# Packaged Claude Code plugins (built for upload, not source)
+*.plugin
