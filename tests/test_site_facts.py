@@ -15,7 +15,7 @@ from sellbird.config import ComplianceConfig
 from sellbird.models.company import Company
 from sellbird.models.prospect import Prospect
 from sellbird.signals import seed_signal_catalog
-from sellbird.site_facts import HEADER, STALE_DAYS, THIN_PAGES, site_facts
+from sellbird.site_facts import HEADER, PAGES_COUNTED, STALE_DAYS, THIN_PAGES, site_facts
 from sellbird.state import StateManager
 
 
@@ -32,7 +32,8 @@ async def company_with(state, **signals):
     cid = await state.add_company(Company(name="Acme", domain="acme.example"))
     for code, value in signals.items():
         await state.add_observation(
-            company_id=cid, signal_code=code, collector="profile", value_num=value)
+            company_id=cid, signal_code=code, collector="profile", value_num=value,
+            value_text=f"{value} {PAGES_COUNTED}" if code == "SITE_PAGE_COUNT" else "")
     return cid
 
 
@@ -82,6 +83,14 @@ async def test_a_site_counts_as_stale_only_after_months(state, age, shown):
 async def test_only_a_very_small_site_is_called_small(state, pages, shown):
     cid = await company_with(state, SITE_PAGE_COUNT=pages)
     assert bool(await site_facts(state, cid)) is shown
+
+
+@pytest.mark.asyncio
+async def test_a_count_from_before_indexes_were_followed_is_not_claimed(state):
+    cid = await company_with(state)
+    await state.add_observation(
+        company_id=cid, signal_code="SITE_PAGE_COUNT", collector="profile", value_num=2)
+    assert await site_facts(state, cid) == []
 
 
 @pytest.mark.asyncio

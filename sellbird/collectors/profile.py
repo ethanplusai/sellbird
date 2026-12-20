@@ -21,6 +21,7 @@ from urllib.parse import urljoin, urlparse
 import httpx
 
 from sellbird.public_http import public_http_client
+from sellbird.site_facts import PAGES_COUNTED
 from sellbird.startups import funding_text
 
 from sellbird.collectors.ats import detect_board, matching_roles, read_board, role_keywords
@@ -125,6 +126,8 @@ _CAREERS_ANCHOR = re.compile(r"^(careers?|jobs|join us|join (our|the) team|we['�
 # Roles recorded per company from a board. The first few say it; twenty rows
 # of "Account Executive, <city>" don't say more.
 MAX_BOARD_ROLES = 5
+# Sitemap files read for one site, the index included.
+MAX_SITEMAPS = 20
 CONTACT_PATHS = ("/contact", "/contact-us", "/get-a-quote", "/free-estimate",
                  "/request-estimate", "/quote")
 
@@ -892,6 +895,38 @@ class ProfileCollector:
             return ""
         return resp.text
 
+    async def _read_sitemap(self, url: str, domain: str) -> tuple[set[str], list[str]] | None:
+        """(page URLs, lastmod dates) of a sitemap, following sitemap indexes.
+
+        None when any part can't be read: a file that fails to load or parse
+        (gzipped, cut short, a soft 404), a child on another site, or more
+        than MAX_SITEMAPS files. A partial count would understate the site.
+        """
+        own = domain.lower().removeprefix("www.")
+        queue, seen = [url], {url}
+        pages: set[str] = set()
+        dates: list[str] = []
+        for current in queue:           # grows as indexes name their children
+            body = re.sub(r"(?s)<!--.*?-->", "", await self._get(current))
+            root = re.search(r"<(urlset|sitemapindex)[\s>]", body)
+            if not root or f"</{root.group(1)}>" not in body:
+                return None
+            locs = [html_unescape(loc.strip()) for loc in re.findall(
+                r"<loc>\s*(?:<!\[CDATA\[)?([^<\]]+?)(?:\]\]>)?\s*</loc>", body)]
+            dates += re.findall(r"<lastmod>\s*(\d{4}-\d{2}-\d{2})", body)
+            if root.group(1) == "urlset":
+                pages.update(locs)
+                continue
+            for child in locs:
+                if child in seen:
+                    continue
+                host = (urlparse(child).hostname or "").removeprefix("www.")
+                if host != own or len(seen) >= MAX_SITEMAPS:
+                    return None
+                seen.add(child)
+                queue.append(child)
+        return pages, dates
+
     async def _resolve_site(self, domain: str) -> tuple[str, str]:
         """Return (working base url, homepage html), or ("", "") if none work.
 
@@ -1252,24 +1287,25 @@ class ProfileCollector:
             add("BLOCKS_AI_CRAWLERS", num=1 if blocked else 0,
                 url=f"{site}/robots.txt")
 
-        # sitemap.xml → size + content freshness
+        # sitemap.xml → size + content freshness. Both are said to the
+        # company, so neither is recorded unless every file was read.
         if self.wants("SITE_PAGE_COUNT") or self.wants("BLOG_STALE"):
-            sm = await self._get(f"{site}/sitemap.xml")
-            if sm:
-                locs = re.findall(r"<loc>\s*([^<]+)\s*</loc>", sm)
-                if self.wants("SITE_PAGE_COUNT") and locs:
-                    add("SITE_PAGE_COUNT", num=len(locs), url=f"{site}/sitemap.xml")
-                if self.wants("BLOG_STALE"):
-                    dates = re.findall(r"<lastmod>\s*(\d{4}-\d{2}-\d{2})", sm)
-                    if dates:
-                        newest = max(dates)
-                        try:
-                            age = (datetime.now(timezone.utc).date()
-                                   - datetime.strptime(newest, "%Y-%m-%d").date()).days
-                            add("BLOG_STALE", num=age, text=f"newest content {newest}",
-                                url=f"{site}/sitemap.xml")
-                        except ValueError:
-                            pass
+            url = f"{site}/sitemap.xml"
+            read = await self._read_sitemap(url, domain)
+            if read:
+                pages, dates = read
+                if pages:
+                    add("SITE_PAGE_COUNT", num=len(pages),
+                        text=f"{len(pages)} {PAGES_COUNTED}", url=url)
+                if self.wants("BLOG_STALE") and dates:
+                    newest = max(dates)
+                    try:
+                        age = (datetime.now(timezone.utc).date()
+                               - datetime.strptime(newest, "%Y-%m-%d").date()).days
+                        add("BLOG_STALE", num=age, text=f"newest content {newest}",
+                            url=url)
+                    except ValueError:
+                        pass
 
         # contact form — reaches the business without needing an email at all
         if self.wants("CONTACT_FORM_URL"):

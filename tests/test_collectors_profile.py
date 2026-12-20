@@ -7,10 +7,11 @@ import tempfile
 import pytest
 import pytest_asyncio
 
-from sellbird.collectors.profile import ProfileCollector, title_looks_like_role, _strip_code
+from sellbird.collectors.profile import MAX_SITEMAPS, ProfileCollector, title_looks_like_role, _strip_code
 from sellbird.models.company import Company
 from sellbird.models.prospect import Prospect
 from sellbird.signals import SIGNAL_CATALOG, seed_signal_catalog
+from sellbird.site_facts import PAGES_COUNTED
 from sellbird.state import StateManager
 
 
@@ -289,3 +290,75 @@ async def test_profile_uses_homepage_brand_over_service_location_title(
         await c.run([{"id": cid, "name": current, "domain": domain}])
     assert (await state.get_company_by_domain(domain)).name == brand
     assert (await state.get_prospect(pid)).company == brand
+
+
+# ── sitemaps: pages, not files ──
+
+
+def urlset(*paths, lastmod=""):
+    date = f"<lastmod>{lastmod}</lastmod>" if lastmod else ""
+    urls = "".join(f"<url><loc>https://acme.example{p}</loc>{date}</url>" for p in paths)
+    return f'<?xml version="1.0"?><urlset xmlns="x">{urls}</urlset>'
+
+
+def index(*children):
+    maps = "".join(f"<sitemap><loc>{c}</loc></sitemap>" for c in children)
+    return f'<?xml version="1.0"?><sitemapindex xmlns="x">{maps}</sitemapindex>'
+
+
+ROOT = "https://acme.example/sitemap.xml"
+ONE = "https://acme.example/one.xml"
+TWO = "https://www.acme.example/two.xml"
+
+
+async def read_sitemap(files):
+    c = collector()
+
+    async def fake_get(url):
+        return files.get(url, "")
+
+    c._get = fake_get
+    return await c._read_sitemap(ROOT, "acme.example")
+
+
+@pytest.mark.asyncio
+async def test_a_sitemap_index_counts_the_pages_in_its_children():
+    nested = "https://acme.example/nested.xml"
+    pages, dates = await read_sitemap({
+        ROOT: index(ONE, nested),
+        nested: index(TWO),
+        ONE: urlset("/", "/a", "/b", lastmod="2026-01-02"),
+        TWO: urlset("/b", "/c", "/d"),
+    })
+    assert len(pages) == 5 and max(dates) == "2026-01-02"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("files", [
+    {ROOT: index(ONE, TWO), ONE: urlset("/")},                    # child missing
+    {ROOT: index(ONE), ONE: "<html>Not found</html>"},            # soft 404
+    {ROOT: index(ONE), ONE: urlset("/", "/a")[:-12]},             # cut short
+    {ROOT: index("https://elsewhere.example/s.xml")},             # another site
+    {ROOT: index(*[f"https://acme.example/{i}.xml" for i in range(MAX_SITEMAPS)]),
+     **{f"https://acme.example/{i}.xml": urlset(f"/{i}") for i in range(MAX_SITEMAPS)}},
+])
+async def test_a_sitemap_not_read_in_full_gives_no_count(files):
+    assert await read_sitemap(files) is None
+
+
+@pytest.mark.asyncio
+async def test_profiling_records_the_page_count_of_an_index(state):
+    await seed_signal_catalog(state)
+    cid = await state.add_company(Company(name="Acme", domain="acme.example"))
+    files = {"https://acme.example": "<html><body>Acme</body></html>",
+             ROOT: index(ONE), ONE: urlset("/", "/a", "/b")}
+    c = ProfileCollector(state, confirmed={"SITE_PAGE_COUNT"})
+
+    async def fake_get(url):
+        return files.get(url, "")
+
+    c._get = fake_get
+    rows = await c.profile_company(cid, "acme.example")
+    counts = [r for r in rows if r["signal_code"] == "SITE_PAGE_COUNT"]
+    assert [r["value_num"] for r in counts] == [3]
+    assert counts[0]["value_text"].endswith(PAGES_COUNTED)
