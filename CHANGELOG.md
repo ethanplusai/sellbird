@@ -17,6 +17,7 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **Set up, Get started: a finished step stays on screen until you reload.** "I use another service", "Use the free ones" and connecting TrulyInbox saved the choice but redrew only the steps on Today. They now redraw the list you are looking at.
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All
