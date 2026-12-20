@@ -17,6 +17,10 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **Your own website no longer counts as a mention.** Web search leaves out
+  your sending domain and `channels.email.link_domains`, and TinyFish results
+  must contain the exact name you watch. `mentions.ignore_domains` hides other
+  sites you run, without letting emails link to them.
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All

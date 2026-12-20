@@ -175,6 +175,7 @@ compliance:
 # mentions:
 #   sources: [hackernews, news, reddit, youtube, web]
 #   check_every_hours: 6
+#   ignore_domains: [my-other-site.example]   # pages there are not mentions
 
 # Tell another tool about every reply, new lead, booking and stage change.
 # Each request is signed with the secret in .env. See docs/events.md.

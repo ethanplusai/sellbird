@@ -79,3 +79,4 @@ Under `mentions:` in the config file Sellbird reads.
 | `check_every_hours` | `6` | How often the running engine checks |
 | `lookback_days` | `7` | How far back a check reaches |
 | `max_per_search` | `10` | The most results kept per term per source in one check |
+| `ignore_domains` | `[]` | Sites whose pages are never a mention, such as another site you run. Your sending domain and `channels.email.link_domains` are always left out |

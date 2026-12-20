@@ -893,6 +893,9 @@ class MentionsConfig(BaseModel):
     lookback_days: int = Field(default=7, ge=1, le=30)
     # The most results kept per term per source in one check.
     max_per_search: int = Field(default=10, ge=1, le=50)
+    # Sites whose pages are never a mention, such as another site you run.
+    # Unlike channels.email.link_domains, this does not let emails link there.
+    ignore_domains: list[str] = []
 
 
 class WebhookConfig(BaseModel):
