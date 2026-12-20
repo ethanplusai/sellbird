@@ -1103,10 +1103,17 @@ function recommendHtml(c) {
     (any && c.disclosure ? '<p class="rec-note">' + escHtml(c.disclosure) + '</p>' : '') + '</div>';
 }
 
+// The steps are drawn twice: on Today and under Set up, Get started. A step
+// finished from either one has to redraw the one you are looking at.
+function refreshSetupSteps() {
+  loadSetupStatus();
+  if (currentTab === 'setup') loadSetup();
+}
+
 async function useFreeFinding() {
   const res = await api('/api/finding-choice', {method: 'POST'});
   if (res && res.success) showToast('Using the free sources. You can add a paid one any time.', 'success');
-  loadSetupStatus();
+  refreshSetupSteps();
 }
 
 let _recommended = null;
@@ -1152,7 +1159,7 @@ async function connectTrulyInbox() {
   if (data && data.success) {
     input.value = '';
     showToast(data.message || 'TrulyInbox connected', 'success');
-    loadSetupStatus();
+    refreshSetupSteps();
   } else {
     showToast((data && data.message) || 'Could not connect TrulyInbox', 'error');
   }
@@ -1160,7 +1167,7 @@ async function connectTrulyInbox() {
 
 async function useOtherWarmup() {
   const data = await api('/api/trulyinbox/other', {method: 'POST'});
-  if (data && data.success) loadSetupStatus();
+  if (data && data.success) refreshSetupSteps();
 }
 
 // ── Signals: Sellbird proposes, you confirm ──
