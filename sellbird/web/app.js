@@ -3072,6 +3072,66 @@ async function approveCampaign(i) {
   loadCampaigns();
 }
 
+// «Find prospects»: new people for this campaign, found by a planner, the Scout
+// and two judges that must both agree. Their first emails wait for approval.
+let _findIndex = -1, _find = {}, _findPoll = null;
+
+function campaignFindBtn(c, i) {
+  if (c.status !== 'draft' && c.status !== 'active') return '';
+  const busy = _find[c.id] && _find[c.id].running;
+  return '<button class="btn btn-secondary btn-sm"' + (busy ? ' disabled' : '') +
+    ' onclick="event.preventDefault();openFind(' + i + ')">' + (busy ? 'Finding…' : 'Find prospects') + '</button>';
+}
+
+function campaignFindLine(c) {
+  const f = _find[c.id];
+  if (!f) return '';
+  const p = f.progress || {}, r = f.report;
+  if (f.running) return '<p class="ask" style="margin:8px 0 0">Finding prospects: ' + escHtml(p.phase || 'starting') +
+    ', ' + (p.found || 0) + ' of ' + (p.wanted || '?') + ' found, ' + (p.checked || 0) + ' companies checked.</p>';
+  if (!r) return '';
+  const why = {done: '', exhausted: ' The searches ran out; try a broader description.',
+    brain: ' The AI did not answer; try again later.', failed: ' The search failed.'}[r.stopped] || '';
+  return '<p class="ask" style="margin:8px 0 0">Last search: ' + (r.found || 0) + ' of ' + (r.wanted || 0) +
+    ' found from ' + (r.checked || 0) + ' companies' + ((r.rejected || []).length ? ', ' + r.rejected.length + ' rejected by the judges' : '') +
+    '.' + why + (r.found ? ' Their first emails are in Waiting for you.' : '') + '</p>';
+}
+
+function openFind(i) {
+  const c = _campaigns[i];
+  if (!c) return;
+  _findIndex = i;
+  document.getElementById('find-campaign').textContent = c.name || 'Untitled Campaign';
+  document.getElementById('find-dialog').showModal();
+}
+
+async function startFind() {
+  const c = _campaigns[_findIndex];
+  if (!c) return;
+  const v = id => document.getElementById(id).value.trim();
+  const r = await api('/api/campaigns/' + encodeURIComponent(c.id) + '/find-prospects', {method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({count: Number(v('fd-count')), language: v('fd-language'),
+      country: v('fd-country'), description: v('fd-description')})});
+  if (!r || !r.success) { showToast((r && r.message) || 'Could not reach Sellbird. Try again.', 'error'); return; }
+  document.getElementById('find-dialog').close();
+  showToast('Looking for ' + r.wanted + ' prospect' + (r.wanted === 1 ? '' : 's') + '. This takes a few minutes.', 'success');
+  _find[c.id] = {running: true, progress: {phase: 'starting', found: 0, wanted: r.wanted}};
+  watchFind(c.id);
+  loadCampaigns();
+}
+
+function watchFind(id) {
+  if (_findPoll) clearInterval(_findPoll);
+  _findPoll = setInterval(async () => {
+    const s = await api('/api/campaigns/' + encodeURIComponent(id) + '/find-prospects');
+    if (!s) return;
+    _find[id] = s;
+    if (!s.running) { clearInterval(_findPoll); _findPoll = null; }
+    loadCampaigns();
+  }, 4000);
+}
+
 // «No follow-ups»: only the first email; turning it on cancels the follow-ups not yet sent.
 function campaignFollowUpsToggle(c, i) {
   return '<label class="muted" style="display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;margin:8px 0">' +
@@ -3233,11 +3293,11 @@ async function loadCampaigns() {
     // each card folds on its header: the list reads at a glance, a campaign opens on demand
     html += '<div class="campaign-card"><details data-fold="c-' + escHtml(String(c.id)) + '"><summary style="list-style:none;cursor:pointer" title="Fold or unfold this campaign"><div class="campaign-top">' +
       '<div class="campaign-title"><h3 class="fold-head">' + icon('chevron', 'fold-arrow') + '<span>' + escHtml(c.name || 'Untitled Campaign') + '</span></h3>' +
-        '<div class="campaign-actions">' + campaignApproveBtn(c, i) + campaignToggleBtn(c, i) +
+        '<div class="campaign-actions">' + campaignApproveBtn(c, i) + campaignFindBtn(c, i) + campaignToggleBtn(c, i) +
         '<button class="btn btn-ghost btn-sm" onclick="event.preventDefault();fbCampaign(' + i + ')">Feedback</button></div></div>' +
       '<div class="meta">' + badge(c.status) + '<span>' + pc + ' prospect' + (pc !== 1 ? 's' : '') + '</span>' +
         '<span>' + (c.sequence || []).length + ' emails</span><span>Created ' + relTime(c.created_at) + '</span></div>' +
-      campaignProgress(c) + '</div></summary>' +
+      campaignProgress(c) + campaignFindLine(c) + '</div></summary>' +
       '<div class="sequence">' + campaignRecipients(c) + campaignFollowUpsToggle(c, i) +
       (stepsHtml || '<p class="muted" style="font-size:13px;padding-top:16px">No email steps in this campaign.</p>') + '</div></details></div>';
   });

@@ -480,6 +480,21 @@
   <div id="inboxes-list"></div>
 </div>
 
+<dialog id="find-dialog" class="modal" aria-labelledby="find-dialog-title">
+  <form method="dialog" onsubmit="event.preventDefault();startFind()" style="display:grid;gap:8px;padding:0 var(--sp-5) var(--sp-5)">
+    <div class="modal-head" style="padding-left:0;padding-right:0"><div><h3 id="find-dialog-title">Find prospects</h3>
+      <div class="sub" id="find-campaign"></div></div></div>
+    <label>How many first emails <input id="fd-count" class="form-input" type="number" min="1" max="50" value="10" required></label>
+    <label>Language <input id="fd-language" class="form-input" list="fd-languages" maxlength="40" placeholder="Español" required></label>
+    <datalist id="fd-languages"><option>Español</option><option>English</option><option>Português</option><option>Français</option><option>Deutsch</option><option>Italiano</option></datalist>
+    <label>Country <input id="fd-country" class="form-input" list="fd-countries" maxlength="60" placeholder="España" required></label>
+    <datalist id="fd-countries"><option>España</option><option>México</option><option>Argentina</option><option>Colombia</option><option>Chile</option><option>Perú</option><option>United States</option><option>United Kingdom</option><option>Portugal</option><option>Brasil</option><option>France</option><option>Deutschland</option><option>Italia</option></datalist>
+    <label>What the companies are like <textarea id="fd-description" class="form-input" rows="4" maxlength="600" placeholder="e.g. Dental clinics with several chairs that still book by phone"></textarea></label>
+    <p class="ask" style="margin:0">A planner writes the searches, and two judges check every company on their own: one for fit with this campaign, one for country and language. Only companies both accept are used, one verified person each. Their first emails wait in Waiting for you; nothing is sent.</p>
+    <div><button class="btn btn-primary btn-sm" type="submit">Find</button>
+      <button class="btn btn-ghost btn-sm" type="button" onclick="document.getElementById('find-dialog').close()">Cancel</button></div>
+  </form>
+</dialog>
 <dialog id="inbox-dialog" class="modal" aria-labelledby="inbox-dialog-title"></dialog>
 
 <!-- Activity -->
