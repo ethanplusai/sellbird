@@ -213,6 +213,11 @@ def operator_timezone(config) -> str:
     return getattr(quiet, "timezone", "") or "UTC"
 
 
+class PictureConfig(BaseModel):
+    logo: str                 # the image file, same rules as SignatureConfig.logo
+    alt: str = ""
+
+
 class SignatureConfig(BaseModel):
     """A logo under every email (see sellbird/integrations/signature.py).
 
@@ -224,6 +229,9 @@ class SignatureConfig(BaseModel):
     width: int = 120          # display width in pixels
     alt: str = ""             # shown when images are off; empty → persona.company
     link: str = ""            # optional https:// address the logo opens
+    # A different picture for a campaign step (1 = first email), SMTP only.
+    # Steps not listed, and replies, carry ``logo`` as usual.
+    pictures: dict[int, PictureConfig] = Field(default_factory=dict)
     direction: str = "auto"   # "rtl" for Hebrew or Arabic email, "ltr", or "auto"
 
     @field_validator("logo", "alt", "link", mode="before")

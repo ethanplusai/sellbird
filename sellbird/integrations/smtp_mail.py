@@ -93,6 +93,7 @@ class SmtpSettings:
 class SmtpImapProvider(MailProvider):
     name = "smtp"
     carries_headers = True
+    carries_pictures = True
 
     def __init__(self, config, env, *, identity: MailIdentity | None = None,
                  smtp: SmtpSettings | None = None):
@@ -126,9 +127,10 @@ class SmtpImapProvider(MailProvider):
         thread_ref: str = "",
         in_reply_to: str = "",
         headers=(),
+        step: int | None = None,
     ) -> SendResult:
         try:
-            sig = load_signature(self.config)
+            sig = load_signature(self.config, step)
         except SignatureError as e:
             return SendResult(ok=False, error=f"signature: {e}"[:300])
         address = self.identity.address or self.smtp_user

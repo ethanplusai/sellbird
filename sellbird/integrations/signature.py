@@ -55,11 +55,13 @@ def _settings(config):
     return getattr(email, "signature", None)
 
 
-def load_signature(config) -> Signature | None:
-    """The configured signature, or None when there isn't one. Raises
+def load_signature(config, step: int | None = None) -> Signature | None:
+    """The configured signature, or None when there isn't one. ``step`` is the
+    campaign email's number, for a picture of its own. Raises
     SignatureError when there is one but its logo can't be used."""
     settings = _settings(config)
-    logo = (getattr(settings, "logo", "") or "").strip()
+    picture = (getattr(settings, "pictures", None) or {}).get(step) or settings
+    logo = (getattr(picture, "logo", "") or "").strip()
     if not logo:
         return None
     try:
@@ -94,7 +96,7 @@ def load_signature(config) -> Signature | None:
         content_id=f"logo-{hashlib.sha256(data).hexdigest()[:16]}",
         width=width,
         height=height,
-        alt=(getattr(settings, "alt", "") or company or "logo").strip(),
+        alt=(getattr(picture, "alt", "") or company or "logo").strip(),
         link=(getattr(settings, "link", "") or "").strip(),
         direction=(getattr(settings, "direction", "") or "auto").strip().lower(),
     )
@@ -104,7 +106,8 @@ def signature_problem(config) -> str:
     """Why the configured signature can't be used, or "" when it can (or
     when there's none)."""
     try:
-        load_signature(config)
+        for step in (None, *(getattr(_settings(config), "pictures", None) or {})):
+            load_signature(config, step)
     except SignatureError as e:
         return str(e)
     return ""

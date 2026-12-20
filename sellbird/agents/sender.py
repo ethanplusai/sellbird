@@ -1174,6 +1174,8 @@ class Sender:
                                                     error=f"held: {NO_HEADERS_HOLD}")
                 continue
             extra = {"headers": headers} if headers else {}
+            if item["kind"] == "sequence" and getattr(provider, "carries_pictures", False):
+                extra["step"] = int(item["step"])
             try:
                 result = await provider.send_email(
                     item["to_email"], item["subject"], body,
