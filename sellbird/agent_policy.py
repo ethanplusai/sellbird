@@ -55,6 +55,8 @@ AGENT_ROUTES: tuple[tuple[str, str], ...] = (
     ("POST", r"/api/inboxes/[^/]+/pause"), # one inbox; resuming is yours too
     ("POST", r"/api/campaigns/[^/]+/pause"),  # one campaign; resuming is yours too
     ("POST", r"/api/campaigns"),           # a draft; its email waits in the Outbox
+    # new people for one campaign; their first emails wait in the Outbox
+    ("POST", r"/api/campaigns/[^/]+/find-prospects"),
     ("GET", r"/api/calendar"),
     ("GET", r"/api/numbers"),
     ("GET", r"/api/agent/report"),              # what it did and where things stand; for its cards
@@ -76,6 +78,7 @@ AGENT_ROUTES: tuple[tuple[str, str], ...] = (
     ("GET", r"/api/recommended"),
     ("GET", r"/api/suite"),
     ("GET", r"/api/campaigns/[^/]+/report"),
+    ("GET", r"/api/campaigns/[^/]+/find-prospects"),
     ("POST", r"/api/pane/code"),                # a one-use sign-in link for its browser pane; never the token
     ("POST", r"/api/navigate"),                 # shows a page in a dashboard tab you have open; changes nothing
     ("POST", r"/api/navigate/pass"),            # a card's pass: it can only switch the page of an open tab
@@ -126,6 +129,7 @@ ROUTE_WORDS: tuple[tuple[str, str], ...] = (
     (r"/api/offer/propose", "Propose an offer for you to confirm"),
     (r"/api/inboxes/[^/]+/pause", "Pause one inbox"),
     (r"/api/campaigns/[^/]+/pause", "Pause one campaign"),
+    (r"/api/campaigns/[^/]+/find-prospects", "Find new prospects for one campaign, or read that search"),
     (r"/api/calendar", "Read the calendar"),
     (r"/api/numbers", "Read the numbers"),
     (r"/api/agent/report", "Read what it did and where things stand"),

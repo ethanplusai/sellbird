@@ -617,6 +617,28 @@ def build_server(client_factory: Callable[[], CoreClient] = default_client, *,
             "prospect_emails": prospect_emails or [], "prospect_ids": prospect_ids or []}))
 
     @server.tool()
+    async def prospects_find(campaign_id: str, count: int, language: str, country: str,
+                             description: str = "") -> dict:
+        """Find `count` (1-50) new prospects for one draft or active campaign, in the
+        background: a planner writes searches for that country and language and the
+        description, and two judges must both accept each company (fit with the
+        campaign; country and language). One verified person per company joins the
+        campaign, never someone already in People or on the never-email list. Their
+        first emails wait in the Outbox for the user to approve; nothing is sent.
+        Refused while autopilot is on. Check progress with prospects_find_status."""
+        return await guarded(lambda c: c.post(
+            f"/api/campaigns/{quote(campaign_id, safe='')}/find-prospects",
+            {"count": count, "language": language, "country": country,
+             "description": description}))
+
+    @server.tool()
+    async def prospects_find_status(campaign_id: str) -> dict:
+        """The running or last prospect search of one campaign: running, progress
+        (phase, found, wanted, checked) and, when done, the report (found, rejected
+        companies and why, the searches run, why it stopped)."""
+        return await read(f"/api/campaigns/{quote(campaign_id, safe='')}/find-prospects")
+
+    @server.tool()
     async def campaign_resume(campaign_id: str) -> dict:
         """Ask to resume one paused campaign. Resuming is the user's alone, so for
         an agent this is always refused: tell the user to click Resume on the

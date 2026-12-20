@@ -3421,6 +3421,92 @@ async def create_campaign(request: Request):
             "left_out": left_out, "imported": counts, "problems": problems[:20]}
 
 
+# One prospect hunt at a time: {"campaign_id", "task", "progress", "report"}.
+_hunt: dict = {}
+
+
+async def _hunt_require_approval() -> bool:
+    """Whether every email still waits for approval (autopilot off), read as the sender reads it."""
+    from sellbird.config import load_config
+    from sellbird.sending_mode import sync_sending_mode
+    config = load_config()
+    await sync_sending_mode(config, _state())
+    return bool(getattr(config.channels.email, "require_approval", True))
+
+
+def _make_hunt():
+    from sellbird.agents.prospect_hunt import ProspectHunt
+    from sellbird.agents.scout import Scout
+    from sellbird.brain import Brain
+    from sellbird.config import load_config, load_env
+    config, env, state = load_config(), load_env(), _state()
+    brain = Brain(state, config.brain)
+    return ProspectHunt(brain, state, Scout(brain, state, config, env))
+
+
+@app.post("/api/campaigns/{campaign_id}/find-prospects")
+async def find_prospects(campaign_id: str, request: Request):
+    """Find new prospects for this campaign in the background: {count, language,
+    country, description}. Their first emails wait in the Outbox for approval;
+    refused while autopilot is on, so nothing found here is sent unseen."""
+    from sellbird.agents.prospect_hunt import MAX_COUNT
+    try:
+        data = await request.json()
+    except Exception:
+        return _refuse("Send the search as JSON.", 400)
+    data = data if isinstance(data, dict) else {}
+    try:
+        count = int(data.get("count") or 0)
+    except (TypeError, ValueError):
+        count = 0
+    if not 1 <= count <= MAX_COUNT:
+        return _refuse(f"How many prospects: a number from 1 to {MAX_COUNT}.", 400)
+    rows = await query_db("SELECT id, status FROM campaigns WHERE id = ?", (campaign_id,))
+    if not rows:
+        return _refuse("unknown campaign", 404)
+    if rows[0]["status"] not in ("draft", "active"):
+        return _refuse("Resume this campaign before finding prospects for it.")
+    task = _hunt.get("task")
+    if task is not None and not task.done():
+        return _refuse("A prospect search is already running.")
+    if not await _hunt_require_approval():
+        return _refuse("Autopilot is on, so found prospects would be emailed without your "
+                       "approval. Switch sending to approval first.")
+    ask = {"count": count,
+           "language": str(data.get("language") or "").strip()[:40],
+           "country": str(data.get("country") or "").strip()[:60],
+           "description": str(data.get("description") or "").strip()[:600]}
+    hunt = _make_hunt()
+    _hunt.clear()
+    _hunt.update(campaign_id=campaign_id, progress={"phase": "starting", "found": 0,
+                                                    "wanted": count}, report=None)
+
+    def progress(p: dict):
+        _hunt["progress"] = p
+
+    async def go():
+        try:
+            report = await hunt.run(campaign_id, progress=progress, **ask)
+            _hunt["report"] = report.as_dict()
+        except Exception as exc:
+            logger.exception("prospect hunt failed")
+            _hunt["report"] = {"found": 0, "wanted": count, "stopped": "failed",
+                               "error": str(exc)[:200]}
+
+    _hunt["task"] = asyncio.create_task(go())
+    return {"success": True, "wanted": count}
+
+
+@app.get("/api/campaigns/{campaign_id}/find-prospects")
+async def find_prospects_status(campaign_id: str):
+    """The running or last prospect search of this campaign."""
+    if _hunt.get("campaign_id") != campaign_id:
+        return {"running": False, "progress": None, "report": None}
+    task = _hunt.get("task")
+    return {"running": task is not None and not task.done(),
+            "progress": _hunt.get("progress"), "report": _hunt.get("report")}
+
+
 @app.get("/api/campaigns")
 async def get_campaigns():
     rows = await query_db("SELECT * FROM campaigns ORDER BY created_at DESC LIMIT 100")
