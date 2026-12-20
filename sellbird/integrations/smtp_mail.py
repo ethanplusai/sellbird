@@ -10,7 +10,7 @@ a Google Workspace account with an app password, or self-hosted mail.
     SMTP_PASSWORD=        IMAP_PASSWORD=   (defaults to SMTP_PASSWORD)
 
 Sends as the configured persona (name + email). IMAP polling fetches
-UNSEEN inbox messages and marks them seen after retrieval.
+UNSEEN inbox messages and leaves them unread.
 """
 
 import asyncio
@@ -186,7 +186,9 @@ class SmtpImapProvider(MailProvider):
                 raise ImapReadError(f"IMAP search for new mail failed ({status}).")
             ids = data[0].split()[-limit:]
             for msg_id in ids:
-                status, parts = conn.fetch(msg_id, "(RFC822)")
+                # PEEK: people read this inbox too, so leave mail unread. The
+                # handler remembers what it has processed (mark_reply_processed).
+                status, parts = conn.fetch(msg_id, "(BODY.PEEK[])")
                 if status != "OK" or not parts or not isinstance(parts[0], tuple):
                     continue
                 parsed = self._parse_rfc822(parts[0][1])
