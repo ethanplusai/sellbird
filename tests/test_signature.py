@@ -246,9 +246,9 @@ async def test_outbox_holds_while_the_logo_is_unusable(tmp_path, logo, monkeypat
     from tests.test_outbox_native import Cfg, FakeProvider, _now_iso, make_sender, seed_prospect
     state = StateManager(str(tmp_path / "state.db"))
     await state.init_db()
-    pid = await seed_prospect(state)
+    pid = await seed_prospect(state, email="jane@acme.example")
     item = await state.add_outbox_item(
-        prospect_id=pid, to_email="jane@acme.com", subject="hello", body="Hi Jane.",
+        prospect_id=pid, to_email="jane@acme.example", subject="hello", body="Hi Jane.",
         send_at=_now_iso(), status="approved", campaign_id="c1", step=1,
     )
     provider = FakeProvider()
@@ -265,7 +265,7 @@ async def test_outbox_holds_while_the_logo_is_unusable(tmp_path, logo, monkeypat
 
     monkeypatch.setattr(Cfg.channels.email, "signature", SignatureConfig(logo=str(logo)))
     await sender._drain_due()
-    assert [s["to"] for s in provider.sent] == ["jane@acme.com"]
+    assert [s["to"] for s in provider.sent] == ["jane@acme.example"]
 
 
 def test_an_unusable_logo_is_explained_on_today():
@@ -303,9 +303,9 @@ async def test_a_logo_that_breaks_mid_drain_leaves_email_waiting_not_failed(tmp_
     from tests.test_outbox_native import FakeProvider, _now_iso, make_sender, seed_prospect
     state = StateManager(str(tmp_path / "state.db"))
     await state.init_db()
-    pid = await seed_prospect(state)
+    pid = await seed_prospect(state, email="jane@acme.example")
     await state.add_outbox_item(
-        prospect_id=pid, to_email="jane@acme.com", subject="hello", body="Hi Jane.",
+        prospect_id=pid, to_email="jane@acme.example", subject="hello", body="Hi Jane.",
         send_at=_now_iso(), status="approved", campaign_id="c1", step=1,
     )
     provider = FakeProvider()
@@ -320,3 +320,50 @@ async def test_a_logo_that_breaks_mid_drain_leaves_email_waiting_not_failed(tmp_
     assert await state.get_outbox(status="failed") == []
     assert len(await state.get_outbox(status="approved")) == 1
     assert "logo file not found" in (await state.current_sends_held())["reason"]
+
+
+# ── a picture per campaign step ──
+
+
+def test_each_step_carries_its_own_picture(tmp_path):
+    (tmp_path / "one.png").write_bytes(png(200, 100))
+    (tmp_path / "two.png").write_bytes(png(100, 100))
+    cfg = config(pictures={1: {"logo": str(tmp_path / "one.png"), "alt": "first"},
+                           2: {"logo": str(tmp_path / "two.png")}})
+    assert load_signature(cfg, 1).filename == "one.png"
+    assert load_signature(cfg, 1).alt == "first"
+    assert load_signature(cfg, 2).filename == "two.png"
+    assert load_signature(cfg, 3) is None      # not listed, and no logo
+    assert load_signature(cfg) is None         # a reply
+    assert signature_problem(cfg) == ""
+
+
+def test_step_without_a_picture_keeps_the_logo(logo):
+    cfg = config(logo=str(logo), pictures={1: {"logo": "missing.png"}})
+    assert load_signature(cfg, 2).filename == "logo.png"
+    assert "missing.png" in signature_problem(cfg)   # holds the outbox
+
+
+@pytest.mark.asyncio
+async def test_sender_tells_an_smtp_provider_the_step(tmp_path):
+    from sellbird.state import StateManager
+    from tests.test_outbox_native import FakeProvider, _now_iso, make_sender, seed_prospect
+    state = StateManager(str(tmp_path / "state.db"))
+    await state.init_db()
+    pid = await seed_prospect(state, email="jane@acme.example")
+    await state.add_outbox_item(
+        prospect_id=pid, to_email="jane@acme.example", subject="hello", body="Hi Jane.",
+        send_at=_now_iso(), status="approved", campaign_id="c1", step=1,
+    )
+    provider = FakeProvider()
+    provider.carries_pictures = True
+    seen, send = [], provider.send_email
+
+    async def spy(*a, step=None, **k):
+        seen.append(step)
+        return await send(*a, **k)
+    provider.send_email = spy
+
+    await make_sender(state, provider)._drain_due()
+
+    assert seen == [1]

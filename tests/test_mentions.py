@@ -3,12 +3,14 @@ mention becomes. No test here reaches the internet: every source answers
 from a canned response. Every name is made up."""
 
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import httpx
 import pytest
 
 from sellbird import agent_policy, mentions
 from sellbird.config import MentionsConfig
+from sellbird.gate import allowed_link_domains
 from tests.test_dashboard_signals import client  # noqa: F401  (fixture)
 from tests.test_outbox_native import state  # noqa: F401  (fixture)
 from tests.test_suite_screens import agent, run  # noqa: F401  (fixture)
@@ -108,6 +110,55 @@ async def test_a_source_without_its_key_is_skipped_and_a_paid_one_needs_you(stat
     # You may run the paid source.
     paid = await mentions.check(state, _cfg(sources=["web"]), env=env, client=_web(calls), pause=_nothing)
     assert paid["by_source"] == {"web": 1}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("env_key, list_key, url_key", [
+    ("TINYFISH_API_KEY", "results", "url"), ("SERPER_API_KEY", "organic", "link")])
+async def test_your_own_site_is_not_a_mention(state, env_key, list_key, url_key):
+    await mentions.add_watch(state, "Example Roofing")
+    sent = []
+
+    def handler(request):
+        sent.append(request.url.params.get("query") or request.read().decode())
+        return httpx.Response(200, json={list_key: [
+            {url_key: f"https://{host}/a", "title": "Example  Roofing", "snippet": ""}
+            for host in ("exampleroofing.example", "www.exampleroofing.example", "notexampleroofing.example")]})
+    cfg = _cfg(sources=["web"])
+    cfg.persona = SimpleNamespace(email="kim@exampleroofing.example")
+    web = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    await mentions.check(state, cfg, env={env_key: "k"}, client=web, pause=_nothing)
+    assert [m["url"] for m in await state.get_mentions()] == ["https://notexampleroofing.example/a"]
+    assert "-site:exampleroofing.example" in sent[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entry", ["sister.example", "https://www.sister.example/about"])
+async def test_an_ignored_site_is_not_a_mention_and_emails_still_cannot_link_to_it(state, entry):
+    await mentions.add_watch(state, "Example Roofing")
+    sent = []
+
+    def handler(request):
+        sent.append(request.url.params["query"])
+        return httpx.Response(200, json={"results": [
+            {"url": f"https://{host}/a", "title": "Example Roofing", "snippet": ""}
+            for host in ("www.sister.example", "notsister.example")]})
+    cfg = _cfg(sources=["web"], ignore_domains=[entry, " "])
+    web = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    await mentions.check(state, cfg, env={"TINYFISH_API_KEY": "k"}, client=web, pause=_nothing)
+    assert [m["url"] for m in await state.get_mentions()] == ["https://notsister.example/a"]
+    assert sent == ['"Example Roofing" -site:sister.example']
+    assert allowed_link_domains(cfg) == set()
+
+
+@pytest.mark.asyncio
+async def test_tinyfish_results_for_a_similar_name_are_left_out(state):
+    await mentions.add_watch(state, "Example Roofing")
+    web = httpx.AsyncClient(transport=httpx.MockTransport(lambda request: httpx.Response(200, json={"results": [
+        {"url": "https://other.example/", "title": "Example & Sons Roofing", "snippet": None},
+        {"url": "https://blog.example/", "title": "Who we used", "snippet": "We hired example roofing."}]})))
+    await mentions.check(state, _cfg(sources=["web"]), env={"TINYFISH_API_KEY": "k"}, client=web, pause=_nothing)
+    assert [m["url"] for m in await state.get_mentions()] == ["https://blog.example/"]
 
 
 @pytest.mark.asyncio

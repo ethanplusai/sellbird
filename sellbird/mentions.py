@@ -44,6 +44,8 @@ from urllib.parse import quote, urlparse
 
 import httpx
 
+from sellbird.gate import _host, _is_ours, allowed_link_domains, find_link_domains
+
 logger = logging.getLogger("sellbird.mentions")
 
 WATCH_KINDS = ("brand", "competitor", "topic")
@@ -241,23 +243,28 @@ async def _youtube(client, term, since, limit, env) -> list[dict]:
     return found
 
 
-async def _web(client, term, since, limit, env) -> list[dict]:
+async def _web(client, term, since, limit, env, ours=()) -> list[dict]:
+    # Leave your own site out of the search, or its pages fill every result.
+    query = " ".join([f'"{term}"', *(f"-site:{domain}" for domain in sorted(ours))])
     serper, tinyfish = _env(env, "SERPER_API_KEY"), _env(env, "TINYFISH_API_KEY")
     if serper:
         days = (datetime.now(timezone.utc) - since).days
         response = await client.post(
             "https://google.serper.dev/search",
-            json={"q": f'"{term}"', "num": min(limit, 20), "tbs": "qdr:d" if days <= 1 else "qdr:w" if days <= 7 else "qdr:m"},
+            json={"q": query, "num": min(limit, 20), "tbs": "qdr:d" if days <= 1 else "qdr:w" if days <= 7 else "qdr:m"},
             headers={"X-API-KEY": serper})
         response.raise_for_status()
         rows = [(r.get("link"), r.get("title"), r.get("snippet"), r.get("date"))
                 for r in (response.json().get("organic") or []) if isinstance(r, dict)]
     else:
-        response = await client.get("https://api.search.tinyfish.ai", params={"query": f'"{term}"'},
+        response = await client.get("https://api.search.tinyfish.ai", params={"query": query},
                                     headers={"X-API-Key": tinyfish, "Accept": "application/json"})
         response.raise_for_status()
+        # TinyFish treats the quotes as a hint, so check for the phrase itself.
         rows = [(r.get("url"), r.get("title"), r.get("snippet"), "")
-                for r in (response.json().get("results") or []) if isinstance(r, dict)]
+                for r in (response.json().get("results") or []) if isinstance(r, dict)
+                and " ".join(term.lower().split())
+                in " ".join(f"{r.get('title') or ''} {r.get('snippet') or ''}".lower().split())]
     return [{"url": url, "title": _text(title, 200), "body": _text(snippet, 1500),
              "author": (urlparse(str(url or "")).hostname or "")[:80], "posted_at": _text(date, 40)}
             for url, title, snippet, date in rows[:limit]]
@@ -301,6 +308,9 @@ async def check(state, config, *, env=None, allow_paid: bool = True, client=None
         return report
     since = datetime.now(timezone.utc) - timedelta(days=settings.lookback_days)
     await state.set_setting(LAST_CHECK_KEY, datetime.now(timezone.utc).replace(tzinfo=None).isoformat())
+    ours = allowed_link_domains(config)
+    for entry in filter(None, map(str.strip, settings.ignore_domains)):
+        ours.update(find_link_domains(entry) or [_host(entry)])
     own = client is None
     client = client or httpx.AsyncClient(timeout=TIMEOUT, headers={"User-Agent": USER_AGENT}, follow_redirects=False)
     try:
@@ -324,7 +334,8 @@ async def check(state, config, *, env=None, allow_paid: bool = True, client=None
                 if key == "news" and index:
                     await pause(NEWS_PAUSE_SECONDS)
                 try:
-                    rows = await _FETCHERS[key](client, watch["term"], since, settings.max_per_search, env)
+                    extra = {"ours": ours} if key == "web" else {}
+                    rows = await _FETCHERS[key](client, watch["term"], since, settings.max_per_search, env, **extra)
                     report["searches"] += 1
                 except Exception as e:
                     reason = f"HTTP {e.response.status_code}" if isinstance(e, httpx.HTTPStatusError) \
@@ -333,7 +344,7 @@ async def check(state, config, *, env=None, allow_paid: bool = True, client=None
                     break   # this source is failing; the others still run
                 for row in rows[:settings.max_per_search]:
                     url = _web_url(row.get("url"))
-                    if not url:
+                    if not url or _is_ours(urlparse(url).hostname or "", ours):
                         continue
                     title, body = str(row.get("title") or ""), str(row.get("body") or "")
                     added = await state.add_mention(

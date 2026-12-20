@@ -34,6 +34,7 @@ _COLUMNS = {
     "company": ("company", "companyname", "organization", "organisation", "account", "business"),
     "phone": ("phone", "phonenumber", "mobile", "cell", "telephone"),
     "linkedin_url": ("linkedin", "linkedinurl", "linkedinprofile"),
+    "industry": ("industry",),
 }
 
 
@@ -79,7 +80,8 @@ def read_rows(text: str) -> tuple[list[dict], list[str]]:
             first, _, last = get("name").partition(" ")
         people.append({"email": email, "first_name": first, "last_name": last.strip(),
                        "title": get("title"), "company": get("company"),
-                       "phone": get("phone")[:40], "linkedin_url": get("linkedin_url")})
+                       "phone": get("phone")[:40], "linkedin_url": get("linkedin_url"),
+                       "industry": get("industry")})
     return people, problems
 
 
@@ -111,6 +113,7 @@ async def import_people(state, people: list[dict], *, check=None, dry_run: bool 
             first_name=person["first_name"], last_name=person["last_name"], email=email,
             email_status=status, email_verified=status == "verified", phone=person["phone"],
             linkedin_url=person["linkedin_url"], title=person["title"], company=person["company"],
+            industry=person.get("industry", ""),
             source="import")
         prospect_id = await state.add_prospect(prospect)
         await state.set_lead_source(prospect_id, "import")
