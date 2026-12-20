@@ -9,6 +9,14 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **The dashboard in Spanish.** `SELLBIRD_DASHBOARD_LANG=es` in `.env` loads a
+  translation layer (`sellbird/web/lang/es.js`) before the app: the dock, every
+  screen, Set up, dates and the browser's own dialogs read in Latin American
+  Spanish. What people wrote (names, drafts, replies, notes) is never
+  translated, and the emails Sellbird writes are not affected. Unset, or set to
+  a language with no file, the dashboard is in English as before. See
+  `docs/dashboard.md`.
+
 - **OpenStreetMap finds restaurants and cafes.** The free source had no
   food-and-drink categories, so an ICP of restaurants or cafes stopped with
   "OpenStreetMap has no category". `restaurant`, `cafe` and `coffee` now map

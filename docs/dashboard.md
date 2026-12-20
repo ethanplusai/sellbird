@@ -48,6 +48,18 @@ Colour is kept for meaning. The surface is neutral and a single accent, Pale Har
 
 Appearance has three states: `auto` follows your OS and is the default, or pick light or dark under Set up. Dark mode uses the same layout with a different set of colour tokens.
 
+### Language
+
+The dashboard is in English. To read it in Spanish, put this in `.env` and start the dashboard again:
+
+```
+SELLBIRD_DASHBOARD_LANG=es
+```
+
+Spanish is a layer on top of the app (`sellbird/web/lang/es.js`), loaded before `app.js`: a dictionary of the dashboard's own text and rules for the lines with numbers or names in them. It translates what Sellbird says, never what people wrote: names, addresses, drafts, replies and notes stay as they are. Dates follow the language. The emails Sellbird writes are not affected; their language comes from your prompts and `writer.email_rules`.
+
+Text a new release adds shows in English until it is added to the layer. Another language is another file in `sellbird/web/lang/`, named by its code.
+
 ---
 
 ## How the data is stored

@@ -4675,9 +4675,30 @@ async def static_file(path: str):
     )
 
 
+APP_SCRIPT = '<script src="/static/app.js"></script>'
+
+
+def dashboard_language() -> str:
+    """The dashboard's language layer, or "" for English.
+
+    SELLBIRD_DASHBOARD_LANG names a file in web/lang (es -> web/lang/es.js).
+    Anything that isn't a short language code with a file behind it means
+    English, so a typo never breaks the page.
+    """
+    code = os.environ.get("SELLBIRD_DASHBOARD_LANG", "").strip().lower()
+    if not re.fullmatch(r"[a-z]{2}(-[a-z]{2})?", code):
+        return ""
+    return code if (WEB_DIR / "lang" / f"{code}.js").is_file() else ""
+
+
 @app.get("/", response_class=HTMLResponse)
 async def dashboard():
-    return (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    code = dashboard_language()
+    if code:
+        # Before app.js, so the layer is watching when the app starts painting.
+        html = html.replace(APP_SCRIPT, f'<script src="/static/lang/{code}.js"></script>\n{APP_SCRIPT}', 1)
+    return html
 
 
 class DashboardSetupError(Exception):
