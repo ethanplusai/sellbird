@@ -41,10 +41,16 @@ SERVER_NAME = "sellbird"
 CODEX_MARKER = ("# Added by Sellbird (sellbird mcp install). "
                 "Remove with: sellbird mcp uninstall codex")
 
-CLIENT_NAMES = {"claude": "Claude Code", "claude_desktop": "Claude desktop", "codex": "Codex"}
+CLIENT_NAMES = {
+    "claude": "Claude Code",
+    "claude_desktop": "Claude desktop",
+    "codex": "Codex",
+    "agy": "Antigravity CLI",
+}
 RESTART_CLAUDE = "If Claude Code is open, restart it."
 RESTART_DESKTOP = ("Quit Claude desktop completely (Cmd+Q on a Mac, File > Exit on Windows) "
                    "and open it again to load it.")
+RESTART_AGY = "Start a new Antigravity CLI (agy) session to use it."
 
 REFUSE_NO_CLAUDE = ("Claude Code isn't installed here (no `claude` command "
                     "and no ~/.claude.json).")
@@ -59,10 +65,16 @@ NOT_TTY = "Nothing was changed. Re-run with --yes to apply."
 CLAUDE_LABEL = "~/.claude.json"
 CODEX_LABEL = "~/.codex/config.toml"
 DESKTOP_LABEL = "claude_desktop_config.json"
+AGY_LABEL = "~/.gemini/config/mcp_config.json"
 REFUSE_NO_DESKTOP = "Claude desktop isn't installed here (no Claude settings folder)."
 REFUSE_BAD_DESKTOP_JSON = "Claude desktop's claude_desktop_config.json isn't valid JSON, so it was left alone."
 REFUSE_FOREIGN_DESKTOP = ("Claude desktop's claude_desktop_config.json already has a Sellbird server "
                           "that this command didn't add. Edit it yourself, or remove it and run this again.")
+REFUSE_NO_AGY = ("Antigravity CLI isn't installed here (no `agy` command "
+                 "and no ~/.gemini/config/mcp_config.json).")
+REFUSE_BAD_AGY_JSON = "~/.gemini/config/mcp_config.json isn't valid JSON, so it was left alone."
+REFUSE_FOREIGN_AGY = ("~/.gemini/config/mcp_config.json already has a Sellbird server that this "
+                      "command didn't add. Edit it yourself, or remove it and run this again.")
 
 
 def _symlink_refusal(label: str) -> str:
@@ -84,7 +96,7 @@ class InstallVerifyFailed(InstallError):
 
 @dataclass(frozen=True)
 class PlannedChange:
-    client: Literal["claude", "claude_desktop", "codex"]
+    client: Literal["claude", "claude_desktop", "codex", "agy"]
     # add / replace / remove edit the file at `path`; cli runs `argv` (after
     # `pre_argv`, when an older entry of ours has to go first).
     action: Literal["add", "replace", "remove", "none", "refuse", "cli"]
@@ -465,6 +477,70 @@ def _codex_parts(text: str) -> tuple[dict, object]:
     return rest, ours
 
 
+# ── Antigravity CLI (agy) ──
+
+def _agy_path(home: Path) -> Path:
+    return Path(home) / ".gemini" / "config" / "mcp_config.json"
+
+
+def _agy_detected(which, env: Mapping[str, str], home: Path) -> bool:
+    home = Path(home)
+    return (bool(which("agy"))
+            or _agy_path(home).exists()
+            or (home / ".gemini" / "antigravity-cli").is_dir())
+
+
+def _agy_cli_argv(agy: str, verb: str, entry: dict | None = None) -> tuple[str, ...]:
+    if verb == "add":
+        target = server_entry() if entry is None else entry
+        env_args: list[str] = []
+        for k, v in (target.get("env") or {}).items():
+            env_args += ["--env", f"{k}={v}"]
+        return (agy, "mcp", "add", *env_args, SERVER_NAME, "--",
+                target["command"], *target["args"])
+    return (agy, "mcp", "remove", SERVER_NAME)
+
+
+def plan_agy(*, home: Path, which=shutil.which, runner=subprocess.run) -> PlannedChange:
+    """What installing for Antigravity CLI would do. Edits mcp_config.json directly
+    (atomic write + backup + verify) so it never stalls on slow CLI startup."""
+    path = _agy_path(home)
+    found = which("agy")
+    if not found and not path.exists() and not (Path(home) / ".gemini" / "antigravity-cli").is_dir():
+        return PlannedChange("agy", "refuse", None, "", REFUSE_NO_AGY)
+    doc, refusal = _read_json_config(path, AGY_LABEL, REFUSE_BAD_AGY_JSON)
+    if refusal:
+        return PlannedChange("agy", "refuse", path, "", refusal)
+    current = doc.get("mcpServers", {}).get(SERVER_NAME)
+    if current is not None and _same(current):
+        return PlannedChange("agy", "none", path, "")
+    if current is not None and not is_ours(current):
+        return PlannedChange("agy", "refuse", path, "", REFUSE_FOREIGN_AGY)
+    action = "add" if current is None else "replace"
+    return PlannedChange("agy", action, path,
+                         _claude_entry_preview(current, server_entry()),
+                         old_json=json.dumps(current) if current is not None else "")
+
+
+def plan_uninstall_agy(*, home: Path, which=shutil.which,
+                       runner=subprocess.run) -> PlannedChange:
+    path = _agy_path(home)
+    found = which("agy")
+    if not found and not path.exists() and not (Path(home) / ".gemini" / "antigravity-cli").is_dir():
+        return PlannedChange("agy", "refuse", None, "", REFUSE_NO_AGY)
+    doc, refusal = _read_json_config(path, AGY_LABEL, REFUSE_BAD_AGY_JSON)
+    if refusal:
+        return PlannedChange("agy", "refuse", path, "", refusal)
+    current = doc.get("mcpServers", {}).get(SERVER_NAME)
+    if current is None:
+        return PlannedChange("agy", "none", path, "",
+                             "Sellbird isn't set up for Antigravity CLI; nothing to remove.")
+    if not is_ours(current):
+        return PlannedChange("agy", "refuse", path, "", REFUSE_FOREIGN_AGY)
+    return PlannedChange("agy", "remove", path, _claude_entry_preview(current, None),
+                         old_json=json.dumps(current))
+
+
 # ── Applying ──
 
 BOM = "\ufeff"
@@ -550,7 +626,11 @@ def _restore(data: bytes, backup: Path, target: Path) -> None:
 
 
 def _label(change: PlannedChange) -> str:
-    return {"claude": CLAUDE_LABEL, "claude_desktop": DESKTOP_LABEL}.get(change.client, CODEX_LABEL)
+    return {
+        "claude": CLAUDE_LABEL,
+        "claude_desktop": DESKTOP_LABEL,
+        "agy": AGY_LABEL,
+    }.get(change.client, CODEX_LABEL)
 
 
 def _cant_back_up(label: str, e: OSError) -> InstallError:
@@ -602,11 +682,14 @@ def _apply_file(change: PlannedChange, now: datetime) -> None:
         elif change.client == "claude_desktop":
             new_text = _claude_new_text(change.action, original, REFUSE_FOREIGN_DESKTOP)
             parts = _claude_parts
+        elif change.client == "agy":
+            new_text = _claude_new_text(change.action, original, REFUSE_FOREIGN_AGY)
+            parts = _claude_parts
         else:
             new_text, parts = _codex_new_text(change.action, original), _codex_parts
     except (ValueError, UnicodeDecodeError):           # changed since the preview
-        bad = {"claude": REFUSE_BAD_JSON, "claude_desktop": REFUSE_BAD_DESKTOP_JSON}.get(
-            change.client, REFUSE_BAD_TOML)
+        bad = {"claude": REFUSE_BAD_JSON, "claude_desktop": REFUSE_BAD_DESKTOP_JSON,
+               "agy": REFUSE_BAD_AGY_JSON}.get(change.client, REFUSE_BAD_TOML)
         raise InstallError(bad)
     backup = _back_up(change, data, now)               # only once it parsed: no stray backup
     try:
@@ -643,7 +726,14 @@ def _kept_at(backup: Path | None) -> str:
 
 
 def _apply_cli(change: PlannedChange, runner, now: datetime, *, expect_absent: bool) -> None:
-    """Run `claude mcp …`, roll back a half-done replace, then check the file."""
+    """Run `claude mcp …` or `agy mcp …`, roll back a half-done replace, then check the file."""
+    is_agy = change.client == "agy"
+    add_argv = _agy_cli_argv if is_agy else _claude_cli_argv
+    read_cfg = ((lambda p: _read_json_config(p, AGY_LABEL, REFUSE_BAD_AGY_JSON))
+                if is_agy else _read_claude)
+    cli_name = "Antigravity CLI" if is_agy else "Claude Code"
+    cmd_label = "agy mcp" if is_agy else "claude mcp"
+
     _, backup = _read_and_back_up(change, now)
     if change.pre_argv:
         _run_cli(change.pre_argv, runner)
@@ -654,18 +744,18 @@ def _apply_cli(change: PlannedChange, runner, now: datetime, *, expect_absent: b
             raise
         # The old entry is gone and the new one didn't go in: put the old one back.
         try:
-            _run_cli(_claude_cli_argv(change.argv[0], "add", json.loads(change.old_json)),
+            _run_cli(add_argv(change.argv[0], "add", json.loads(change.old_json)),
                      runner)
         except InstallError:
             raise InstallError("The old Sellbird entry was removed and the new one "
                                f"couldn't be added ({add_failed})." + _kept_at(backup))
         raise InstallError(f"{add_failed}. Your previous Sellbird entry was put back.")
-    doc, refusal = _read_claude(change.path)
+    doc, refusal = read_cfg(change.path)
     entry = (doc or {}).get("mcpServers", {}).get(SERVER_NAME)
     # An unreadable file afterwards proves nothing, even for a remove.
     if refusal or not (entry is None if expect_absent else _same(entry)):
-        raise InstallError("Claude Code's config didn't end up as expected after "
-                           "`claude mcp`." + _kept_at(backup))
+        raise InstallError(f"{cli_name}'s config didn't end up as expected after "
+                           f"`{cmd_label}`." + _kept_at(backup))
 
 
 def apply_change(change: PlannedChange, *, runner=subprocess.run, now: datetime) -> str:
@@ -680,12 +770,16 @@ def apply_change(change: PlannedChange, *, runner=subprocess.run, now: datetime)
             else f"Added Sellbird to {name}.")
     if change.action == "cli":
         _apply_cli(change, runner, now, expect_absent=removing)
+        if change.client == "agy":
+            return f"{done} {RESTART_AGY}"
         return f"{done} Start a new Claude Code session to use it."
     _apply_file(change, now)
     if change.client == "claude":
         return f"{done} {RESTART_CLAUDE}"
     if change.client == "claude_desktop":
         return f"{done} {RESTART_DESKTOP}"
+    if change.client == "agy":
+        return f"{done} {RESTART_AGY}"
     return f"{done} Restart Codex to pick it up."
 
 
@@ -735,6 +829,9 @@ def run_command(action: str, client: str | None, *, print_only: bool = False,
     elif target == "claude_desktop":
         plan = plan_claude_desktop if action == "install" else plan_uninstall_claude_desktop
         change = plan(env=env, home=home)
+    elif target == "agy":
+        plan = plan_agy if action == "install" else plan_uninstall_agy
+        change = plan(home=home, which=which, runner=runner)
     else:
         plan = plan_codex if action == "install" else plan_uninstall_codex
         change = plan(env=env, home=home)

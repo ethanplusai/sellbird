@@ -35,12 +35,14 @@ KILL_REAP_SECONDS = 10.0  # waiting for a killed child on shutdown
 _NON_RETRYABLE_PATTERNS = (
     "not logged in",
     "please run `claude login`",
+    "please sign in",
+    "not authenticated",
     "invalid api key",
     "unauthorized",
 )
 
 
-PROVIDER_LABELS = {"claude": "Claude", "codex": "Codex"}
+PROVIDER_LABELS = {"claude": "Claude", "codex": "Codex", "agy": "Antigravity"}
 
 # Settings key holding the brain's last health transition, for `sellbird
 # status` and the dashboard: {"provider", "status": "ok"|"paused", "reason",
@@ -130,6 +132,10 @@ class Brain:
                 model=self.model, reasoning_effort=self.config.reasoning_effort
             )
             self.quota = CodexQuotaClient(self.codex)
+        elif self.provider == "agy":
+            # agy has no local OAuth quota endpoint; fall back to Sellbird's
+            # own daily call counter inside is_within_budget().
+            self.quota = None
         else:
             # Lazy import avoids a cycle (quota -> usage -> state).
             from sellbird.integrations.quota import QuotaClient
@@ -166,6 +172,8 @@ class Brain:
         PROVIDER_RECHECK_SECONDS, so a persistent problem doesn't start
         runtimes every heartbeat.
         """
+        if self.provider == "agy":
+            return await self._agy_preflight()
         if self.provider != "codex":
             return await self._claude_preflight()
         from sellbird.codex import CodexError
@@ -222,9 +230,26 @@ class Brain:
             await self._mark_available()
         return ""
 
+    async def _agy_preflight(self) -> str:
+        """Antigravity CLI: confirm ``agy`` is on PATH and supports headless
+        JSON print mode. Runs ``agy --help`` only: no model call."""
+        from sellbird.agy_runtime import AgyRuntimeError, check_cli
+
+        try:
+            await asyncio.to_thread(check_cli)
+        except AgyRuntimeError as e:
+            await self._mark_unavailable(e)
+            return self.unavailable
+        if self.unavailable:
+            await self._mark_available()
+        return ""
+
     def _fingerprint(self):
         if self.provider == "codex":
             return self.codex.fingerprint()
+        if self.provider == "agy":
+            from sellbird.agy_runtime import fingerprint
+            return fingerprint()
         from sellbird.claude_runtime import fingerprint
         return fingerprint()
 
@@ -296,6 +321,11 @@ class Brain:
                                                timeout=timeout, agent=agent, task=task)
         if self.provider == "codex":
             return await self._think_codex(
+                prompt, session_id=session_id, timeout=timeout,
+                max_retries=max_retries, agent=agent, task=task,
+            )
+        if self.provider == "agy":
+            return await self._think_agy(
                 prompt, session_id=session_id, timeout=timeout,
                 max_retries=max_retries, agent=agent, task=task,
             )
@@ -514,6 +544,173 @@ class Brain:
         )
         return ""
 
+    async def _think_agy(
+        self,
+        prompt: str,
+        session_id: str | None,
+        timeout: float,
+        max_retries: int,
+        agent: str,
+        task: str,
+    ) -> str:
+        """One isolated Antigravity CLI (``agy``) print-mode call per attempt."""
+        from sellbird import agy_runtime
+
+        try:
+            executable = await asyncio.to_thread(agy_runtime.check_cli)
+        except agy_runtime.AgyRuntimeError as e:
+            logger.error(f"Antigravity call not sent: {e}")
+            await self._mark_unavailable(e)
+            return ""
+        if self.unavailable:
+            await self._mark_available()
+
+        effort = self.config.reasoning_effort if self.config.reasoning_effort in agy_runtime.SUPPORTED_EFFORTS else ""
+        cmd = agy_runtime.build_command(
+            executable,
+            model=self.model,
+            effort=effort,
+            session_id=session_id,
+            timeout_seconds=timeout,
+            prompt=prompt,
+        )
+
+        logger.debug(f"Brain call via Antigravity CLI (session={session_id}): {prompt[:100]}...")
+
+        last_error = ""
+        for attempt in range(max_retries + 1):
+            if attempt > 0:
+                delay = RETRY_BASE_DELAY * (2 ** (attempt - 1))
+                logger.info(
+                    f"Retrying Antigravity call in {delay:.0f}s "
+                    f"(attempt {attempt + 1}/{max_retries + 1})..."
+                )
+                await asyncio.sleep(delay)
+
+            process = None
+            try:
+                with agy_runtime.isolated_cwd() as cwd:
+                    process = await asyncio.create_subprocess_exec(
+                        *cmd,
+                        cwd=cwd,
+                        env=agy_runtime.runtime_env(cwd),
+                        stdin=asyncio.subprocess.PIPE,
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                    )
+                    try:
+                        stdout, stderr = await asyncio.wait_for(
+                            process.communicate(),
+                            timeout=timeout,
+                        )
+                    except asyncio.TimeoutError:
+                        logger.error(
+                            f"Antigravity call timed out after {timeout:.0f}s. Killing process.")
+                        try:
+                            process.kill()
+                            await process.wait()
+                        except ProcessLookupError:
+                            pass
+                        stdout = None
+                    except BaseException:
+                        try:
+                            process.kill()
+                        except ProcessLookupError:
+                            pass
+                        try:
+                            await asyncio.wait_for(process.wait(), timeout=KILL_REAP_SECONDS)
+                        except Exception as e:
+                            logger.warning(f"Antigravity child not reaped on shutdown: {e!r}")
+                        raise
+                if stdout is None:
+                    last_error = "timeout"
+                    continue
+
+                if process.returncode != 0:
+                    error = stderr.decode(errors="replace").strip()
+                    logger.error(
+                        f"Antigravity CLI exited with code {process.returncode}: {error[:300]}"
+                    )
+                    last_error = error
+                    if any(p in error.lower() for p in _NON_RETRYABLE_PATTERNS):
+                        logger.error(
+                            "Non-retryable Antigravity error (auth). "
+                            "Launch 'agy' once to sign in and restart Sellbird."
+                        )
+                        return ""
+                    continue
+
+                raw = stdout.decode(errors="replace").strip()
+                response, payload = agy_runtime.parse_result_payload(raw)
+
+                try:
+                    await self.state.increment_usage(provider="agy")
+                except Exception as e:
+                    logger.warning(f"Failed to record usage counter: {e}")
+                try:
+                    await self._record_agy_usage(payload, agent=agent, task=task,
+                                                 label=session_id or "")
+                except Exception as e:
+                    logger.warning(f"Failed to record usage event: {e}")
+
+                if payload:
+                    status = str(payload.get("status") or "").upper()
+                    if payload.get("is_error") or (status and status != "SUCCESS"):
+                        logger.error(f"Antigravity CLI reported an error ({status}): {response[:300]}")
+                        last_error = response or status
+                        continue
+
+                logger.debug(f"Brain response (agy): {response[:200]}...")
+                return response
+
+            except FileNotFoundError:
+                logger.error("Antigravity CLI (`agy`) not found on PATH.")
+                return ""
+            except asyncio.CancelledError:
+                if process is not None and process.returncode is None:
+                    try:
+                        process.kill()
+                    except ProcessLookupError:
+                        pass
+                raise
+            except Exception as e:
+                logger.error(f"Antigravity brain error: {e}")
+                last_error = str(e)
+                continue
+
+        logger.error(
+            f"Antigravity call failed after {max_retries + 1} attempts. "
+            f"Last error: {str(last_error)[:200]}"
+        )
+        return ""
+
+    async def _record_agy_usage(self, payload: dict | None, agent: str, task: str, label: str):
+        """One usage row per Antigravity CLI call."""
+        if not payload:
+            return
+        if not agent and label.startswith("sellbird-"):
+            agent = label[len("sellbird-"):].split("-")[0]
+        session = str(payload.get("conversation_id") or payload.get("session_id") or "")
+        duration_sec = payload.get("duration_seconds")
+        duration_ms = int(float(duration_sec) * 1000) if isinstance(duration_sec, (int, float)) else int(payload.get("duration_ms") or 0)
+        num_turns = int(payload.get("num_turns") or 1)
+        status = str(payload.get("status") or "").upper()
+        is_error = bool(payload.get("is_error")) or (bool(status) and status != "SUCCESS")
+        usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else {}
+        await self.state.record_usage_event(
+            agent=agent,
+            task=task or label,
+            session_id=session,
+            model=str(payload.get("model") or self.model or ""),
+            input_tokens=int(usage.get("input_tokens") or 0),
+            output_tokens=int(usage.get("output_tokens") or 0),
+            duration_ms=duration_ms,
+            num_turns=num_turns,
+            is_error=is_error,
+            source="agy_json",
+            provider="agy",
+        )
+
     async def _record_codex_usage(self, result, agent: str, task: str, label: str):
         """One usage row per Codex call. ChatGPT plans aren't billed per
         token, so cost is recorded as 0 rather than estimated."""
@@ -678,7 +875,7 @@ class Brain:
             # not be mistaken for room to spend.
             logger.info(f"{self.paused_reason}; waiting for it to reset.")
             return False
-        if max_percent is not None:
+        if max_percent is not None and self.quota is not None:
             try:
                 windows = await self.quota.get_utilization()
             except Exception as e:
