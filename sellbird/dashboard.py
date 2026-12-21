@@ -2896,6 +2896,41 @@ async def outbox_reject_all():
         return JSONResponse({"success": False, "message": str(e)}, status_code=500)
 
 
+@app.post("/api/people/for-inboxes")
+async def people_for_inboxes(request: Request):
+    """Find the named decision maker behind role addresses (info@, hola@, pitch@).
+
+    Body: {"campaign_id"?, "prospect_ids"?, "titles"?: [...], "dry_run"?: true}.
+    Reads each company's own site; adds only people with a deliverable
+    address, and only when dry_run is false. Sends nothing, changes no campaign.
+    """
+    from sellbird.config import load_config, load_env
+    from sellbird.people_for_inboxes import find_people_for_inboxes
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    data = data if isinstance(data, dict) else {}
+    try:
+        state = _state()
+        await state.init_db()
+        ids = [i for i in (data.get("prospect_ids") or []) if isinstance(i, str)]
+        if data.get("campaign_id"):
+            in_campaign = await state.campaign_prospect_ids(str(data["campaign_id"]))
+            if in_campaign is None:
+                return JSONResponse({"success": False, "message": "No such campaign."}, status_code=404)
+            ids += in_campaign
+        titles = [t.strip() for t in (data.get("titles") or []) if isinstance(t, str) and t.strip()]
+        dry_run = data.get("dry_run", True) is not False
+        report = await find_people_for_inboxes(state, load_config(), load_env(), prospect_ids=ids or None,
+                                               titles=titles or None, dry_run=dry_run)
+        if not dry_run:
+            await state.log_action("people_for_inboxes", "user", {"checked": report["checked"], "added": report["added"]})
+        return {"success": True, "dry_run": dry_run, **report}
+    except Exception as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=500)
+
+
 @app.post("/api/campaigns/{campaign_id}/approve")
 async def campaign_approve(campaign_id: str):
     """Approve one campaign's first emails waiting for you. Never a reply,

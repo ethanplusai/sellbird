@@ -2541,6 +2541,18 @@ class StateManager:
                 row = await cursor.fetchone()
         return row[0] if row else None
 
+    async def named_colleague_to_write(self, prospect_id: str) -> bool:
+        """Someone named at this prospect's company, not yet replied, with a
+        deliverable address: the person to write to instead of its info@."""
+        async with self._connect() as db:
+            async with db.execute(
+                "SELECT 1 FROM prospects p, prospects c WHERE p.id = ? AND c.first_name != '' "
+                "AND c.email_status IN ('verified', 'risky') AND c.status IN ('new', 'contacted') "
+                f"AND {_colleagues('p', 'c')} LIMIT 1",
+                (prospect_id,),
+            ) as cursor:
+                return await cursor.fetchone() is not None
+
     async def count_outbox_sent(self) -> int:
         async with self._connect() as db:
             async with db.execute(
@@ -3422,6 +3434,19 @@ class StateManager:
             )
             await db.commit()
         return campaign.id
+
+    async def campaign_prospect_ids(self, campaign_id: str) -> list[str] | None:
+        """The people a campaign was built for; None when there is no such campaign."""
+        async with self._connect() as db:
+            async with db.execute("SELECT prospect_ids_json FROM campaigns WHERE id = ?", (campaign_id,)) as cursor:
+                row = await cursor.fetchone()
+        if not row:
+            return None
+        try:
+            ids = json.loads(row[0] or "[]")
+        except ValueError:
+            return []
+        return [i for i in ids if isinstance(i, str)]
 
     async def campaign_status(self, campaign_id: str) -> str:
         """One campaign's status, or "" when there is no such campaign."""

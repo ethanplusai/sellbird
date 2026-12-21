@@ -1,0 +1,193 @@
+"""Write to a named person, not info@: find the decision maker behind a role address.
+
+A role address (info@, hola@, contacto@...) with no person's name is found whatever
+its source; the finder reads the company's own site for people with the wanted
+titles, resolves their address with the usual finder, and adds the deliverable ones.
+"""
+from types import SimpleNamespace
+
+import pytest
+import pytest_asyncio
+
+from sellbird.agents.scout import Scout
+from sellbird.models.prospect import COMPANY_INBOX_SOURCE, Prospect
+from sellbird.people_for_inboxes import find_people_for_inboxes
+from sellbird.state import StateManager
+
+
+@pytest_asyncio.fixture
+async def state(tmp_path):
+    s = StateManager(str(tmp_path / "p.db"))
+    await s.init_db()
+    return s
+
+
+# ── which addresses are role addresses ──
+
+@pytest.mark.parametrize("email", ["info@example.com", "hola@example.es", "contacto@example.mx",
+                                   "ventas@example.co", "pitch@example.vc", "oficina@example.com.py"])
+def test_a_role_address_without_a_name_is_found_whatever_its_source(email):
+    p = Prospect(email=email, company="Example", source="import")
+    assert p.is_role_address
+
+
+def test_a_person_or_a_named_role_address_is_not_one():
+    assert not Prospect(email="ana.ruiz@example.com", source="import").is_role_address
+    assert not Prospect(email="hola@example.com", first_name="Ana", source="import").is_role_address
+
+
+def test_an_imported_role_address_keeps_its_greeting():
+    # is_company_inbox drives "Hi there"; an imported hola@ must not start saying it.
+    assert not Prospect(email="hola@example.es", source="import").is_company_inbox
+    assert Prospect(email="info@example.com", source=COMPANY_INBOX_SOURCE).is_company_inbox
+
+
+# ── the site pass honours the wanted titles and can skip the inbox fallback ──
+
+def _scout(members, resolved=("", "guess")):
+    config = SimpleNamespace(icp=SimpleNamespace(titles=["Owner"], industries=[], geography=[]),
+                             channels=SimpleNamespace(linkedin=SimpleNamespace(enabled=False)))
+    scout = Scout(brain=None, state=SimpleNamespace(), config=config, env=SimpleNamespace())
+
+    async def team(domain):
+        return members
+
+    async def resolve(first, last, domain):
+        return (f"{first}.{last}@{domain}".lower(), "verified") if resolved == "named" else resolved
+
+    async def not_dup(p):
+        return False
+
+    async def inbox(*a, **k):
+        raise AssertionError("the inbox fallback must not run")
+
+    scout._scrape_team_page, scout._resolve_email = team, resolve
+    scout._is_duplicate_prospect, scout._company_inbox_prospect = not_dup, inbox
+    return scout
+
+
+@pytest.mark.asyncio
+async def test_the_site_pass_keeps_only_the_wanted_titles():
+    members = [{"first_name": "Ana", "last_name": "Ruiz", "title": "Managing Partner"},
+               {"first_name": "Leo", "last_name": "Paz", "title": "Analyst"}]
+    found = await _scout(members, resolved="named")._contacts_from_company(
+        "", "example.vc", "Example Ventures", "", titles=["Partner"], inbox_fallback=False)
+    assert [(p.first_name, p.title, p.email, p.email_status) for p in found] == \
+        [("Ana", "Managing Partner", "ana.ruiz@example.vc", "verified")]
+
+
+# ── the finder ──
+
+class FakeScout:
+    def __init__(self, people_by_domain):
+        self.people, self.calls = people_by_domain, []
+
+    async def _contacts_from_company(self, company_id, domain, company_name, industry, **kw):
+        self.calls.append((domain, kw))
+        return [Prospect(company=company_name, **p) for p in self.people.get(domain, [])]
+
+
+ANA = dict(first_name="Ana", last_name="Ruiz", title="Managing Partner",
+           email="ana.ruiz@example.vc", email_status="verified")
+GUESS = dict(first_name="Leo", last_name="Paz", title="Partner", email="leo.paz@example.vc", email_status="guess")
+
+
+@pytest.mark.asyncio
+async def test_preview_finds_the_person_and_adds_nobody(state):
+    pid = await state.add_prospect(Prospect(email="pitch@example.vc", company="Example Ventures", source="import"))
+    scout = FakeScout({"example.vc": [ANA, GUESS]})
+    report = await find_people_for_inboxes(state, scout=scout, titles=["Partner"], dry_run=True)
+    assert report["checked"] == 1 and report["added"] == 0
+    row = report["companies"][0]
+    assert row["domain"] == "example.vc" and row["inboxes"] == ["pitch@example.vc"]
+    assert [(p["name"], p["email"], p["status"], p["added"]) for p in row["people"]] == [
+        ("Ana Ruiz", "ana.ruiz@example.vc", "verified", False),
+        ("Leo Paz", "leo.paz@example.vc", "guess", False)]
+    assert scout.calls == [("example.vc", {"titles": ["Partner"], "inbox_fallback": False,
+                                          "source": "team_page_for_inbox"})]
+    assert await state.get_prospect_by_email("ana.ruiz@example.vc") is None
+    assert (await state.get_prospect(pid)).email == "pitch@example.vc"
+
+
+@pytest.mark.asyncio
+async def test_adding_keeps_only_deliverable_people_and_one_lookup_per_company(state):
+    for e in ("info@example.vc", "pitch@example.vc"):
+        await state.add_prospect(Prospect(email=e, company="Example Ventures", industry="VC", source="import"))
+    scout = FakeScout({"example.vc": [ANA, GUESS]})
+    report = await find_people_for_inboxes(state, scout=scout, titles=["Partner"], dry_run=False)
+    assert len(scout.calls) == 1 and report["added"] == 1
+    ana = await state.get_prospect_by_email("ana.ruiz@example.vc")
+    assert ana and ana.first_name == "Ana" and ana.status == "new" and ana.industry == "VC"
+    assert await state.get_prospect_by_email("leo.paz@example.vc") is None      # a guess is never added
+
+
+@pytest.mark.asyncio
+async def test_people_and_free_mail_are_never_looked_up(state):
+    await state.add_prospect(Prospect(email="ana@example.com", first_name="Ana", last_name="Ruiz",
+                                      title="CEO", company="Example", source="import"))
+    await state.add_prospect(Prospect(email="info@gmail.com", company="Someone", source="import"))
+    scout = FakeScout({})
+    report = await find_people_for_inboxes(state, scout=scout, dry_run=True)
+    assert scout.calls == [] and report["checked"] == 0
+
+
+@pytest.mark.asyncio
+async def test_only_the_given_prospects_are_looked_at(state):
+    a = await state.add_prospect(Prospect(email="info@example.vc", company="A", source="import"))
+    await state.add_prospect(Prospect(email="info@example.org", company="B", source="import"))
+    scout = FakeScout({})
+    await find_people_for_inboxes(state, scout=scout, prospect_ids=[a], dry_run=True)
+    assert [c[0] for c in scout.calls] == ["example.vc"]
+
+
+# ── the dashboard route ──
+
+from tests.test_campaign_approve import client, run  # noqa: E402,F401  (client is a fixture)
+
+
+def test_the_route_reads_a_campaigns_people_and_previews_by_default(client, monkeypatch):
+    import sqlite3
+    import sellbird.config as cfg
+    import sellbird.people_for_inboxes as pfi
+    state, http = client
+    seen = {}
+
+    async def fake(st, config, env, **kw):
+        seen.update(kw)
+        return {"checked": 1, "added": 0, "companies": []}
+
+    monkeypatch.setattr(pfi, "find_people_for_inboxes", fake)
+    monkeypatch.setattr(cfg, "load_config", lambda *a, **k: None)
+    monkeypatch.setattr(cfg, "load_env", lambda *a, **k: None)
+    db = sqlite3.connect(state.db_path)
+    db.execute("INSERT INTO campaigns (id, name, channel, prospect_ids_json, status, created_at) "
+               "VALUES ('c1', 'Investors', 'email', '[\"p1\", \"p2\"]', 'active', '2026-01-01')")
+    db.commit()
+    got = http.post("/api/people/for-inboxes", json={"campaign_id": "c1", "titles": ["Partner", " "]}).json()
+    assert got == {"success": True, "dry_run": True, "checked": 1, "added": 0, "companies": []}
+    assert seen == {"prospect_ids": ["p1", "p2"], "titles": ["Partner"], "dry_run": True}
+    assert http.post("/api/people/for-inboxes", json={"campaign_id": "nope"}).status_code == 404
+    http.post("/api/people/for-inboxes", json={"dry_run": False})
+    assert seen["dry_run"] is False and seen["prospect_ids"] is None
+
+
+# ── the writer skips the inbox once a named colleague can be written to ──
+
+@pytest.mark.asyncio
+async def test_an_inbox_waits_while_a_named_colleague_can_be_written_to(state):
+    inbox = await state.add_prospect(Prospect(email="hola@example.es", company="Ejemplo", source="import",
+                                              email_status="verified"))
+    assert await state.named_colleague_to_write(inbox) is False
+    await state.add_prospect(Prospect(email="ana.ruiz@example.es", first_name="Ana", last_name="Ruiz",
+                                      title="CEO", company="Ejemplo", email_status="guess"))
+    assert await state.named_colleague_to_write(inbox) is False          # a guess is never written to
+    await state.add_prospect(Prospect(email="leo.paz@example.es", first_name="Leo", last_name="Paz",
+                                      title="Socio", company="Ejemplo", email_status="verified"))
+    assert await state.named_colleague_to_write(inbox) is True
+
+
+def test_the_writer_holds_such_an_inbox_and_asks_an_inbox_to_pass_it_on():
+    from pathlib import Path
+    src = (Path(__file__).resolve().parent.parent / "sellbird" / "agents" / "writer.py").read_text(encoding="utf-8")
+    assert "p.is_role_address and await self.state.named_colleague_to_write(p.id)" in src
+    assert "ask them to pass it to the person who" in src

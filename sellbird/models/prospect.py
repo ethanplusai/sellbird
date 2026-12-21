@@ -59,6 +59,16 @@ class Prospect(BaseModel):
         """A company's published general address (info@, office@) with no named person."""
         return self.source == COMPANY_INBOX_SOURCE
 
+    @property
+    def is_role_address(self) -> bool:
+        """A function's mailbox (info@, hola@, pitch@) with no person's name, whatever its source.
+
+        Unlike is_company_inbox it changes no greeting: it only says a named
+        decision maker is worth finding before this address is written to.
+        """
+        from sellbird.integrations.email_finder import is_role_local  # model stays import-light
+        return not self.first_name and is_role_local(self.email)
+
     def full_name(self) -> str:
         name = f"{self.first_name} {self.last_name}".strip()
         if not name and self.is_company_inbox:

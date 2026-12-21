@@ -201,7 +201,18 @@ reception frontdesk front appointments appointment schedule scheduling dispatch
 customerservice customercare care clients client mail email general main owner
 manager management operations ops legal privacy compliance security it tech
 feedback reviews referrals warranty claims insurance parts shop store
+hola contacto contactos contato informacion info-es informes consultas ventas venta vendas
+oficina administracion gerencia direccion comercial soporte suporte ayuda atencion
+atencionalcliente clientes rrhh empleo empleos trabajo trabajos prensa comunicacion
+recepcion citas reservas facturacion pagos pedidos compras geral
+pitch pitches invest investors inversiones inversores dealflow deals startups proyectos
 """.split())
+
+
+def is_role_local(email: str) -> bool:
+    """A mailbox that is a function (info@, hola@, ventas@, pitch@), not a person."""
+    local = (email or "").strip().lower().partition("@")[0]
+    return bool(local) and local.replace(".", "").replace("_", "") in ROLE_LOCALS
 
 def pattern_from_local(local: str) -> Optional[tuple[str, float]]:
     """The likely pattern behind one published address when nobody on the

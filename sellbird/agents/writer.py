@@ -264,6 +264,12 @@ class Writer:
             p for p in prospects_with_email
             if not await self.state.colleague_who_replied(p.id)
         ]
+        # A role address (info@, hola@) waits while a named person at the same
+        # company can be written to: the decision maker, not whoever reads the inbox.
+        prospects_with_email = [
+            p for p in prospects_with_email
+            if not (p.is_role_address and await self.state.named_colleague_to_write(p.id))
+        ]
         if not prospects_with_email:
             logger.info(
                 "Writer: No prospects with deliverable (verified/risky) emails yet."
@@ -554,7 +560,7 @@ class Writer:
     async def _write_personal_email(self, prospect) -> dict | None:
         """One grounded draft for one person. Facts in, one email out."""
         inbox_rule = ""
-        if prospect.is_company_inbox:
+        if prospect.is_company_inbox or prospect.is_role_address:
             facts = [
                 f"- Name: unknown (the company's general inbox, {prospect.email})",
                 f"- Company: {prospect.company}",
@@ -562,7 +568,9 @@ class Writer:
             inbox_rule = (
                 "\n- This goes to the company's general inbox, most likely read by the owner"
                 "\n  or the office manager. Use no first name; open with 'Hi there' or"
-                "\n  address the company's team.")
+                "\n  address the company's team. Say in one short line who you want to reach"
+                "\n  (the person who decides on this) and ask them to pass it to the person who"
+                "\n  handles it.")
         else:
             facts = [
                 f"- Name: {prospect.full_name()}",

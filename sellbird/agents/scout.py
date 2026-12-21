@@ -1647,8 +1647,15 @@ Respond ONLY with the JSON array."""
         industry: str,
         signal_note: str = "",
         source: str = "company_website",
+        titles: list[str] | None = None,
+        inbox_fallback: bool = True,
     ) -> list[Prospect]:
-        """Team-page scrape → ICP-matched, email-resolved, deduped prospects."""
+        """Team-page scrape → ICP-matched, email-resolved, deduped prospects.
+
+        ``titles`` replaces the ICP's titles for this company (an investor's
+        partners, not the customers' buyers); ``inbox_fallback=False`` never
+        falls back to the company's published inbox (the caller already has it).
+        """
         try:
             team_members = await self._scrape_team_page(domain)
         except Exception as e:
@@ -1662,7 +1669,12 @@ Respond ONLY with the JSON array."""
         for member in ranked:
             title = member.get("title", "")
             owner = bool(member.get("owner"))
-            if not (self._title_matches_icp(title) or (owner and self._icp_wants_owner())):
+            if titles:
+                wanted = people_mod.title_matches(title, titles) or (
+                    owner and people_mod.title_matches("", titles, owner=True))
+            else:
+                wanted = self._title_matches_icp(title) or (owner and self._icp_wants_owner())
+            if not wanted:
                 continue
 
             first_name = member.get("first_name", "")
@@ -1710,7 +1722,7 @@ Respond ONLY with the JSON array."""
         # already a prospect (a revisit), or anyone already on file from
         # another source, means the company is covered.
         reachable = any(c.email_status in ("verified", "risky") for c in contacts)
-        if not reachable and (contacts or not named_on_site) \
+        if inbox_fallback and not reachable and (contacts or not named_on_site) \
                 and await self._company_uncontacted(company_id):
             inbox = await self._company_inbox_prospect(
                 company_id, domain, company_name, industry, signal_note,

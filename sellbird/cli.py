@@ -1103,6 +1103,35 @@ def _carry_over_from_harvey():
         print(f"Sellbird (formerly Harvey): {note}", file=sys.stderr)
 
 
+def cmd_people_for_inboxes(args):
+    """Find the named decision maker behind info@/hola@ prospects. Emails nobody."""
+    from sellbird.config import load_config, load_env
+    from sellbird.people_for_inboxes import find_people_for_inboxes
+    from sellbird.state import StateManager
+
+    async def _run():
+        state = StateManager()
+        await state.init_db()
+        ids = None
+        if args.campaign:
+            ids = await state.campaign_prospect_ids(args.campaign)
+            if ids is None:
+                print(f"\n  No such campaign: {args.campaign}\n")
+                sys.exit(1)
+        titles = [t.strip() for t in (args.titles or "").split(",") if t.strip()]
+        return await find_people_for_inboxes(state, load_config(), load_env(), prospect_ids=ids,
+                                             titles=titles or None, dry_run=not args.add)
+
+    report = asyncio.run(_run())
+    for row in report["companies"]:
+        print(f"\n  {row['company'] or row['domain']}  ({', '.join(row['inboxes'])})")
+        for p in row["people"] or [{"name": "nobody named on the site", "title": "", "email": "", "status": "", "added": False}]:
+            mark = "added" if p["added"] else p["status"]
+            print(f"    {p['name']}  {p['title']}  {p['email']}  {mark}".rstrip())
+    verb = "added" if args.add else "would add (run again with --add)"
+    print(f"\n  {report['checked']} companies read; {report['added'] if args.add else sum(1 for r in report['companies'] for p in r['people'] if p['status'] in ('verified', 'risky'))} people {verb}. Nobody was emailed.\n")
+
+
 def cmd_import(args):
     """Bring a CSV of people in. They land in People; nobody is emailed."""
     from pathlib import Path
@@ -1545,6 +1574,13 @@ def main():
     from sellbird import desktop_cli
     desktop_cli.register_desktop_commands(subparsers)
     desktop_cli.register(subparsers)
+
+    sub = subparsers.add_parser("people-for-inboxes",
+                                help="Find the named decision maker behind info@/hola@ prospects (emails nobody)")
+    sub.add_argument("--campaign", default="", help="Only this campaign's people")
+    sub.add_argument("--titles", default="", help="Titles to look for, comma-separated (default: your ICP's)")
+    sub.add_argument("--add", action="store_true", help="Add the people found (default: preview only)")
+    sub.set_defaults(func=cmd_people_for_inboxes)
 
     sub = subparsers.add_parser("import", help="Bring your own list in from a CSV (emails nobody)")
     sub.add_argument("file", help="A CSV with a header row; one column must be email")

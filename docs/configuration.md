@@ -53,6 +53,7 @@ sellbird usage                 # active provider's quota + per-agent tokens
 sellbird outbox                # review queued email
 sellbird export                # deliverable prospects → CSV
 sellbird import people.csv     # bring your own list in; checks each address, emails nobody
+sellbird people-for-inboxes --campaign ID --titles "Partner,Founder"   # find the named decision maker behind info@/hola@; preview, --add to add; emails nobody
 sellbird leads [add --email ...]  # leads that came to you; add records one (docs/inbound-leads.md)
 sellbird mentions [watch TERM|check]  # brand mentions: what was found; watch a term; search now (docs/mentions.md)
 sellbird social [on|off PLAYBOOK|approve|skip ID]  # social playbooks and post drafts (docs/social.md)
