@@ -2786,15 +2786,32 @@ async def get_outbox_api():
             # Mail going out right now leads the list.
             "approved": (await state.get_outbox(status="sending", limit=10)
                          + await state.get_outbox(status="approved", limit=50)),
-            "sent": (await query_db(
-                "SELECT * FROM outbox WHERE status = 'sent' "
-                "ORDER BY sent_at DESC LIMIT 25")),
+            "sent": await _sent_page(0, 25),
+            "sent_total": int((await query_db(
+                "SELECT COUNT(*) AS n FROM outbox WHERE status = 'sent'"))[0]["n"]),
             "failed": (await query_db(
                 "SELECT * FROM outbox WHERE status IN ('failed','rejected','cancelled') "
                 "ORDER BY updated_at DESC LIMIT 25")),
         }
     except Exception as e:
         return {"error": str(e)}
+
+
+_SENT_COLS = "id, to_email, step, subject, sent_at, campaign_id, prospect_id, kind"
+
+
+async def _sent_page(offset: int, limit: int) -> list:
+    """Sent email newest first, a page at a time; the list, never the bodies."""
+    return await query_db(f"SELECT {_SENT_COLS} FROM outbox WHERE status = 'sent' "
+                          "ORDER BY sent_at DESC, id DESC LIMIT ? OFFSET ?",
+                          (max(1, min(int(limit), 200)), max(0, int(offset))))
+
+
+@app.get("/api/outbox/sent")
+async def outbox_sent(offset: int = 0, limit: int = 25):
+    """Every sent email, a page at a time (Outbound's «Show more»)."""
+    total = await query_db("SELECT COUNT(*) AS n FROM outbox WHERE status = 'sent'")
+    return {"sent": await _sent_page(offset, limit), "total": int(total[0]["n"]) if total else 0}
 
 
 @app.get("/api/sending-mode")
@@ -3719,6 +3736,19 @@ async def _awaiting_reply() -> list[dict]:
         row["created_at"] = row.get("created_at") or e["sent_at"]
         row["updated_at"] = e["sent_at"]
     return sorted(waiting.values(), key=lambda r: r.get("updated_at") or "", reverse=True)
+
+
+@app.post("/api/conversations/{convo_id}/reply")
+async def reply_conversation(convo_id: str, request: Request):
+    """Your own reply in a conversation: {"body": ..., "subject": ...}. It goes in
+    their thread from the same inbox and waits in the Outbox for approval."""
+    from sellbird import leads
+    body = await _json_body(request)
+    state = _state()
+    await state.init_db()
+    result = await leads.queue_reply(state, _events_config(), convo_id, body=str(body.get("body") or ""),
+                                     subject=str(body.get("subject") or ""), by=_who(request))
+    return result if result["success"] else JSONResponse(result, status_code=409)
 
 
 @app.post("/api/conversations/{convo_id}/status")

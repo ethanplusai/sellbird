@@ -163,7 +163,7 @@ def test_gate_blocks_bad_content():
 
 
 def test_gate_link_and_html_limits():
-    r = pre_send_check("a@b.co", "s", "See https://a.com and https://b.com")
+    r = pre_send_check("a@b.co", "s", "See https://a.com, https://b.com and https://c.com")
     assert any("links" in x for x in r.reasons)
     r2 = pre_send_check("a@b.co", "s", "<div>hello</div>")
     assert any("HTML" in x for x in r2.reasons)

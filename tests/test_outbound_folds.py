@@ -1,0 +1,45 @@
+"""Outbound's sections fold, and start folded: Drafts, Approved and scheduled,
+Recently sent, Didn't send, and what the agent did there. One you open stays
+open when the screen refreshes."""
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+APP = Path(__file__).resolve().parent.parent / "sellbird" / "web" / "app.js"
+
+
+def _run(expr):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    source = APP.read_text(encoding="utf-8")
+    parts = []
+    for pattern in (r"^function escHtml\(.*?^}\n", r"^const _folds = .*?\n", r"^function fold\(.*?^}\n"):
+        match = re.search(pattern, source, re.S | re.M)
+        assert match, pattern
+        parts.append(match.group(0))
+    script = "\n".join(parts) + f"\nprocess.stdout.write(String({expr}));"
+    return subprocess.run([node, "-e", script], capture_output=True, text=True, encoding="utf-8",
+                          check=True, timeout=30).stdout
+
+
+def test_a_section_starts_folded():
+    html = _run("fold('ob-drafts', 'Drafts', '<p>body</p>')")
+    assert html.startswith('<details class="sec fold" id="ob-drafts"')
+    assert " open" not in html.split(">")[0]
+    assert "<summary><h2>Drafts</h2></summary><p>body</p></details>" in html
+
+
+def test_a_section_you_opened_stays_open_on_refresh():
+    html = _run("(_folds.add('ob-drafts'), fold('ob-drafts', 'Drafts', ''))")
+    assert " open " in html.split(">")[0]
+
+
+def test_every_outbound_section_goes_through_fold():
+    source = APP.read_text(encoding="utf-8")
+    for sec in ("'ob-drafts'", "'ob-' + title.toLowerCase()", "'ob-log'"):
+        assert f"fold({sec}" in source, sec

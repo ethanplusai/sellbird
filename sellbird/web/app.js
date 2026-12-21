@@ -2086,24 +2086,34 @@ async function loadOutbox() {
   }
 
   outboxLog();
-  desk.innerHTML = pending.length ? renderDesk(pending) :
+  // The lists sit under every draft waiting for review: jump straight to them.
+  const jump = (label, n, id) => n ? '<button type="button" class="chip-btn" onclick="openFold(\'' + id + '\')">' + label + ' <b>' + n + '</b></button>' : '';
+  const jumps = jump('Drafts', _desk.total, 'ob-drafts') + jump('Approved and scheduled', (data.approved || []).length, 'ob-approved-and-scheduled') +
+    jump('Recently sent', Number(data.sent_total) || (data.sent || []).length, 'ob-recently-sent') +
+    jump('Didn\'t send', (data.failed || []).length, 'ob-didn-t-send');
+  desk.innerHTML = (jumps ? '<div class="chips" data-testid="outbox-jumps" style="margin-bottom:var(--sp-3)">' + jumps + '</div>' : '') + (pending.length ? renderDesk(pending) :
     '<div class="card">' + emptyState(icon('check'), 'Nothing to review',
       _sendingMode && _sendingMode.mode === 'autopilot'
         ? 'Autopilot is on, so Sellbird sends on its own. Anything it holds for you shows up here.'
         : 'Every draft Sellbird writes lands here first. Approve one and it sends on schedule.') +
-    '</div>';
+    '</div>');
 
   // Each group is a panel: a title, its count, one action.
   const table = (title, rows, cols, action) => {
     if (!rows || !rows.length) return '';
-    let h = '<section class="sec"><h2>' + title + ' <span class="h-right"><span class="count">' + rows.length + '</span>' + (action || '') + '</span></h2>' +
-      '<div class="table-scroll flat"><table class="nowrap clip"><thead><tr>' +
+    const total = title === 'Recently sent' ? Math.max(rows.length, Number(data.sent_total) || 0) : rows.length;
+    const head = title + ' <span class="h-right"><span class="count">' + total + '</span>' + (action || '') + '</span>';
+    let h = '<div class="table-scroll flat"><table class="nowrap clip"><thead><tr>' +
       cols.map(c => '<th>' + c[0] + '</th>').join('') + '</tr></thead><tbody>';
-    for (const r of rows) {
-      h += '<tr>' + cols.map(c => '<td' + (c[2] ? ' class="muted"' : '') + '>' +
-        (c[3] ? c[1](r) : escHtml(String(c[1](r) ?? ''))) + '</td>').join('') + '</tr>';
-    }
-    return h + '</tbody></table></div></section>';
+    const tr = r => '<tr>' + cols.map(c => '<td' + (c[2] ? ' class="muted"' : '') + '>' +
+      (c[3] ? c[1](r) : escHtml(String(c[1](r) ?? ''))) + '</td>').join('') + '</tr>';
+    h += rows.map(tr).join('');
+    const sec = b => fold('ob-' + title.toLowerCase().replace(/[^a-z]+/g, '-'), head, b);
+    if (title !== 'Recently sent') return sec(h + '</tbody></table></div>');
+    // Every sent email, a page at a time.
+    _sentPage = { rows: rows.length, total, tr };
+    return sec(h.replace('<tbody>', '<tbody id="sent-rows">') + '</tbody></table></div>' +
+      (total > rows.length ? '<button type="button" class="btn btn-secondary btn-sm" id="sent-more" onclick="moreSent()">Show more</button>' : ''));
   };
   const go = (label, fn) => '<button type="button" class="linkq" onclick="' + fn + '">' + label + icon('chevron', 'chev') + '</button>';
 
@@ -2122,14 +2132,27 @@ async function loadOutbox() {
     ], go('Check your inboxes', "goTab('inboxes')")) + '</div>';
 }
 
+let _sentPage = { rows: 0, total: 0, tr: null };
+async function moreSent() {
+  const btn = document.getElementById('sent-more');
+  if (btn) btn.disabled = true;
+  const d = await api('/api/outbox/sent?offset=' + _sentPage.rows + '&limit=25');
+  const body = document.getElementById('sent-rows');
+  if (!d || !body || !_sentPage.tr) { if (btn) btn.disabled = false; return; }
+  body.insertAdjacentHTML('beforeend', (d.sent || []).map(_sentPage.tr).join(''));
+  _sentPage.rows += (d.sent || []).length;
+  _sentPage.total = Number(d.total) || _sentPage.total;
+  if (btn) { btn.disabled = false; btn.hidden = _sentPage.rows >= _sentPage.total || !(d.sent || []).length; }
+}
+
 // A short "What [agent] did here": the writing and sending lines of the log.
 const OUTBOUND_ACTIONS = /^(write_|stage_campaign|email_sent|outbox|campaign|approve|reply_queued|send)/;
 function outboxLog() {
   const el = document.getElementById('outbox-log');
   if (!el || !_report) return;
   const rows = (_report.log || []).filter(e => OUTBOUND_ACTIONS.test(e.action_type || '')).slice(0, 4);
-  el.innerHTML = '<section class="sec" style="margin-top:24px"><h2>What ' + escHtml(agentName()) + ' did here</h2>' +
-    logHtml(rows, 'Nothing yet. When ' + agentName() + ' writes or sends, it shows up here.') + '</section>';
+  el.innerHTML = fold('ob-log', 'What ' + escHtml(agentName()) + ' did here',
+    logHtml(rows, 'Nothing yet. When ' + agentName() + ' writes or sends, it shows up here.'), 'margin-top:24px');
 }
 
 const CONTACT_SOURCES = {
@@ -2342,17 +2365,32 @@ function renderDraft(it) {
     '</div></div></div></div></div>';
 }
 
+// Outbound's sections fold and start folded (owner 2026-12-21); one you open stays
+// open across refreshes.
+const _folds = new Set();
+function fold(id, head, body, style) {
+  return '<details class="sec fold" id="' + escHtml(id) + '"' + (style ? ' style="' + style + '"' : '') +
+    (_folds.has(id) ? ' open' : '') + ' ontoggle="foldToggled(this)"><summary><h2>' + head + '</h2></summary>' + body + '</details>';
+}
+function foldToggled(el) { if (el.open) _folds.add(el.id); else _folds.delete(el.id); }
+function openFold(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.open = true;
+  el.scrollIntoView({behavior: 'smooth'});
+}
+
 function renderDesk(items) {
   if (!_desk.open || !items.some(x => x.id === _desk.open)) _desk.open = items.length ? items[0].id : null;
   const free = approvable();
-  return '<section class="sec"><h2>Drafts' + (_desk.total > items.length
+  return fold('ob-drafts', 'Drafts' + (_desk.total > items.length
       ? ' <span class="hint" style="margin-left:0">the first ' + items.length + ' of ' + _desk.total + '</span>' : '') +
     ' <span class="h-right">' + onlyYou() +
       (free && !_desk.paused ? '<button class="btn btn-primary btn-sm" onclick="outboxApproveAll()" ' +
         'title="Emails Sellbird held are left for you to approve one by one">Approve all ' + free + '</button>' : '') +
-    '</span></h2><div class="drafts">' + items.map(renderDraft).join('') + '</div>' +
+    '</span>', '<div class="drafts">' + items.map(renderDraft).join('') + '</div>' +
     '<p class="w-f" style="margin:0;padding:10px 20px 12px;border-top:1px solid var(--line)">Keys: <kbd>J</kbd> <kbd>K</kbd> move, ' +
-      '<kbd>A</kbd> approve, <kbd>E</kbd> edit, <kbd>R</kbd> skip.</p></section>';
+      '<kbd>A</kbd> approve, <kbd>E</kbd> edit, <kbd>R</kbd> skip.</p>');
 }
 
 function paintDesk() {
@@ -3393,11 +3431,43 @@ function convoCard(c) {
     '<div class="tags">' + (c.intent && !(c.status === 'needs_human' && c.intent === 'escalate') ? badge(c.intent) : '') +
       stage + badge(c.status) + '</div></div>' +
     '<div class="thread">' + (thread || '<p class="muted" style="font-size:13px">No messages in this thread yet.</p>') +
-    draft + '</div>' + convoActions(c) + '</div>';
+    draft + '</div>' + convoReply(c) + convoActions(c) + '</div>';
 }
 
 // Sellbird answers new replies only on open conversations: an escalated one
 // waits for you to reply yourself, then close it or hand it back.
+// Your own reply, written here: it goes in their thread from the same inbox and
+// waits in the Outbox like every other email. Never for someone who opted out.
+function convoReply(c) {
+  if (c.prospect_status === 'opted_out') return '';
+  const id = 'reply-' + c.id;
+  return '<div class="convo-actions"><button class="btn btn-primary btn-sm" onclick="toggleReply(' + jsq(c.id) + ')">Reply</button></div>' +
+    '<div class="convo-reply" id="' + escHtml(id) + '" hidden>' +
+      '<textarea class="input" rows="6" style="width:100%;resize:vertical" id="' + escHtml(id) + '-body" placeholder="Write your reply…"></textarea>' +
+      '<div class="convo-actions"><button class="btn btn-primary btn-sm" onclick="sendReply(' + jsq(c.id) + ')">Send to Outbox</button>' +
+      '<span class="muted" id="' + escHtml(id) + '-note"></span></div></div>';
+}
+
+function toggleReply(id) {
+  const el = document.getElementById('reply-' + id);
+  if (!el) return;
+  el.hidden = !el.hidden;
+  if (!el.hidden) document.getElementById('reply-' + id + '-body')?.focus();
+}
+
+async function sendReply(id) {
+  const box = document.getElementById('reply-' + id + '-body');
+  const note = document.getElementById('reply-' + id + '-note');
+  const body = (box?.value || '').trim();
+  if (!body) { if (note) note.textContent = 'Write something first.'; return; }
+  const data = await api('/api/conversations/' + encodeURIComponent(id) + '/reply', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body }),
+  });
+  if (!data || !data.success) { if (note) note.textContent = (data && data.message) || 'It could not be queued.'; return; }
+  showToast('Your reply waits for approval in the Outbox.', 'success');
+  goTab('outbox');
+}
+
 function convoActions(c) {
   if (c.status === 'needs_human' && c.prospect_status === 'opted_out') {
     // A complaint or legal threat from someone who opted out: handing it
@@ -3410,7 +3480,7 @@ function convoActions(c) {
   }
   if (c.status === 'needs_human') {
     return '<div class="convo-actions"><span class="muted">' + icon('alert') +
-      'Sellbird handed this to you. Reply from your inbox, then:</span>' +
+      'Sellbird handed this to you. Reply here or from your inbox, then:</span>' +
       '<button class="btn btn-secondary btn-sm" onclick="setConvoStatus(' + jsq(c.id) + ',\'open\')">Hand back to Sellbird</button>' +
       '<button class="btn btn-secondary btn-sm" onclick="setConvoStatus(' + jsq(c.id) + ',\'closed\')">Close</button></div>';
   }
