@@ -35,7 +35,7 @@ async def _role_prospects(state, prospect_ids):
 
 async def find_people_for_inboxes(state, config=None, env=None, *, prospect_ids=None,
                                   titles=None, dry_run=True, scout=None,
-                                  max_companies=MAX_COMPANIES) -> dict:
+                                  max_companies=MAX_COMPANIES, per_company=1) -> dict:
     """Look for named people at the companies behind role addresses.
 
     Returns {"checked", "added", "companies": [{"domain", "company",
@@ -60,7 +60,7 @@ async def find_people_for_inboxes(state, config=None, env=None, *, prospect_ids=
         try:
             people = await scout._contacts_from_company(
                 first.company_id, domain, first.company, first.industry,
-                titles=list(titles) if titles else None, inbox_fallback=False, source=SOURCE, enough=1)
+                titles=list(titles) if titles else None, inbox_fallback=False, source=SOURCE, enough=max(1, int(per_company)))
         except Exception as e:  # one unreadable site never stops the rest
             logger.info(f"People for inboxes: couldn't read {domain}: {e}")
             people = []

@@ -2900,7 +2900,7 @@ async def outbox_reject_all():
 async def people_for_inboxes(request: Request):
     """Find the named decision maker behind role addresses (info@, hola@, pitch@).
 
-    Body: {"campaign_id"?, "prospect_ids"?, "titles"?: [...], "dry_run"?: true}.
+    Body: {"campaign_id"?, "prospect_ids"?, "titles"?: [...], "dry_run"?: true, "per_company"?: 1}.
     Reads each company's own site; adds only people with a deliverable
     address, and only when dry_run is false. Sends nothing, changes no campaign.
     """
@@ -2923,7 +2923,8 @@ async def people_for_inboxes(request: Request):
         titles = [t.strip() for t in (data.get("titles") or []) if isinstance(t, str) and t.strip()]
         dry_run = data.get("dry_run", True) is not False
         report = await find_people_for_inboxes(state, load_config(), load_env(), prospect_ids=ids or None,
-                                               titles=titles or None, dry_run=dry_run)
+                                               titles=titles or None, dry_run=dry_run,
+                                               per_company=min(3, max(1, int(data.get("per_company") or 1))))
         if not dry_run:
             await state.log_action("people_for_inboxes", "user", {"checked": report["checked"], "added": report["added"]})
         return {"success": True, "dry_run": dry_run, **report}

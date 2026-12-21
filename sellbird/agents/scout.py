@@ -1686,7 +1686,8 @@ Respond ONLY with the JSON array."""
             if not first_name or not last_name:
                 continue
             named_on_site = True
-            if considered >= MAX_CONTACTS_PER_COMPANY:
+            # Asking for N reachable people leaves room for one miss.
+            if considered >= max(MAX_CONTACTS_PER_COMPANY, (enough or 0) + 1):
                 break
             # Each lookup can spend a verifier credit: stop once the company has
             # enough people Sellbird can write to.

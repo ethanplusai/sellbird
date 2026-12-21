@@ -165,10 +165,12 @@ def test_the_route_reads_a_campaigns_people_and_previews_by_default(client, monk
     db.commit()
     got = http.post("/api/people/for-inboxes", json={"campaign_id": "c1", "titles": ["Partner", " "]}).json()
     assert got == {"success": True, "dry_run": True, "checked": 1, "added": 0, "companies": []}
-    assert seen == {"prospect_ids": ["p1", "p2"], "titles": ["Partner"], "dry_run": True}
+    assert seen == {"prospect_ids": ["p1", "p2"], "titles": ["Partner"], "dry_run": True, "per_company": 1}
     assert http.post("/api/people/for-inboxes", json={"campaign_id": "nope"}).status_code == 404
     http.post("/api/people/for-inboxes", json={"dry_run": False})
     assert seen["dry_run"] is False and seen["prospect_ids"] is None
+    http.post("/api/people/for-inboxes", json={"per_company": 9})
+    assert seen["per_company"] == 3
 
 
 # ── the writer skips the inbox once a named colleague can be written to ──
@@ -267,3 +269,30 @@ async def test_a_scout_that_does_not_verify_asks_for_no_verification(monkeypatch
     scout.verify_emails = False
     assert await scout._resolve_email("Ana", "Ruiz", "example.vc") == ("ana.ruiz@example.vc", "guess")
     assert asked["verify"] is False
+
+
+@pytest.mark.asyncio
+async def test_two_people_per_company_can_be_asked_for(state):
+    await state.add_prospect(Prospect(email="info@example.vc", company="Example Ventures"))
+    scout = FakeScout({})
+    await find_people_for_inboxes(state, scout=scout, titles=["Partner"], per_company=2)
+    assert scout.calls[0][1]["enough"] == 2
+
+
+def test_the_cli_takes_people_per_company(monkeypatch, tmp_path):
+    import sys
+    import sellbird.cli as cli
+    import sellbird.people_for_inboxes as pfi
+    import sellbird.state as state_mod
+    got = {}
+
+    async def fake(state, config=None, env=None, **kw):
+        got.update(kw)
+        return {"checked": 0, "added": 0, "companies": []}
+
+    monkeypatch.setattr(pfi, "find_people_for_inboxes", fake)
+    real = state_mod.StateManager
+    monkeypatch.setattr(state_mod, "StateManager", lambda *a, **k: real(str(tmp_path / "c.db")))
+    monkeypatch.setattr(sys, "argv", ["sellbird", "people-for-inboxes", "--per-company", "2"])
+    cli.main()
+    assert got["per_company"] == 2 and got["dry_run"] is True

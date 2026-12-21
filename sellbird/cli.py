@@ -1120,7 +1120,8 @@ def cmd_people_for_inboxes(args):
                 sys.exit(1)
         titles = [t.strip() for t in (args.titles or "").split(",") if t.strip()]
         return await find_people_for_inboxes(state, load_config(), load_env(), prospect_ids=ids,
-                                             titles=titles or None, dry_run=not args.add)
+                                             titles=titles or None, dry_run=not args.add,
+                                             per_company=args.per_company)
 
     report = asyncio.run(_run())
     for row in report["companies"]:
@@ -1580,6 +1581,8 @@ def main():
     sub.add_argument("--campaign", default="", help="Only this campaign's people")
     sub.add_argument("--titles", default="", help="Titles to look for, comma-separated (default: your ICP's)")
     sub.add_argument("--add", action="store_true", help="Add the people found (default: preview only)")
+    sub.add_argument("--per-company", type=int, default=1,
+                     help="Reachable people to find per company (default 1; each check can spend a verifier credit)")
     sub.set_defaults(func=cmd_people_for_inboxes)
 
     sub = subparsers.add_parser("import", help="Bring your own list in from a CSV (emails nobody)")
