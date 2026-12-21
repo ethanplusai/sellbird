@@ -1022,6 +1022,14 @@ class TinyFish(DiscoveryProvider):
         return out
 
 
+def _is_json(response) -> bool:
+    try:
+        response.json()
+        return True
+    except ValueError:
+        return False
+
+
 class OpenStreetMap(DiscoveryProvider):
     """Genuinely free, no account, no key. Honest about what that costs you.
 
@@ -1069,6 +1077,9 @@ class OpenStreetMap(DiscoveryProvider):
     ENDPOINTS = (
         "https://overpass-api.de/api/interpreter",
         "https://overpass.kumi.systems/api/interpreter",
+        # Full planet (diagnose_overpass.py --coverage, 2026-12-21: count=42,
+        # data outside Europe) and independent of the two above.
+        "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     )
     # Overpass etiquette for a shipped tool: modest volume, no parallelism.
     MIN_INTERVAL = 2.0
@@ -1086,7 +1097,9 @@ class OpenStreetMap(DiscoveryProvider):
     # throttling, a gateway that lost its backend, an overloaded instance, a
     # timed-out one. Every one of them is another mirror's problem to solve, so
     # walk on. A 400 (bad query) or 404 is ours and fails here and now.
-    RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+    # 406: overpass-api.de refusing a client outright (2026-12-21), a mirror
+    # problem, not a query one.
+    RETRY_STATUSES = frozenset({406, 429, 500, 502, 503, 504})
 
     # A friendly term maps to the OSM tags that actually carry those businesses.
     TAG_MAP = {
@@ -1171,6 +1184,12 @@ class OpenStreetMap(DiscoveryProvider):
                                       timeout=self.HTTP_TIMEOUT)
             except httpx.HTTPError as e:
                 logger.warning("osm: %s unreachable (%s)", endpoint, e)
+                continue
+            if r.status_code == 200 and not _is_json(r):
+                # A broken instance answers 200 with an HTML error page
+                # ("open64: ... osm3s_osm_base"): a dead mirror, not data.
+                logger.warning("osm: %s answered 200 without JSON — trying the "
+                               "next mirror", endpoint)
                 continue
             if r.status_code not in self.RETRY_STATUSES:
                 break

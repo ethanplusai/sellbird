@@ -1743,3 +1743,32 @@ async def test_osm_maps_spanish_business_terms():
     assert provider._tags("comercio al mayor") == ["shop=wholesale"]
     assert provider._tags("mayorista") == ["shop=wholesale"]
     assert provider._tags("mayor's office") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("first", [
+    httpx.Response(406, text=""),
+    httpx.Response(200, text='<?xml version="1.0"?><html><p><strong>Error</strong>: runtime error: '
+                             'open64: 2 No such file or directory /opt/osm/db//osm3s_osm_base</p></html>'),
+])
+async def test_a_refusing_or_broken_mirror_hands_over_to_the_next(first, monkeypatch):
+    """On 2026-12-21 overpass-api.de answered 406 and kumi.systems answered 200 with an
+    HTML error page: both sank every search while a third mirror worked."""
+    monkeypatch.setattr(D.OpenStreetMap, "BACKOFF", 0.0)
+    seen = []
+
+    def handler(request):
+        seen.append(str(request.url))
+        if len(seen) == 1:
+            return first
+        return httpx.Response(200, json={"elements": [{
+            "type": "node", "id": 7, "tags": {"name": "Kestrel Exteriors", "craft": "roofer"}}]})
+
+    async with _client(handler) as client:
+        out = await D.OpenStreetMap().fetch(client, {}, D.DiscoveryQuery(
+            term="roofer", coordinate="39.7,-104.9,40"))
+    assert [b.name for b in out] == ["Kestrel Exteriors"] and len(seen) == 2
+
+
+def test_a_full_planet_mirror_outside_the_usual_two_is_listed():
+    assert "https://maps.mail.ru/osm/tools/overpass/api/interpreter" in D.OpenStreetMap.ENDPOINTS
