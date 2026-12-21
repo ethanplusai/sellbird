@@ -2105,7 +2105,9 @@ async function loadOutbox() {
   // Each group is a panel: a title, its count, one action.
   const table = (title, rows, cols, action) => {
     if (!rows || !rows.length) return '';
-    const total = title === 'Recently sent' ? Math.max(rows.length, Number(data.sent_total) || 0) : rows.length;
+    const total = title === 'Recently sent' ? Math.max(rows.length, Number(data.sent_total) || 0)
+      : title === 'Approved and scheduled' ? Math.max(rows.length, Number(data.approved_total) || 0)
+      : rows.length;
     const head = title + ' <span class="h-right"><span class="count">' + total + '</span>' + (action || '') + '</span>';
     let h = '<div class="table-scroll flat"><table class="nowrap clip"><thead><tr>' +
       cols.map(c => '<th>' + c[0] + '</th>').join('') + '</tr></thead><tbody>';

@@ -68,3 +68,4 @@ def test_the_panel_shows_the_approved_total():
     from pathlib import Path
     js = (Path(__file__).parent.parent / "sellbird/web/app.js").read_text()
     assert "jump('Approved and scheduled', data.approved_total ?? (data.approved || []).length" in js
+    assert "title === 'Approved and scheduled' ? Math.max(rows.length, Number(data.approved_total) || 0)" in js
