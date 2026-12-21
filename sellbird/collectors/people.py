@@ -73,7 +73,7 @@ _HONORIFIC = re.compile(r"^(?:(?:dre?|mr|mrs|ms|miss|prof|rev|hon|mme|mlle|me)\.
 _CREDENTIAL = (r"(?:dds|dmd|md|do|dvm|od|phd|jd|esq|cpa|pe|ra|rn|np|pa|mba|ms|ma|"
                r"facs|fagd|ccc-slp|jr|sr|ii|iii|iv)")
 _CREDENTIAL_TAIL = re.compile(rf"(?:\s*,?\s+{_CREDENTIAL}\.?)+\s*$", re.I)
-_NAME_TOKEN = re.compile(r"^[A-Z][a-z]+(?:[-'’][A-Z]?[a-z]+)*\.?$|^[A-Z]\.$|^[A-Z]$")
+_NAME_TOKEN = re.compile(r"^[A-Z][a-z]+(?:-[A-Z][a-z]+|['’][A-Z]?[a-z]+)*\.?$|^[A-Z]\.$|^[A-Z]$")
 
 
 def _word_ok(token: str) -> bool:
@@ -105,7 +105,7 @@ def split_person_name(text: str) -> tuple[str, str] | None:
     # name comes back as written.
     folded = fold_accents(text).split()
     first = folded[0]
-    if not re.match(r"^[A-Z][a-z]+(?:[-'’][A-Z]?[a-z]+)*$", first) or not _word_ok(first):
+    if not re.match(r"^[A-Z][a-z]+(?:-[A-Z][a-z]+|['’][A-Z]?[a-z]+)*$", first) or not _word_ok(first):
         return None
     rest = folded[1:]
     # Surname: any particles that start it, then capitalised words.
@@ -118,7 +118,7 @@ def split_person_name(text: str) -> tuple[str, str] | None:
         if not (_NAME_TOKEN.match(t) and (len(t.strip(".")) == 1 or _word_ok(t))):
             return None
     last_word = surname[-1]
-    if not re.match(r"^[A-Z][a-zA-Z]*(?:[-'’][A-Z]?[a-zA-Z]+)*$", last_word) or len(last_word) < 2:
+    if not re.match(r"^[A-Z][a-zA-Z]*(?:-[A-Z][a-zA-Z]+|['’][A-Z]?[a-zA-Z]+)*$", last_word) or len(last_word) < 2:
         return None
     if last_word.isupper() and len(last_word) > 2:      # "RAY T", "HVAC"
         return None

@@ -254,3 +254,63 @@ async def test_derive_pattern_spends_and_respects_hunter_budget(state, monkeypat
     _, source, _ = await derive_pattern("second-co.com", state=state)
     assert source == "default"
     assert calls == ["first-co.com"]
+
+
+def test_a_blocked_port_25_is_given_up_after_three_silent_connects(monkeypatch):
+    """At home or on a cloud host port 25 is usually blocked: every probe then
+    waited 10 s for nothing. Three silent connects in a row stop probing for a while."""
+    import asyncio
+    import sellbird.integrations.email_finder as ef_mod
+    tries = []
+
+    class Silent:
+        def __init__(self, hostname, port, timeout):
+            tries.append(hostname)
+        async def connect(self):
+            raise asyncio.TimeoutError()
+        async def quit(self):
+            pass
+
+    async def mx(domain):
+        return "mx." + domain
+
+    monkeypatch.setattr(ef_mod.aiosmtplib, "SMTP", Silent)
+    monkeypatch.setattr(ef_mod, "get_mx_host", mx)
+    monkeypatch.setattr(ef_mod, "_smtp_silent", 0)
+    monkeypatch.setattr(ef_mod, "_smtp_off_until", 0.0)
+    for i in range(5):
+        assert asyncio.run(ef_mod.verify_email_smtp(f"a@d{i}.example")) is None
+    assert len(tries) == 3
+
+
+def test_accented_names_fold_to_their_letters_never_drop_them():
+    """«Cristián» gave cristin@ and «López» lpez@: every Spanish name with an accent was a wrong address."""
+    from sellbird.integrations.email_finder import build_email
+    assert build_email("{f}.{l}", "Cristián", "McIntosh", "example.vc") == "cristian.mcintosh@example.vc"
+    assert build_email("{f}.{l}", "David", "López", "example.com") == "david.lopez@example.com"
+    assert build_email("{f}{l}", "Joaquín", "Muñoz", "example.es") == "joaquinmunoz@example.es"
+    assert build_email("{f}.{l}", "Jürgen", "Groß", "example.de") == "jurgen.gross@example.de"
+
+
+def test_a_verifier_out_of_credits_says_so(monkeypatch, caplog):
+    """Reoon answered 403 «Not enough credits» and every address stayed a guess, silently."""
+    import asyncio
+    import logging
+    import sellbird.integrations.email_finder as ef_mod
+
+    class Resp:
+        status_code = 403
+        text = '{"reason":"Not enough credits available. Please recharge.","status":"error"}'
+        def json(self):
+            return {"reason": "Not enough credits available. Please recharge.", "status": "error"}
+
+    class Client:
+        def __init__(self, **kw): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def get(self, *a, **k): return Resp()
+
+    monkeypatch.setattr(ef_mod.httpx, "AsyncClient", Client)
+    with caplog.at_level(logging.WARNING, logger=ef_mod.logger.name):
+        assert asyncio.run(ef_mod.verify_reoon("a@example.com", "k")) is None
+    assert "Reoon refused (403): Not enough credits available. Please recharge." in caplog.text

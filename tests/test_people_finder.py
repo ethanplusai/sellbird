@@ -416,3 +416,13 @@ def test_nested_testimonials_are_bounded():
 def test_whole_page_is_scanned_not_just_the_top():
     html = "<p>x</p>" * 30000 + '<a href="mailto:info@summitcrestroofingandsiding.test">Email</a>'
     assert people.emails_on_page(html) == ["info@summitcrestroofingandsiding.test"]
+
+
+def test_a_hyphenated_description_is_not_a_name():
+    # A real VC team page said "Spanish-speaking American" in a bio line.
+    from sellbird.collectors.people import split_person_name
+    assert split_person_name("Spanish-speaking American") is None
+    assert split_person_name("Well-known Investor") is None
+    assert split_person_name("Jean-Pierre Dubois") == ("Jean-Pierre", "Dubois")
+    assert split_person_name("Ana García-López") == ("Ana", "García-López")
+    assert split_person_name("Liam O'Brien") == ("Liam", "O'Brien")

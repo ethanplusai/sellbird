@@ -24,6 +24,8 @@ import logging
 import os
 import random
 import re
+import time
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
@@ -99,7 +101,9 @@ def _clean_domain(domain: str) -> str:
 
 
 def _clean_name_part(value: str) -> str:
-    return re.sub(r"[^a-z]", "", (value or "").lower())
+    """Letters only, accents folded (Cristián -> cristian, Groß -> gross), never dropped."""
+    text = unicodedata.normalize("NFKD", (value or "").lower().replace("ß", "ss"))
+    return re.sub(r"[^a-z]", "", "".join(ch for ch in text if not unicodedata.combining(ch)))
 
 
 def build_email(pattern: str, first: str, last: str, domain: str) -> str:
@@ -555,6 +559,12 @@ async def verify_reoon(email: str, api_key: str) -> Optional[dict]:
         logger.debug(f"Reoon request failed for {email}: {_redact(e, api_key)}")
         return None
     if resp.status_code != 200:
+        # Out of credits or a bad key turns every address into a guess: say so.
+        try:
+            reason = str((resp.json() or {}).get("reason") or "")[:200]
+        except ValueError:
+            reason = ""
+        logger.warning(f"Reoon refused ({resp.status_code}): {_redact(reason or 'no reason given', api_key)}")
         return None
     try:
         data = resp.json()
@@ -614,6 +624,15 @@ async def verify_hunter(email: str, api_key: str) -> Optional[dict]:
     return {"status": status, "catch_all": bool(data.get("accept_all"))}
 
 
+# Port 25 is blocked on most home and cloud networks: a connect then waits its
+# whole timeout for nothing. After this many silent connects in a row, probing
+# stops for SMTP_OFF_SECONDS and the API verifiers decide alone.
+SMTP_SILENT_LIMIT = 3
+SMTP_OFF_SECONDS = 1800
+_smtp_silent = 0
+_smtp_off_until = 0.0
+
+
 async def verify_email_smtp(email: str) -> Optional[bool]:
     """SMTP RCPT check — only trustworthy for small, self-hosted mail servers.
 
@@ -626,9 +645,22 @@ async def verify_email_smtp(email: str) -> Optional[bool]:
     mx_host = await get_mx_host(domain)
     if not mx_host:
         return None
+    global _smtp_silent, _smtp_off_until
+    if time.monotonic() < _smtp_off_until:
+        return None
     smtp = aiosmtplib.SMTP(hostname=mx_host, port=25, timeout=10)
     try:
         await smtp.connect()
+    except (asyncio.TimeoutError, aiosmtplib.SMTPConnectError, OSError) as e:
+        _smtp_silent += 1
+        if _smtp_silent >= SMTP_SILENT_LIMIT:
+            _smtp_off_until = time.monotonic() + SMTP_OFF_SECONDS
+            logger.info(f"SMTP: port 25 looks blocked ({_smtp_silent} silent connects); "
+                        f"probing paused for {SMTP_OFF_SECONDS // 60} min")
+        logger.debug(f"SMTP connect failed for {email}: {e}")
+        return None
+    _smtp_silent = 0
+    try:
         await smtp.ehlo()
         await smtp.mail("verify@example.com")
         code, _ = await smtp.rcpt(email)
