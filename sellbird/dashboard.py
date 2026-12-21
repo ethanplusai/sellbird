@@ -2883,6 +2883,19 @@ async def outbox_approve_all():
         return JSONResponse({"success": False, "message": str(e)}, status_code=500)
 
 
+@app.post("/api/outbox/reject-all")
+async def outbox_reject_all():
+    """«Cancel all» in Drafts: drops every draft waiting for review, nothing else."""
+    try:
+        state = _state()
+        await state.init_db()
+        n = await state.reject_all_pending()
+        await state.log_action("outbox_cancel_all", "user", {"cancelled": n})
+        return {"success": True, "cancelled": n}
+    except Exception as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=500)
+
+
 @app.post("/api/campaigns/{campaign_id}/approve")
 async def campaign_approve(campaign_id: str):
     """Approve one campaign's first emails waiting for you. Never a reply,

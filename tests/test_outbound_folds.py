@@ -43,3 +43,12 @@ def test_every_outbound_section_goes_through_fold():
     source = APP.read_text(encoding="utf-8")
     for sec in ("'ob-drafts'", "'ob-' + title.toLowerCase()", "'ob-log'"):
         assert f"fold({sec}" in source, sec
+
+
+def test_approve_all_lives_inside_drafts_never_on_its_folded_title():
+    """Owner 2026-12-21: «El botón de Approve all 162 quedó suelto fuera de Drafts»."""
+    source = APP.read_text(encoding="utf-8")
+    desk = re.search(r"^function renderDesk\(.*?^}\n", source, re.S | re.M).group(0)
+    head, body = desk.split("fold('ob-drafts',", 1)[1].split("'</span>',", 1)
+    assert "outboxApproveAll" not in head
+    assert "outboxApproveAll" in body

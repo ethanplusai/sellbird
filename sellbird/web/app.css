@@ -2106,3 +2106,6 @@ th.num .sortbtn { flex-direction: row-reverse; }
 details.fold > summary { display: flex; align-items: center; gap: 4px; padding-left: 12px; }
 details.fold > summary > h2 { flex: 1; min-width: 0; margin: 0; }
 details.fold:not([open]) > summary > h2 { margin: 0; }
+.sent-more { display: flex; justify-content: center; padding: var(--sp-4) 0 var(--sp-3); border-top: 1px solid var(--line); }
+.sent-more[hidden] { display: none; }
+.desk-bulk { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 20px 0; }

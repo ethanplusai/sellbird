@@ -2255,6 +2255,17 @@ class StateManager:
             await db.commit()
             return cursor.rowcount
 
+    async def reject_all_pending(self) -> int:
+        """«Cancel all»: every draft still waiting for review is dropped.
+        Approved, sending and sent email are never touched."""
+        async with self._connect() as db:
+            cursor = await db.execute(
+                "UPDATE outbox SET status = 'rejected', updated_at = ? WHERE status = 'pending_review'",
+                (_utcnow().isoformat(),),
+            )
+            await db.commit()
+            return cursor.rowcount
+
     async def approve_outbox(self, item_id: str | None = None) -> int:
         """Approve one pending item, or ALL pending when item_id is None.
 

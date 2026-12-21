@@ -2091,7 +2091,11 @@ async function loadOutbox() {
   const jumps = jump('Drafts', _desk.total, 'ob-drafts') + jump('Approved and scheduled', (data.approved || []).length, 'ob-approved-and-scheduled') +
     jump('Recently sent', Number(data.sent_total) || (data.sent || []).length, 'ob-recently-sent') +
     jump('Didn\'t send', (data.failed || []).length, 'ob-didn-t-send');
-  desk.innerHTML = (jumps ? '<div class="chips" data-testid="outbox-jumps" style="margin-bottom:var(--sp-3)">' + jumps + '</div>' : '') + (pending.length ? renderDesk(pending) :
+  // The shortcuts sit outside the drafts box: paintDesk repaints only the drafts.
+  let bar = document.getElementById('outbox-jumps');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'outbox-jumps'; desk.before(bar); }
+  bar.innerHTML = jumps ? '<div class="chips" data-testid="outbox-jumps" style="margin-bottom:var(--sp-3)">' + jumps + '</div>' : '';
+  desk.innerHTML = (pending.length ? renderDesk(pending) :
     '<div class="card">' + emptyState(icon('check'), 'Nothing to review',
       _sendingMode && _sendingMode.mode === 'autopilot'
         ? 'Autopilot is on, so Sellbird sends on its own. Anything it holds for you shows up here.'
@@ -2113,7 +2117,7 @@ async function loadOutbox() {
     // Every sent email, a page at a time.
     _sentPage = { rows: rows.length, total, tr };
     return sec(h.replace('<tbody>', '<tbody id="sent-rows">') + '</tbody></table></div>' +
-      (total > rows.length ? '<button type="button" class="btn btn-secondary btn-sm" id="sent-more" onclick="moreSent()">Show more</button>' : ''));
+      (total > rows.length ? '<div class="sent-more"><button type="button" class="btn btn-secondary" id="sent-more" onclick="moreSent()">Show more</button></div>' : ''));
   };
   const go = (label, fn) => '<button type="button" class="linkq" onclick="' + fn + '">' + label + icon('chevron', 'chev') + '</button>';
 
@@ -2142,7 +2146,7 @@ async function moreSent() {
   body.insertAdjacentHTML('beforeend', (d.sent || []).map(_sentPage.tr).join(''));
   _sentPage.rows += (d.sent || []).length;
   _sentPage.total = Number(d.total) || _sentPage.total;
-  if (btn) { btn.disabled = false; btn.hidden = _sentPage.rows >= _sentPage.total || !(d.sent || []).length; }
+  if (btn) { btn.disabled = false; btn.parentElement.hidden = _sentPage.rows >= _sentPage.total || !(d.sent || []).length; }
 }
 
 // A short "What [agent] did here": the writing and sending lines of the log.
@@ -2386,9 +2390,15 @@ function renderDesk(items) {
   return fold('ob-drafts', 'Drafts' + (_desk.total > items.length
       ? ' <span class="hint" style="margin-left:0">the first ' + items.length + ' of ' + _desk.total + '</span>' : '') +
     ' <span class="h-right">' + onlyYou() +
-      (free && !_desk.paused ? '<button class="btn btn-primary btn-sm" onclick="outboxApproveAll()" ' +
-        'title="Emails Sellbird held are left for you to approve one by one">Approve all ' + free + '</button>' : '') +
-    '</span>', '<div class="drafts">' + items.map(renderDraft).join('') + '</div>' +
+    '</span>', '<div class="desk-bulk">' +
+      (_skipAllArmed
+        ? '<span class="muted">Skip all ' + _desk.total + ' drafts? They won\'t be sent.</span>' +
+          '<button class="btn btn-sm" onclick="outboxSkipAll()">Yes, skip all</button>' +
+          '<button class="btn btn-ghost btn-sm" onclick="_skipAllArmed=false;paintDesk()">Cancel</button>'
+        : '<button class="btn btn-ghost btn-sm" onclick="_skipAllArmed=true;paintDesk()">Skip all ' + _desk.total + '</button>') +
+      (free && !_desk.paused && !_skipAllArmed ? '<button class="btn btn-primary btn-sm" onclick="outboxApproveAll()" ' +
+      'title="Emails Sellbird held are left for you to approve one by one">Approve all ' + free + '</button>' : '') + '</div>' +
+    '<div class="drafts">' + items.map(renderDraft).join('') + '</div>' +
     '<p class="w-f" style="margin:0;padding:10px 20px 12px;border-top:1px solid var(--line)">Keys: <kbd>J</kbd> <kbd>K</kbd> move, ' +
       '<kbd>A</kbd> approve, <kbd>E</kbd> edit, <kbd>R</kbd> skip.</p>');
 }
@@ -2544,6 +2554,17 @@ function outboxAnswer(pending) {
         ' waiting for you. Each one says why that person, so you can decide in a minute.'
       : 'Nothing is waiting for you. ' + agentName() + ' adds drafts here as it writes them.',
     'Outbound');
+}
+
+// «Skip all» (owner 2026-12-21): every draft waiting for review is dropped, after one confirm.
+let _skipAllArmed = false;
+async function outboxSkipAll() {
+  _skipAllArmed = false;
+  if (deskBusy()) return;
+  const data = await api('/api/outbox/reject-all', {method: 'POST'});
+  if (data && data.success) showToast('Skipped ' + data.cancelled + ' draft(s). None of them will be sent.', 'success');
+  else showToast(failMsg(data, 'Skip all failed.'), 'error');
+  loadOutbox();
 }
 
 async function outboxApproveAll() {
