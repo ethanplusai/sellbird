@@ -2786,6 +2786,9 @@ async def get_outbox_api():
             # Mail going out right now leads the list.
             "approved": (await state.get_outbox(status="sending", limit=10)
                          + await state.get_outbox(status="approved", limit=50)),
+            # The list stops at 50; the count must not (71 read as «50»).
+            "approved_total": int((await query_db(
+                "SELECT COUNT(*) AS n FROM outbox WHERE status IN ('approved', 'sending')"))[0]["n"]),
             "sent": await _sent_page(0, 25),
             "sent_total": int((await query_db(
                 "SELECT COUNT(*) AS n FROM outbox WHERE status = 'sent'"))[0]["n"]),

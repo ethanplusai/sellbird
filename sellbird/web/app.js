@@ -2088,7 +2088,7 @@ async function loadOutbox() {
   outboxLog();
   // The lists sit under every draft waiting for review: jump straight to them.
   const jump = (label, n, id) => n ? '<button type="button" class="chip-btn" onclick="openFold(\'' + id + '\')">' + label + ' <b>' + n + '</b></button>' : '';
-  const jumps = jump('Drafts', _desk.total, 'ob-drafts') + jump('Approved and scheduled', (data.approved || []).length, 'ob-approved-and-scheduled') +
+  const jumps = jump('Drafts', _desk.total, 'ob-drafts') + jump('Approved and scheduled', data.approved_total ?? (data.approved || []).length, 'ob-approved-and-scheduled') +
     jump('Recently sent', Number(data.sent_total) || (data.sent || []).length, 'ob-recently-sent') +
     jump('Didn\'t send', (data.failed || []).length, 'ob-didn-t-send');
   // The shortcuts sit outside the drafts box: paintDesk repaints only the drafts.

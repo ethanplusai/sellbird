@@ -48,3 +48,23 @@ def test_reply_route_queues_your_answer_for_approval(client):
     got = http.post(f"/api/conversations/{cid}/reply", json={"body": "Thanks!"}).json()
     assert got["success"] and got["status"] == "pending_review"
     assert http.post(f"/api/conversations/{cid}/reply", json={"body": ""}).status_code == 409
+
+
+def test_the_outbox_counts_every_approved_email_not_just_the_listed_ones(client):
+    """71 were approved, the list holds 50, and the panel said «Approved and scheduled 50»."""
+    state, http = client
+
+    async def go():
+        pid = await seed_prospect(state, email="ana@acme.example", status="contacted")
+        for i in range(71):
+            await state.add_outbox_item(prospect_id=pid, to_email="ana@acme.example", subject=f"s{i}",
+                                        body="Hello", send_at="2026-01-01T00:00:00", status="approved")
+    run(go())
+    got = http.get("/api/outbox").json()
+    assert len(got["approved"]) == 50 and got["approved_total"] == 71
+
+
+def test_the_panel_shows_the_approved_total():
+    from pathlib import Path
+    js = (Path(__file__).parent.parent / "sellbird/web/app.js").read_text()
+    assert "jump('Approved and scheduled', data.approved_total ?? (data.approved || []).length" in js
