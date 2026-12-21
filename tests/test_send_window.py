@@ -417,6 +417,27 @@ def test_window_that_crosses_utc_midnight():
     assert local(monday, sydney).strftime("%a") == "Mon" and monday.strftime("%a") == "Sun"
 
 
+def test_sunday_to_thursday_week_in_the_gulf():
+    # Saudi Arabia, Qatar, Kuwait, Bahrain and Oman work Sunday to Thursday;
+    # the UAE works Monday to Friday like everyone else.
+    friday = datetime(2026, 10, 23, 7, 0)   # Friday 10:00 in Riyadh and Dubai
+    sunday = datetime(2026, 10, 25, 7, 0)   # Sunday 10:00 there
+    for zone in ("Asia/Riyadh", "Asia/Qatar", "Asia/Kuwait", "Asia/Bahrain", "Asia/Muscat"):
+        assert not in_window(friday, zone, WINDOW), zone
+        assert in_window(sunday, zone, WINDOW), zone
+        nxt = next_send_time(friday, zone, WINDOW)
+        assert local(nxt, zone).strftime("%a") == "Sun", zone
+    dubai = "Asia/Dubai"
+    assert in_window(friday, dubai, WINDOW)
+    assert not in_window(sunday, dubai, WINDOW)
+    assert local(next_send_time(sunday, dubai, WINDOW), dubai).strftime("%a") == "Mon"
+    # weekdays_only off: every day is open, Gulf or not.
+    any_day = SendWindowConfig(weekdays_only=False)
+    assert in_window(friday, "Asia/Riyadh", any_day)
+    # "KSA" names Saudi Arabia.
+    assert zone_for("Jeddah, KSA") == "Asia/Riyadh"
+
+
 # ── Config ──
 
 def test_window_is_off_unless_configured():

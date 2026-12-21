@@ -17,6 +17,13 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **The Gulf's working week.** `send_window.weekdays_only` meant Monday to
+  Friday everywhere, so cold email to Saudi Arabia, Qatar, Kuwait, Bahrain and
+  Oman went out on their Friday weekend and skipped their working Sunday. It now
+  means the recipient's working week: Sunday to Thursday in those five, Monday
+  to Friday elsewhere (the UAE included, which moved to Monday to Friday in
+  2022). "KSA" and "Kingdom of Saudi Arabia" in a location read as Saudi Arabia.
+
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All

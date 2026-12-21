@@ -4,8 +4,9 @@ With ``channels.email.send_window`` set, a cold email goes out only inside
 that window (08:00 to 17:00 on weekdays by default) in the recipient's local
 time, so a campaign that reaches New York and Oslo lands in office hours in
 both. Replies are never held by the window; in quiet hours they wait for
-the operator's own hours, as before. ``weekdays_only`` means Monday to
-Friday everywhere.
+the operator's own hours, as before. ``weekdays_only`` means the
+recipient's working week: Monday to Friday, except Sunday to Thursday in the
+countries listed in SUN_THU_COUNTRIES.
 
 The recipient's zone comes from what Sellbird already knows, in this order:
 
@@ -187,8 +188,12 @@ COUNTRY_ALIASES = {
     "usa": "US", "us": "US", "united states of america": "US", "america": "US",
     "the netherlands": "NL", "holland": "NL", "deutschland": "DE",
     "south korea": "KR", "korea": "KR", "uae": "AE", "czechia": "CZ",
-    "republic of ireland": "IE", "eire": "IE",
+    "republic of ireland": "IE", "eire": "IE", "ksa": "SA",
+    "kingdom of saudi arabia": "SA",
 }
+# Countries whose working week runs Sunday to Thursday (weekend Friday and
+# Saturday). The UAE moved to Monday to Friday in 2022, so it isn't here.
+SUN_THU_COUNTRIES = frozenset({"SA", "QA", "KW", "BH", "OM"})
 # Other spellings of provinces and states, mapped to their codes.
 REGION_ALIASES = {"newfoundland": "NL", "labrador": "NL", "pei": "PE", "yukon territory": "YT"}
 
@@ -518,6 +523,11 @@ def _localize(tz, naive: datetime) -> datetime:
         return tz.normalize(tz.localize(naive, is_dst=False))
 
 
+def _weekend(zone: str) -> tuple[int, int]:
+    """The weekend in ``zone``, as date.weekday() numbers (Monday is 0)."""
+    return (4, 5) if zone_country(zone) in SUN_THU_COUNTRIES else (5, 6)
+
+
 def _bounds(tz, day, window) -> tuple[datetime, datetime]:
     return (_localize(tz, datetime.combine(day, _clock(window.start))),
             _localize(tz, datetime.combine(day, _clock(window.end))))
@@ -527,7 +537,7 @@ def in_window(at: datetime, zone: str, window) -> bool:
     """Whether ``at`` (naive UTC) falls inside the window in ``zone``."""
     tz = pytz.timezone(zone)
     local = pytz.utc.localize(at).astimezone(tz)
-    if window.weekdays_only and local.weekday() >= 5:
+    if window.weekdays_only and local.weekday() in _weekend(zone):
         return False
     opens, closes = _bounds(tz, local.date(), window)
     return opens <= local < closes
@@ -540,9 +550,10 @@ def next_send_time(after: datetime, zone: str, window, rng=None) -> datetime:
     the same morning doesn't all go at once."""
     tz = pytz.timezone(zone)
     local = pytz.utc.localize(after).astimezone(tz)
+    weekend = _weekend(zone)
     for offset in range(8):
         day = local.date() + timedelta(days=offset)
-        if window.weekdays_only and day.weekday() >= 5:
+        if window.weekdays_only and day.weekday() in weekend:
             continue
         opens, closes = _bounds(tz, day, window)
         if local >= closes:
