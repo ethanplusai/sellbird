@@ -35,7 +35,8 @@ async def _role_prospects(state, prospect_ids):
 
 async def find_people_for_inboxes(state, config=None, env=None, *, prospect_ids=None,
                                   titles=None, dry_run=True, scout=None,
-                                  max_companies=MAX_COMPANIES, per_company=1) -> dict:
+                                  max_companies=MAX_COMPANIES, per_company=1,
+                                  max_credits=None) -> dict:
     """Look for named people at the companies behind role addresses.
 
     Returns {"checked", "added", "companies": [{"domain", "company",
@@ -54,8 +55,13 @@ async def find_people_for_inboxes(state, config=None, env=None, *, prospect_ids=
     # A preview spends no verifier credit: addresses stay guesses until the
     # user picks whom to add, and only then are they verified.
     scout.verify_emails = not dry_run
-    report = {"checked": 0, "added": 0, "companies": []}
+    report = {"checked": 0, "added": 0, "companies": [], "credits_used": 0}
+    from sellbird.integrations import email_finder
+    spent_before = email_finder.paid_checks
     for domain, inboxes in list(by_domain.items())[:max_companies]:
+        if max_credits and email_finder.paid_checks - spent_before >= max_credits:
+            report["stopped"] = "credit_limit"
+            break
         first = inboxes[0]
         try:
             people = await scout._contacts_from_company(
@@ -78,4 +84,5 @@ async def find_people_for_inboxes(state, config=None, env=None, *, prospect_ids=
                          "status": person.email_status, "added": added})
         report["companies"].append({"domain": domain, "company": first.company,
                                     "inboxes": [p.email for p in inboxes], "people": rows})
+    report["credits_used"] = email_finder.paid_checks - spent_before
     return report

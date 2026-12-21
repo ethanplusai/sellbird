@@ -165,7 +165,7 @@ def test_the_route_reads_a_campaigns_people_and_previews_by_default(client, monk
     db.commit()
     got = http.post("/api/people/for-inboxes", json={"campaign_id": "c1", "titles": ["Partner", " "]}).json()
     assert got == {"success": True, "dry_run": True, "checked": 1, "added": 0, "companies": []}
-    assert seen == {"prospect_ids": ["p1", "p2"], "titles": ["Partner"], "dry_run": True, "per_company": 1}
+    assert seen == {"prospect_ids": ["p1", "p2"], "titles": ["Partner"], "dry_run": True, "per_company": 1, "max_credits": None}
     assert http.post("/api/people/for-inboxes", json={"campaign_id": "nope"}).status_code == 404
     http.post("/api/people/for-inboxes", json={"dry_run": False})
     assert seen["dry_run"] is False and seen["prospect_ids"] is None
@@ -296,3 +296,59 @@ def test_the_cli_takes_people_per_company(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "argv", ["sellbird", "people-for-inboxes", "--per-company", "2"])
     cli.main()
     assert got["per_company"] == 2 and got["dry_run"] is True
+
+
+@pytest.mark.asyncio
+async def test_someone_already_on_file_is_never_looked_up_again():
+    """A rerun spent a credit on each person it had already added before noticing the duplicate."""
+    members = [{"first_name": "Ana", "last_name": "Ruiz", "title": "Managing Partner"},
+               {"first_name": "Leo", "last_name": "Paz", "title": "General Partner"}]
+    scout = _scout(members, resolved="named")
+    asked = []
+    resolve = scout._resolve_email
+
+    async def counting(first, last, domain):
+        asked.append(first)
+        return await resolve(first, last, domain)
+
+    async def ana_on_file(p):
+        return p.first_name == "Ana"
+
+    scout._resolve_email, scout._is_duplicate_prospect = counting, ana_on_file
+    found = await scout._contacts_from_company(
+        "", "example.vc", "Example Ventures", "", titles=["Partner"], inbox_fallback=False, enough=1)
+    assert asked == [] and found == []
+
+
+@pytest.mark.asyncio
+async def test_a_credit_limit_stops_between_companies_and_reports_the_spend(state, monkeypatch):
+    import sellbird.integrations.email_finder as ef_mod
+    for i in range(3):
+        await state.add_prospect(Prospect(email=f"info@example{i}.vc", company=f"Example {i}"))
+
+    class Spending(FakeScout):
+        async def _contacts_from_company(self, *a, **kw):
+            ef_mod.paid_checks += 2          # two verifier calls per company
+            return []
+
+    monkeypatch.setattr(ef_mod, "paid_checks", 0)
+    report = await find_people_for_inboxes(state, scout=Spending({}), titles=["Partner"],
+                                           dry_run=False, max_credits=3)
+    assert report["checked"] == 2 and report["credits_used"] == 4 and report["stopped"] == "credit_limit"
+
+
+def test_each_verifier_call_is_counted(monkeypatch):
+    import asyncio
+    import sellbird.integrations.email_finder as ef_mod
+
+    class Client:
+        def __init__(self, **kw): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def get(self, *a, **k): return SimpleNamespace(status_code=500, json=lambda: {})
+
+    monkeypatch.setattr(ef_mod.httpx, "AsyncClient", Client)
+    monkeypatch.setattr(ef_mod, "paid_checks", 0)
+    asyncio.run(ef_mod.verify_reoon("a@example.com", "k"))
+    asyncio.run(ef_mod.verify_zerobounce("a@example.com", "k"))
+    assert ef_mod.paid_checks == 2

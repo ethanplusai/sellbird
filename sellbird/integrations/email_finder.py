@@ -56,6 +56,10 @@ PATTERN_BUILDERS = {
     "{l}{fi}": lambda f, l: f"{l}{f[0]}",
 }
 DEFAULT_PATTERN = "{f}.{l}"
+# After a guessed address bounces: the next most likely formats, at most
+# MAX_FORMAT_RETRIES of them (each check can spend a verifier credit).
+RETRY_PATTERNS = ("{f}", "{f}{l}", "{fi}{l}", "{f}.{l}")
+MAX_FORMAT_RETRIES = 2
 # A business with a handful of people and no evidence of its format: the
 # owner of a five-person roofing company is lou@, far more often than
 # lou.smith@. Still only a guess — never sent until a verifier confirms it.
@@ -549,6 +553,8 @@ async def verify_reoon(email: str, api_key: str) -> Optional[dict]:
     deliverable verdict; a 'role_account' (info@, office@) counts as valid
     only when Reoon also reports it deliverable.
     """
+    global paid_checks
+    paid_checks += 1   # a verifier call: may spend one credit
     try:
         async with httpx.AsyncClient(timeout=API_TIMEOUT) as client:
             resp = await client.get(
@@ -581,6 +587,8 @@ async def verify_reoon(email: str, api_key: str) -> Optional[dict]:
 
 async def verify_zerobounce(email: str, api_key: str) -> Optional[dict]:
     """ZeroBounce — its 2026 engine is the reliable one for M365/Workspace catch-alls."""
+    global paid_checks
+    paid_checks += 1   # a verifier call: may spend one credit
     try:
         async with httpx.AsyncClient(timeout=API_TIMEOUT) as client:
             resp = await client.get(
@@ -628,6 +636,8 @@ async def verify_hunter(email: str, api_key: str) -> Optional[dict]:
 # whole timeout for nothing. After this many silent connects in a row, probing
 # stops for SMTP_OFF_SECONDS and the API verifiers decide alone.
 SMTP_SILENT_LIMIT = 3
+# Paid verifier calls made by this process: callers diff it to see their spend.
+paid_checks = 0
 SMTP_OFF_SECONDS = 1800
 _smtp_silent = 0
 _smtp_off_until = 0.0
@@ -639,6 +649,8 @@ async def verify_email_smtp(email: str) -> Optional[bool]:
     Returns True (accepted), False (rejected), or None (couldn't tell).
     Port 25 is blocked on most cloud hosts, so this frequently returns None.
     """
+    global paid_checks
+    paid_checks += 1   # a verifier call: may spend one credit
     if "@" not in email:
         return False
     domain = email.rsplit("@", 1)[1]
@@ -847,11 +859,13 @@ async def find_email(
     )
     candidate = build_email(pattern, first_name, last_name, domain)
     own = _clean_name_part(first_name), _clean_name_part(last_name)
+    published = False
     for email, first, last in known_emails or []:
         if (_clean_name_part(first), _clean_name_part(last)) == own \
                 and email.split("@")[-1].lower() == domain:
             candidate = email.strip().lower()
             pattern = infer_pattern_from_email(candidate, first, last) or pattern
+            published = True
             break
     if _belongs_to_someone_else(candidate, pattern, (first_name, last_name), domain,
                                 other_people, known_emails):
@@ -892,6 +906,29 @@ async def find_email(
             await state.save_email_pattern(domain, mx_type=mx_type, is_catch_all=1)
         except Exception:
             pass
+
+    # A guessed format that bounced: try the next likely ones, a credit each,
+    # and remember the one that works so the company's next person is right
+    # the first time. A published address is never second-guessed.
+    if status == "invalid" and source in WEAK_SOURCES and not published and not catch_all:
+        for alt in [p for p in RETRY_PATTERNS if p != pattern][:MAX_FORMAT_RETRIES]:
+            other = build_email(alt, first_name, last_name, domain)
+            if not other or other == candidate or _belongs_to_someone_else(
+                    other, alt, (first_name, last_name), domain, other_people, known_emails):
+                continue
+            alt_status, catch_all = await _verify_candidate(other, mx_type, env)
+            if catch_all:
+                break
+            if alt_status in ("verified", "risky"):
+                candidate, pattern, status = other, alt, alt_status
+                break
+    if status == "verified" and not catch_all and not published and source in WEAK_SOURCES \
+            and state is not None:
+        try:
+            await state.save_email_pattern(domain, pattern=pattern, source="verified_address",
+                                           confidence=0.95, mx_type=mx_type)
+        except Exception as e:
+            logger.debug(f"Pattern cache write failed for {domain}: {e}")
 
     if status is None:
         # Verification couldn't decide — an honest guess, never "verified".

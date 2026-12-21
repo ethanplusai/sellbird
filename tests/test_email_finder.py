@@ -339,3 +339,61 @@ def test_a_known_catch_all_domain_spends_no_credit(monkeypatch):
     env = SimpleNamespace(reoon_api_key="k", zerobounce_api_key="")
     r = asyncio.run(ef_mod.find_email("Ana", "Ruiz", "example.vc", env=env, state=State()))
     assert (r.email, r.status) == ("ana.ruiz@example.vc", "risky")
+
+
+@pytest.mark.asyncio
+async def test_an_invalid_guess_tries_two_more_formats_and_remembers_the_right_one(state, monkeypatch):
+    """first.last@ bounced for 9 of 15 investors: try the next likely formats, then reuse the one that works."""
+    async def mx(domain):
+        return "mx.example.net"
+    monkeypatch.setattr(ef, "get_mx_host", mx)
+    monkeypatch.setattr(ef, "_hunter_api_key", lambda: "")
+    asked = []
+
+    async def verify(email, mx_type, env):
+        asked.append(email)
+        return ("verified" if email.split("@")[0] in ("jane", "john") else "invalid"), False
+    monkeypatch.setattr(ef, "_verify_candidate", verify)
+
+    r = await find_email("Jane", "Doe", "example.vc", env=Env(reoon="k"), state=state)
+    assert (r.email, r.status, r.pattern) == ("jane@example.vc", "verified", "{f}")
+    assert asked == ["jane.doe@example.vc", "jane@example.vc"]
+
+    asked.clear()
+    r = await find_email("John", "Roe", "example.vc", env=Env(reoon="k"), state=state)
+    assert (r.email, r.status) == ("john@example.vc", "verified") and asked == ["john@example.vc"]
+
+
+@pytest.mark.asyncio
+async def test_at_most_two_extra_formats_are_tried(state, monkeypatch):
+    async def mx(domain):
+        return "mx.example.net"
+    monkeypatch.setattr(ef, "get_mx_host", mx)
+    monkeypatch.setattr(ef, "_hunter_api_key", lambda: "")
+    asked = []
+
+    async def verify(email, mx_type, env):
+        asked.append(email)
+        return "invalid", False
+    monkeypatch.setattr(ef, "_verify_candidate", verify)
+
+    r = await find_email("Jane", "Doe", "example.vc", env=Env(reoon="k"), state=state)
+    assert r.status == "invalid" and len(asked) == 3
+
+
+@pytest.mark.asyncio
+async def test_a_published_address_that_bounces_is_not_retried(state, monkeypatch):
+    async def mx(domain):
+        return "mx.example.net"
+    monkeypatch.setattr(ef, "get_mx_host", mx)
+    monkeypatch.setattr(ef, "_hunter_api_key", lambda: "")
+    asked = []
+
+    async def verify(email, mx_type, env):
+        asked.append(email)
+        return "invalid", False
+    monkeypatch.setattr(ef, "_verify_candidate", verify)
+
+    await find_email("Jane", "Doe", "example.vc", env=Env(reoon="k"), state=state,
+                     known_emails=[("jd@example.vc", "Jane", "Doe")])
+    assert asked == ["jd@example.vc"]

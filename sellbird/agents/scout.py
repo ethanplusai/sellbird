@@ -1668,7 +1668,7 @@ Respond ONLY with the JSON array."""
 
         contacts: list[Prospect] = []
         named_on_site = False
-        considered = 0
+        considered = on_file = 0
         ranked = sorted(team_members, key=lambda m: -(m.get("rank") or 0))
         for member in ranked:
             title = member.get("title", "")
@@ -1691,8 +1691,14 @@ Respond ONLY with the JSON array."""
                 break
             # Each lookup can spend a verifier credit: stop once the company has
             # enough people Sellbird can write to.
-            if enough and sum(c.email_status in ("verified", "risky") for c in contacts) >= enough:
+            if enough and on_file + sum(c.email_status in ("verified", "risky") for c in contacts) >= enough:
                 break
+            # Already on file (an earlier run added them): free to tell, so no
+            # address lookup and no verifier credit is spent on them again.
+            if await self._is_duplicate_prospect(Prospect(
+                    first_name=first_name, last_name=last_name, email="", company=company_name)):
+                on_file += 1
+                continue
             considered += 1
 
             email, email_status = await self._resolve_email(
