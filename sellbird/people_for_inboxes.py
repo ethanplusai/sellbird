@@ -36,7 +36,7 @@ async def _role_prospects(state, prospect_ids):
 async def find_people_for_inboxes(state, config=None, env=None, *, prospect_ids=None,
                                   titles=None, dry_run=True, scout=None,
                                   max_companies=MAX_COMPANIES, per_company=1,
-                                  max_credits=None) -> dict:
+                                  max_credits=None, max_added=None) -> dict:
     """Look for named people at the companies behind role addresses.
 
     Returns {"checked", "added", "companies": [{"domain", "company",
@@ -61,6 +61,9 @@ async def find_people_for_inboxes(state, config=None, env=None, *, prospect_ids=
     for domain, inboxes in list(by_domain.items())[:max_companies]:
         if max_credits and email_finder.paid_checks - spent_before >= max_credits:
             report["stopped"] = "credit_limit"
+            break
+        if max_added and report["added"] >= max_added:
+            report["stopped"] = "target_reached"
             break
         first = inboxes[0]
         try:

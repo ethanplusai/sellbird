@@ -1122,10 +1122,12 @@ def cmd_people_for_inboxes(args):
         return await find_people_for_inboxes(state, load_config(), load_env(), prospect_ids=ids,
                                              titles=titles or None, dry_run=not args.add,
                                              per_company=args.per_company,
-                                             max_credits=args.max_credits or None)
+                                             max_credits=args.max_credits or None,
+                                             max_added=args.target or None)
 
     report = asyncio.run(_run())
-    stop = " (stopped at the credit limit)" if report.get("stopped") == "credit_limit" else ""
+    stop = {"credit_limit": " (stopped at the credit limit)",
+            "target_reached": " (stopped at the target)"}.get(report.get("stopped"), "")
     print(f"\n  Verifier checks used: {report.get('credits_used', 0)}{stop}")
     for row in report["companies"]:
         print(f"\n  {row['company'] or row['domain']}  ({', '.join(row['inboxes'])})")
@@ -1588,6 +1590,8 @@ def main():
                      help="Reachable people to find per company (default 1; each check can spend a verifier credit)")
     sub.add_argument("--max-credits", type=int, default=0,
                      help="Stop once this many verifier checks were made (default: no limit)")
+    sub.add_argument("--target", type=int, default=0,
+                     help="Stop once this many people were added (default: no limit)")
     sub.set_defaults(func=cmd_people_for_inboxes)
 
     sub = subparsers.add_parser("import", help="Bring your own list in from a CSV (emails nobody)")

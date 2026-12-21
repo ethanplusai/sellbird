@@ -165,7 +165,7 @@ def test_the_route_reads_a_campaigns_people_and_previews_by_default(client, monk
     db.commit()
     got = http.post("/api/people/for-inboxes", json={"campaign_id": "c1", "titles": ["Partner", " "]}).json()
     assert got == {"success": True, "dry_run": True, "checked": 1, "added": 0, "companies": []}
-    assert seen == {"prospect_ids": ["p1", "p2"], "titles": ["Partner"], "dry_run": True, "per_company": 1, "max_credits": None}
+    assert seen == {"prospect_ids": ["p1", "p2"], "titles": ["Partner"], "dry_run": True, "per_company": 1, "max_credits": None, "max_added": None}
     assert http.post("/api/people/for-inboxes", json={"campaign_id": "nope"}).status_code == 404
     http.post("/api/people/for-inboxes", json={"dry_run": False})
     assert seen["dry_run"] is False and seen["prospect_ids"] is None
@@ -352,3 +352,13 @@ def test_each_verifier_call_is_counted(monkeypatch):
     asyncio.run(ef_mod.verify_reoon("a@example.com", "k"))
     asyncio.run(ef_mod.verify_zerobounce("a@example.com", "k"))
     assert ef_mod.paid_checks == 2
+
+
+@pytest.mark.asyncio
+async def test_a_lead_target_stops_once_enough_people_were_added(state):
+    for i in range(3):
+        await state.add_prospect(Prospect(email=f"info@example{i}.vc", company=f"Example {i}"))
+    people = {f"example{i}.vc": [dict(ANA, email=f"ana.ruiz@example{i}.vc")] for i in range(3)}
+    report = await find_people_for_inboxes(state, scout=FakeScout(people), titles=["Partner"],
+                                           dry_run=False, max_added=2)
+    assert report["added"] == 2 and report["checked"] == 2 and report["stopped"] == "target_reached"
