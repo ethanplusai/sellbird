@@ -481,6 +481,8 @@ HEBREW_OPT_OUT_WORDS = ("הסר", "הסירו", "הסרה", "לא תודה", "ה
 SPANISH_OPT_OUT_WORDS = ("no gracias", "baja", "darme de baja")
 FRENCH_OPT_OUT_WORDS = ("non merci", "non, merci", "arrêt", "désabonner", "désabonnement",
                         "désabonnez-moi", "retirez-moi")
+TURKISH_OPT_OUT_WORDS = ("istemiyorum", "İSTEMİYORUM", "hayır teşekkürler", "Hayır, teşekkürler",
+                         "beni listenizden çıkarın", "listeden çıkarın", "ilgilenmiyoruz", "iptal")
 # Wording that tells people the emails can stop, in any phrasing. An
 # opt_out_line must say so somehow: one that reads like a sign-off ("Cheers!")
 # gives nobody a way out, which is worse than leaving the line off on purpose.
@@ -522,8 +524,23 @@ _SAYS_IT_STOPS_FR_RE = re.compile(
     r"|\blaiss\w*\s+tranquilles?"
     r"|\bplus\s+(?:jamais\s+)?(?:de\s+)?(?:courriels?|messages?|nouvelles)\s+de\s+(?:ma|notre)\s+part)",
     re.IGNORECASE)
+# Turkish, matched accent-free with "ı" as "i" (see _fold_turkish): "Bu konuda
+# bilgi almak istemiyorsanız 'istemiyorum' yazmanız yeterli, sizi bir daha
+# rahatsız etmeyiz."
+_SAYS_IT_STOPS_TR_RE = re.compile(
+    r"(?:\bistemiyor|\bilgilenmiyor|\bhayir,?\s+tesekkur|listeden|listemizden|listenizden"
+    r"|\bcikar\w*|\bcikart\w*|abonelik|\brahatsiz\s+etme(?:yece|yiz|m)"
+    r"|\b(?:bir\s+daha|tekrar|artik)\s+(?:\w+\s+){0,3}?(?:yazma|gonderme|ulasma|e-?posta|mail)\w*)")
+# "Click" in Turkish: "tıklayın", "tıklayarak".
+_TURKISH_CLICK_RE = re.compile(r"\btikla\w*")
 # "Click" in French: "cliquez ici pour vous désabonner".
 _FRENCH_CLICK_RE = re.compile(r"\bcliqu(?:ez|er|e)\b", re.IGNORECASE)
+
+
+def _fold_turkish(text: str) -> str:
+    """Lowercased, accent-free, with dotless "ı" as "i": Turkish reads the
+    same typed with or without its letters."""
+    return _fold_accents(text.lower()).replace("ı", "i")
 
 
 def _fold_accents(text: str) -> str:
@@ -597,14 +614,16 @@ class ComplianceConfig(BaseModel):
             return v
         folded = _fold_accents(v)
         if (any(bit in lowered for bit in ("http", "www.", "click", "@"))
-                or _HEBREW_CLICK_RE.search(v) or _FRENCH_CLICK_RE.search(folded)):
+                or _HEBREW_CLICK_RE.search(v) or _FRENCH_CLICK_RE.search(folded)
+                or _TURKISH_CLICK_RE.search(_fold_turkish(v))):
             raise ValueError(
                 "opt_out_line can't contain a link or an email address: cold email "
                 "allows one link, and opting out must be as simple as replying."
             )
         if not (_SAYS_IT_STOPS_RE.search(v) or _SAYS_IT_STOPS_HE_RE.search(v)
                 or _SAYS_IT_STOPS_ES_RE.search(v) or _SAYS_IT_STOPS_IT_RE.search(v)
-                or _SAYS_IT_STOPS_FR_RE.search(folded)):
+                or _SAYS_IT_STOPS_FR_RE.search(folded)
+                or _SAYS_IT_STOPS_TR_RE.search(_fold_turkish(v))):
             raise ValueError(
                 "opt_out_line doesn't tell people they can stop these emails. Say so in "
                 "any words (\"Not interested? Just let me know and I won't email you "
