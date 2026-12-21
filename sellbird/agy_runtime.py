@@ -87,11 +87,15 @@ def build_command(
     session_id: str | None = None,
     timeout_seconds: float | None = None,
     help_text: str = "",
+    prompt: str = "",
 ) -> list[str]:
-    """argv for one isolated, headless, print-mode ``agy`` call."""
+    """argv for one isolated, headless, print-mode ``agy`` call.
+
+    ``agy`` 1.6+ requires ``--output-format`` to appear before ``--print`` and
+    expects the prompt attached as ``--print=<prompt>``.
+    """
     cmd = [
         executable,
-        "--print",
         "--output-format", "json",
         "--disable-slash-commands",
     ]
@@ -105,6 +109,7 @@ def build_command(
     if effort and effort in SUPPORTED_EFFORTS:
         if not help_text or re.search(r"(?<![\w-])--effort(?![\w-])", help_text):
             cmd += ["--effort", effort]
+    cmd += [f"--print={prompt}" if prompt else "--print"]
     return cmd
 
 

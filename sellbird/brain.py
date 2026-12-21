@@ -572,6 +572,7 @@ class Brain:
             effort=effort,
             session_id=session_id,
             timeout_seconds=timeout,
+            prompt=prompt,
         )
 
         logger.debug(f"Brain call via Antigravity CLI (session={session_id}): {prompt[:100]}...")
@@ -599,7 +600,7 @@ class Brain:
                     )
                     try:
                         stdout, stderr = await asyncio.wait_for(
-                            process.communicate(prompt.encode("utf-8")),
+                            process.communicate(),
                             timeout=timeout,
                         )
                     except asyncio.TimeoutError:
