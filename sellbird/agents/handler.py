@@ -96,15 +96,24 @@ BARE_OPT_OUTS = {"stop", "unsubscribe", "remove", "remove me", "opt out",
                  "non merci", "arret", "arreter", "desabonner", "desabonnement",
                  "desabonnez-moi", "desinscrire", "desinscription", "desinscrivez-moi",
                  "retirer", "retirez-moi",
+                 # Turkish, compared without accents and with "ı" as "i".
+                 "istemiyorum", "istemiyoruz", "iptal", "ret", "red", "dur", "durdur", "hayir",
+                 "hayir tesekkurler", "cikar", "cikarin", "cikartin", "beni cikarin",
+                 "bizi cikarin", "silin", "beni silin", "listeden cikarin", "abonelikten cik",
+                 "ilgilenmiyorum", "ilgilenmiyoruz",
                  "הסר", "הסירו", "הסירי", "תסיר", "תסירו", "להסיר", "הסרה", "להסרה"}
 # Said around a bare opt-out without changing it ("הסר בבקשה", "הסר, תודה").
 _BARE_COURTESIES = {"בבקשה", "נא", "תודה", "רבה", "por", "favor", "gracias", "saludos",
-                    "merci", "svp", "sil", "vous", "plait"}
+                    "merci", "svp", "sil", "vous", "plait",
+                    "lutfen", "tesekkurler", "tesekkur", "ederim", "ederiz", "cok", "sagolun",
+                    "saygilarimla", "selamlar", "iyi", "calismalar", "gunler"}
 _MOBILE_SIGNATURE_RE = re.compile(
     r"^[ \t\u200e\u200f]*(?:sent from my \w[^\n]*|get outlook for \w[^\n]*"
     r"|sent from \w+ mail[^\n]*|נשלח מ[^\n]*|קבל(?:ו)? את outlook[^\n]*"
     r"|enviado desde mi \w[^\n]*|obt[eé]n outlook para \w[^\n]*"
-    r"|envoy[eé] de mon \w[^\n]*|obtenez outlook pour \w[^\n]*)$",
+    r"|envoy[eé] de mon \w[^\n]*|obtenez outlook pour \w[^\n]*"
+    r"|\S*(?:iphone|ipad|android|samsung|galaxy|huawei|xiaomi)\S*\s+g[oö]nderildi[^\n]*"
+    r"|[^\n]*outlook['’]?u\s+edinin[^\n]*)$",
     re.IGNORECASE | re.MULTILINE)
 
 # Hebrew opt-outs. Each needs a verb aimed at the sender and its object
@@ -335,6 +344,108 @@ def _french_opt_out(text: str):
     return None
 
 
+# Turkish opt-outs, matched on _turkish_lines text: accent-free, a line at a
+# time, and with dotless "ı" folded to "i", since Turkish is typed with and
+# without its letters ("çıkarın", "cikarin", "ÇIKARIN" all read "cikarin").
+# Each needs the verb aimed at the sender, in a form that asks: "beni
+# listenizden çıkarın" opts out, "ürünü listeden çıkardık" is news and
+# "listeden çıkarmayın" asks the opposite.
+_TR_REQUEST = (r"(?:in|iniz|[ie]r\s+mi(?:sin|siniz)|[ae]bilir\s+mi(?:sin|siniz)"
+               r"|m[ae]n(?:iz)?i\s+rica\s+\w+)?")
+_TR_REMOVE = r"(?:cikart|cikar|sil|kaldir)" + _TR_REQUEST
+_TR_ME = (r"(?:beni|bizi|adresimi|adresimizi|mailimi|maillerimi|e-?postami|e-?posta\s+adresimi"
+          r"|mail\s+adresimi|bilgilerimi|bilgilerimizi|kaydimi|kayitlarimi|verilerimi"
+          r"|verilerimizi|iletisim\s+bilgilerimi)")
+_TR_LIST = (r"(?:(?:mail|e-?mail|e-?posta|gonderim|bulten|iletisim|musteri|dagitim)\s+)?"
+            r"(?:listeden|listenizden|listenden|listesinden|listelerinizden|listelerden"
+            r"|bulteninizden|bultenden|veri\s*tabaninizdan|veri\s*tabanindan|sisteminizden"
+            r"|kayitlarinizdan|rehberinizden)")
+_TR_MAIL = (r"(?:mail|e-?mail|e-?posta|eposta|mesaj|ileti|reklam|tanitim|bilgilendirme|teklif"
+            r"|bulten)\w*")
+_TR_DONT_SEND = (r"(?:atmayin|atmayiniz|gondermeyin|gondermeyiniz|yollamayin|yollamayiniz"
+                 r"|yazmayin|yazmayiniz|ulasmayin|ulasmayiniz)")
+# The thought ends here: punctuation, the end of the line, or a comma that
+# doesn't go on to "but".
+_TR_SAY_END = (r"(?=[ \t]*(?:[.!;]|$|,(?![ \t]*(?:ama|fakat|ancak|lakin|yalniz|yine\s+de)"
+               r"(?!\w))))")
+# Always an opt-out, wherever it is said.
+TURKISH_OPT_OUT_PATTERNS = (
+    # Take me off the list.
+    r"(?:" + _TR_ME + r"\s+)?" + _TR_LIST + r"\s+(?:" + _TR_ME + r"\s+)?" + _TR_REMOVE,
+    _TR_ME + r"\s+" + _TR_REMOVE + _TR_SAY_END,
+    _TR_LIST + r"\s+(?:cikmak|cikarilmak|cikartilmak|silinmek|kaldirilmak)\s+"
+    r"(?:istiyor(?:um|uz)|isterim|isteriz)",
+    # Unsubscribe.
+    r"abonelikten\s+(?:cik\w*|ayril\w*)|aboneli[gk]\w*\s+(?:iptal|sonlandir)\w*",
+    # I don't want these emails.
+    r"(?:artik\s+|bir\s+daha\s+|hic\s+)?" + _TR_MAIL + r"\s+(?:almak|gormek)\s+istemiyor(?:um|uz)",
+    # "Kesin" is also "certain" ("teklif kesin mi?"), so it needs the sending.
+    r"(?:bana\s+|bize\s+)?" + _TR_MAIL + r"\s+(?:(?:gonderimini|gondermeyi|atmayi)\s+"
+    r"(?:kesin|kesiniz|durdurun|durdurunuz|birakin|birakiniz)|durdurun|durdurunuz)",
+    r"(?:gondermeyi|atmayi|yazmayi|yollamayi|rahatsiz\s+etmeyi)\s+(?:birak|kes|durdur)"
+    r"(?:in|iniz|ir\s+mi(?:sin|siniz)|abilir\s+mi(?:sin|siniz))?",
+    # No permission to contact (İYS consent, withdrawn).
+    r"(?:iletisim\s+|ticari\s+ileti\s+)?(?:izni|iznimi|iznimizi|izin|onayi|onayimi|onayimizi"
+    r"|onay)\s+(?:vermiyor(?:um|uz)|geri\s+al\w*)",
+)
+TURKISH_OPT_OUT_RE = re.compile(r"(?<!\w)(?:" + "|".join(TURKISH_OPT_OUT_PATTERNS) + r")(?!\w)",
+                                re.MULTILINE)
+# An opt-out unless the sentence around it narrows it to a time or asks to be
+# reached another way ("Ocak'a kadar mail atmayın", "mail atmayın, WhatsApp'tan
+# yazın"). Turkish puts those before the verb as often as after, so the
+# whole sentence is read. The model reads those instead.
+TURKISH_SOFT_OPT_OUT_PATTERNS = (
+    # Don't write / send to me (again).
+    r"(?:bana\s+|bize\s+)?(?:(?:bir\s+daha|tekrar|artik|daha\s+fazla|hic)\s+)?"
+    r"(?:" + _TR_MAIL + r"\s+)?" + _TR_DONT_SEND,
+    r"(?:(?:bir\s+daha|tekrar|artik|lutfen)\s+)?(?:beni\s+|bizi\s+)?rahatsiz\s+etmeyin(?:iz)?",
+    # Not interested, as the whole thought: not "ilgilenmiyoruz ama ortağım ilgilenebilir".
+    r"(?:(?:su\s*an(?:da|lik)?|simdilik|bu\s+konuyla|bu\s+konuda|bununla|hic)\s+)?"
+    r"ilgilenmiyor(?:um|uz)" + _TR_SAY_END,
+    # "İhtiyacımız yok" only as its own sentence: "hosting'e ihtiyacımız yok,
+    # sadece site lazım" is about what they want to buy.
+    r"(?:^|(?<=[.!?;,]))[ \t]*(?:(?:maalesef|biz|bizim|su\s*an(?:da|lik)?|simdilik|hic"
+    r"|tesekkur\w*|ama|fakat|ancak)[ \t,]+){0,4}ihtiyac(?:imiz|im)\s+yok" + _TR_SAY_END,
+)
+TURKISH_SOFT_OPT_OUT_RE = re.compile(
+    r"(?<!\w)(?:" + "|".join(TURKISH_SOFT_OPT_OUT_PATTERNS) + r")(?!\w)", re.MULTILINE)
+_TR_NOT_FINAL_RE = re.compile(
+    r"(?<!\w)(?:kadar|once|sonra|itibaren|yerine|neden|niye|nicin|whatsapp\w*|telefon\w*"
+    r"|ara(?:yin|yiniz|yabilir\w*|r\s+mi\w*)|sms\w*|pazartesi\w*|sali\w*|carsamba\w*|persembe\w*"
+    r"|cuma\w*|cumartesi\w*|hafta\w*|ocak\w*|subat\w*|mart\w*|nisan\w*|mayis\w*|haziran\w*"
+    r"|temmuz\w*|agustos\w*|eylul\w*|ekim\w*|kasim\w*|aralik\w*|yilbasi\w*|bayram\w*)(?!\w)")
+# "Hayır, teşekkürler": as with "no thanks", one line at a time. Not "evet ya
+# da hayır, teşekkürler" or "neden hayır". "Yok, teşekkürler" isn't one ("sorun
+# yok, teşekkürler" is "no problem, thanks"), and "gerek yok, teşekkürler"
+# only opens the line ("toplantıya gerek yok, teşekkürler" isn't a no).
+TURKISH_NO_THANKS_RE = re.compile(
+    r"(?<!evet )(?<!veya )(?<!ya da )(?<!neden )(?<!niye )"
+    r"(?<!\w)(?:hayir|istemiyor(?:um|uz)|ilgilenmiyor(?:um|uz)),?[ \t]+"
+    r"(?:cok[ \t]+)?(?:tesekkur\w*|sag[ \t]*ol\w*)(?!\w)"
+    r"|^[ \t]*(?:(?:su\s*an|simdilik)[ \t]+)?gerek[ \t]+yok,?[ \t]+(?:cok[ \t]+)?"
+    r"(?:tesekkur\w*|sag[ \t]*ol\w*)(?!\w)"
+    r"|(?<!\w)tesekkur\w*,?[ \t]+(?:ama[ \t]+)?(?:gerek\s+yok|istemiyor(?:um|uz))(?!\w)")
+
+
+def _turkish_lines(their_text: str) -> str:
+    """_accent_free_lines with dotless "ı" made "i" too."""
+    return _accent_free_lines(their_text).replace("ı", "i")
+
+
+def _turkish_opt_out(text: str):
+    """The first Turkish opt-out phrase in _turkish_lines text that means it."""
+    m = TURKISH_OPT_OUT_RE.search(text)
+    if m:
+        return m
+    for m in TURKISH_SOFT_OPT_OUT_RE.finditer(text):
+        start = max(text.rfind(c, 0, m.start()) for c in ".!?;\n") + 1
+        ends = [i for i in (text.find(c, m.end()) for c in ".!?;\n") if i != -1]
+        if _TR_NOT_FINAL_RE.search(text[start:min(ends) if ends else len(text)]):
+            continue
+        return m
+    return None
+
+
 def _no_accents(text: str) -> str:
     """Accents dropped, for matching Spanish typed with or without them. Only
     Latin letters: combining marks are what spell Hebrew and others' words."""
@@ -455,6 +566,10 @@ def _opt_out_reason(their_text: str, own_words: str) -> dict | None:
     if m:
         return {"rule": "phrase", "matched": m.group(0),
                 "why": f'Their reply contains "{m.group(0)}".'}
+    m = _turkish_opt_out(_turkish_lines(their_text))
+    if m:
+        return {"rule": "phrase", "matched": m.group(0),
+                "why": f'Their reply contains "{m.group(0)}".'}
     for line in their_text.split("\n"):
         line = _flat(line)
         m = (SPANISH_NO_THANKS_RE.search(_no_accents(line))
@@ -470,7 +585,11 @@ def _opt_out_reason(their_text: str, own_words: str) -> dict | None:
         if m:
             return {"rule": "no_thanks", "matched": m.group(0),
                     "why": f'Their reply says "{m.group(0)}" (no thanks).'}
-    bare = _no_accents(_flat(_MOBILE_SIGNATURE_RE.sub("", own_words or "")))
+        m = TURKISH_NO_THANKS_RE.search(_no_accents(line).replace("ı", "i"))
+        if m:
+            return {"rule": "no_thanks", "matched": m.group(0),
+                    "why": f'Their reply says "{m.group(0)}" (no thanks).'}
+    bare = _no_accents(_flat(_MOBILE_SIGNATURE_RE.sub("", own_words or ""))).replace("ı", "i")
     bare = re.sub(r"[^\w\s-]", "", bare).strip()
     if (bare in BARE_OPT_OUTS
             or " ".join(w for w in bare.split() if w not in _BARE_COURTESIES) in BARE_OPT_OUTS):
@@ -565,12 +684,29 @@ HEBREW_ESCALATION_RE = re.compile(
     r"(?<!\w)[ובכלמשה]{0,2}(?:" + "|".join(HEBREW_ESCALATION_PATTERNS) + r")(?!\w)")
 
 
+# Turkish ones, matched accent-free with "ı" as "i". A data-deletion request
+# under KVKK (Turkey's data protection law) needs a human as much as a threat.
+TURKISH_ESCALATION_PATTERNS = (
+    r"avukat\w*", r"hukuk\s+(?:birim|departman|musavir|burosu)\w*",
+    r"(?:yasal|hukuki|adli)\s+(?:islem|yol|surec|haklar|takip)\w*",
+    r"dava\s+(?:ac|edece|ederim|ederiz)\w*", r"savcilig\w*|savciya", r"suc\s+duyuru\w*",
+    r"sikayet\s+(?:edece|ederim|ederiz|ettim|ettik|edildi)\w*", r"sikayetci\w*",
+    r"ihtarname\w*", r"noter\w*", r"tazminat\w*", r"taciz\w*",
+    r"kvkk\w*", r"kisisel\s+veri\w*", r"6698", r"6563", r"btk\w*",
+    r"ticaret\s+bakanlig\w*", r"iys\w*", r"ileti\s+yonetim\s+sistem\w*",
+    r"spam\s+(?:olarak\s+)?(?:bildir|isaretle|sikayet)\w*",
+    r"kara\s+liste\w*",
+)
+TURKISH_ESCALATION_RE = re.compile(r"(?<!\w)(?:" + "|".join(TURKISH_ESCALATION_PATTERNS) + r")(?!\w)")
+
+
 def _escalates(flat: str) -> bool:
     """Whether their words (flattened, our text removed) need a human."""
     # "עורך-דין" and "בית־המשפט" are the same words as with a space.
     spaced = re.sub(r"(?<=[\u05d0-\u05ea])[-\u05be](?=[\u05d0-\u05ea])", " ", flat)
     return (any(p in flat for p in ESCALATION_PATTERNS)
-            or HEBREW_ESCALATION_RE.search(spaced) is not None)
+            or HEBREW_ESCALATION_RE.search(spaced) is not None
+            or TURKISH_ESCALATION_RE.search(_no_accents(flat).replace("ı", "i")) is not None)
 
 
 # The conversation a reply is written from. Cold-email threads are short, so

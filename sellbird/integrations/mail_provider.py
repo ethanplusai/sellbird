@@ -134,13 +134,18 @@ _ATTRIBUTION_HEADERS = (
     re.compile(r"^[ \t]*El\b[^\n]{0,300}(?:\n[^\n]{0,300})?\bescribi[oó]:[ \t]*$", re.MULTILINE),
     re.compile(r"^[ \t]*Am\b[^\n]{0,300}(?:\n[^\n]{0,300})?\bschrieb[^\n]{0,100}:[ \t]*$", re.MULTILINE),
     re.compile(r"^[ \t]*Le\b[^\n]{0,300}(?:\n[^\n]{0,300})?\ba [ée]crit[ \t]*:[ \t]*$", re.MULTILINE),
+    # Turkish (Gmail, Apple Mail): "..., 21 Ara 2026 Pzt, 15:34 tarihinde şunu yazdı:"
+    re.compile(r"^[ \t]*[^\n]{0,300}\btarihinde\b[^\n]{0,300}(?:\n[^\n]{0,300})?\byazd[ıi][ \t]*:[ \t]*$",
+               re.MULTILINE),
 )
 # Outlook-style blocks: the quoted email follows unmarked, so everything
 # from here on is cut.
 _BLOCK_HEADERS = (
-    re.compile(r"^[ \t]*-{2,}[ \t]*Original Message[ \t]*-{2,}", re.MULTILINE | re.IGNORECASE),
-    re.compile(r"^[ \t]*(?:_{10,}[ \t]*\n[ \t]*)?(?:From|Von|De):[^\n]*\n[ \t]*"
-               r"(?:Sent|Date|Gesendet|Enviado|Envoy[ée]):", re.MULTILINE),
+    re.compile(r"^[ \t]*-{2,}[ \t]*(?:Original Message|Orijinal (?:Mesaj|İleti)|Özgün (?:İleti|Mesaj))"
+               r"[ \t]*-{2,}", re.MULTILINE | re.IGNORECASE),
+    re.compile(r"^[ \t]*(?:_{10,}[ \t]*\n[ \t]*)?(?:From|Von|De|Kimden):[^\n]*\n[ \t]*"
+               r"(?:Sent|Date|Gesendet|Enviado|Envoy[ée]|G[öo]nderildi|G[öo]nderilme [Tt]arihi|Tarih):",
+               re.MULTILINE),
 )
 
 
