@@ -314,3 +314,28 @@ def test_a_verifier_out_of_credits_says_so(monkeypatch, caplog):
     with caplog.at_level(logging.WARNING, logger=ef_mod.logger.name):
         assert asyncio.run(ef_mod.verify_reoon("a@example.com", "k")) is None
     assert "Reoon refused (403): Not enough credits available. Please recharge." in caplog.text
+
+
+def test_a_known_catch_all_domain_spends_no_credit(monkeypatch):
+    """A catch-all domain accepts any address: a verifier can only answer «catch-all», so the credit is wasted."""
+    import asyncio
+    from types import SimpleNamespace
+    import sellbird.integrations.email_finder as ef_mod
+
+    async def mx(domain):
+        return "mx.example.net"
+
+    async def never(*a, **k):
+        raise AssertionError("no verifier call on a known catch-all domain")
+
+    class State:
+        async def get_email_pattern(self, domain):
+            return {"pattern": "{f}.{l}", "source": "known_email", "confidence": 0.9, "is_catch_all": 1}
+        async def save_email_pattern(self, *a, **k):
+            pass
+
+    monkeypatch.setattr(ef_mod, "get_mx_host", mx)
+    monkeypatch.setattr(ef_mod, "_verify_candidate", never)
+    env = SimpleNamespace(reoon_api_key="k", zerobounce_api_key="")
+    r = asyncio.run(ef_mod.find_email("Ana", "Ruiz", "example.vc", env=env, state=State()))
+    assert (r.email, r.status) == ("ana.ruiz@example.vc", "risky")

@@ -80,7 +80,7 @@ async def test_the_site_pass_keeps_only_the_wanted_titles():
 
 class FakeScout:
     def __init__(self, people_by_domain):
-        self.people, self.calls = people_by_domain, []
+        self.people, self.calls, self.verify_emails = people_by_domain, [], True
 
     async def _contacts_from_company(self, company_id, domain, company_name, industry, **kw):
         self.calls.append((domain, kw))
@@ -104,7 +104,7 @@ async def test_preview_finds_the_person_and_adds_nobody(state):
         ("Ana Ruiz", "ana.ruiz@example.vc", "verified", False),
         ("Leo Paz", "leo.paz@example.vc", "guess", False)]
     assert scout.calls == [("example.vc", {"titles": ["Partner"], "inbox_fallback": False,
-                                          "source": "team_page_for_inbox"})]
+                                          "source": "team_page_for_inbox", "enough": 1})]
     assert await state.get_prospect_by_email("ana.ruiz@example.vc") is None
     assert (await state.get_prospect(pid)).email == "pitch@example.vc"
 
@@ -191,3 +191,79 @@ def test_the_writer_holds_such_an_inbox_and_asks_an_inbox_to_pass_it_on():
     src = (Path(__file__).resolve().parent.parent / "sellbird" / "agents" / "writer.py").read_text(encoding="utf-8")
     assert "p.is_role_address and await self.state.named_colleague_to_write(p.id)" in src
     assert "ask them to pass it to the person who" in src
+
+
+# ── credits: verify only while the company still has nobody reachable ──
+
+@pytest.mark.asyncio
+async def test_one_reachable_person_per_company_stops_the_lookups():
+    members = [{"first_name": "Ana", "last_name": "Ruiz", "title": "Managing Partner"},
+               {"first_name": "Leo", "last_name": "Paz", "title": "General Partner"}]
+    scout = _scout(members, resolved="named")
+    asked = []
+    resolve = scout._resolve_email
+
+    async def counting(first, last, domain):
+        asked.append(first)
+        return await resolve(first, last, domain)
+
+    scout._resolve_email = counting
+    found = await scout._contacts_from_company(
+        "", "example.vc", "Example Ventures", "", titles=["Partner"], inbox_fallback=False, enough=1)
+    assert asked == ["Ana"] and [p.first_name for p in found] == ["Ana"]
+
+
+@pytest.mark.asyncio
+async def test_an_unreachable_first_person_lets_the_next_one_be_tried():
+    members = [{"first_name": "Ana", "last_name": "Ruiz", "title": "Managing Partner"},
+               {"first_name": "Leo", "last_name": "Paz", "title": "General Partner"}]
+    scout = _scout(members)
+    statuses = iter([("ana.ruiz@example.vc", "invalid"), ("leo.paz@example.vc", "verified")])
+
+    async def resolve(first, last, domain):
+        return next(statuses)
+
+    scout._resolve_email = resolve
+    found = await scout._contacts_from_company(
+        "", "example.vc", "Example Ventures", "", titles=["Partner"], inbox_fallback=False, enough=1)
+    assert [(p.first_name, p.email_status) for p in found] == [("Ana", "invalid"), ("Leo", "verified")]
+
+
+@pytest.mark.asyncio
+async def test_the_finder_asks_for_one_reachable_person_per_company(state):
+    await state.add_prospect(Prospect(email="info@example.vc", company="Example Ventures"))
+    scout = FakeScout({})
+    await find_people_for_inboxes(state, scout=scout, titles=["Partner"])
+    assert scout.calls[0][1]["enough"] == 1
+
+
+@pytest.mark.asyncio
+async def test_the_preview_spends_no_credit_and_adding_verifies(state):
+    await state.add_prospect(Prospect(email="info@example.vc", company="Example Ventures"))
+    seen = []
+
+    class Recording(FakeScout):
+        async def _contacts_from_company(self, *a, **kw):
+            seen.append(self.verify_emails)
+            return []
+
+    scout = Recording({})
+    await find_people_for_inboxes(state, scout=scout, titles=["Partner"])
+    await find_people_for_inboxes(state, scout=scout, titles=["Partner"], dry_run=False)
+    assert seen == [False, True]
+
+
+@pytest.mark.asyncio
+async def test_a_scout_that_does_not_verify_asks_for_no_verification(monkeypatch):
+    import sellbird.agents.scout as scout_mod
+    asked = {}
+
+    async def fake_find(first, last, domain, verify=True, **kw):
+        asked["verify"] = verify
+        return SimpleNamespace(email="ana.ruiz@example.vc", status="guess")
+
+    monkeypatch.setattr(scout_mod, "find_email", fake_find)
+    scout = Scout(brain=None, state=SimpleNamespace(), config=SimpleNamespace(), env=SimpleNamespace())
+    scout.verify_emails = False
+    assert await scout._resolve_email("Ana", "Ruiz", "example.vc") == ("ana.ruiz@example.vc", "guess")
+    assert asked["verify"] is False

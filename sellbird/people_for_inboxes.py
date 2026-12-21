@@ -51,13 +51,16 @@ async def find_people_for_inboxes(state, config=None, env=None, *, prospect_ids=
         from sellbird.agents.scout import Scout
         scout = Scout(brain=None, state=state, config=config, env=env)
 
+    # A preview spends no verifier credit: addresses stay guesses until the
+    # user picks whom to add, and only then are they verified.
+    scout.verify_emails = not dry_run
     report = {"checked": 0, "added": 0, "companies": []}
     for domain, inboxes in list(by_domain.items())[:max_companies]:
         first = inboxes[0]
         try:
             people = await scout._contacts_from_company(
                 first.company_id, domain, first.company, first.industry,
-                titles=list(titles) if titles else None, inbox_fallback=False, source=SOURCE)
+                titles=list(titles) if titles else None, inbox_fallback=False, source=SOURCE, enough=1)
         except Exception as e:  # one unreadable site never stops the rest
             logger.info(f"People for inboxes: couldn't read {domain}: {e}")
             people = []

@@ -874,6 +874,17 @@ async def find_email(
     if not verify:
         return EmailResult(email=candidate, status="guess", pattern=pattern, mx_type=mx_type)
 
+    # A known catch-all domain accepts any address: a verifier can only say
+    # «catch-all» again, so no credit is spent (ZeroBounce alone can crack one).
+    if state is not None and not getattr(env, "zerobounce_api_key", ""):
+        try:
+            known = await state.get_email_pattern(domain) or {}
+        except Exception:
+            known = {}
+        if known.get("is_catch_all") == 1:   # -1 means not known yet
+            logger.info(f"Email for {first_name} {last_name}@{domain}: {candidate} [risky, catch-all domain]")
+            return EmailResult(email=candidate, status="risky", pattern=pattern, mx_type=mx_type)
+
     status, catch_all = await _verify_candidate(candidate, mx_type, env)
 
     if catch_all and state is not None:

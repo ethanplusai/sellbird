@@ -134,6 +134,9 @@ _SENIOR_KEYWORDS = (
 
 
 class Scout:
+    # Off for a free preview: addresses stay honest guesses, no verifier credit.
+    verify_emails = True
+
     def __init__(
         self,
         brain: Brain,
@@ -1226,7 +1229,7 @@ class Scout:
         try:
             result = await find_email(
                 first_name, last_name, domain,
-                verify=True, env=self.env, state=self.state,
+                verify=self.verify_emails, env=self.env, state=self.state,
                 known_emails=evidence.get("known") or None,
                 default_pattern=evidence.get("default", DEFAULT_PATTERN),
                 other_people=evidence.get("people") or None,
@@ -1648,6 +1651,7 @@ Respond ONLY with the JSON array."""
         signal_note: str = "",
         source: str = "company_website",
         titles: list[str] | None = None,
+        enough: int | None = None,
         inbox_fallback: bool = True,
     ) -> list[Prospect]:
         """Team-page scrape → ICP-matched, email-resolved, deduped prospects.
@@ -1683,6 +1687,10 @@ Respond ONLY with the JSON array."""
                 continue
             named_on_site = True
             if considered >= MAX_CONTACTS_PER_COMPANY:
+                break
+            # Each lookup can spend a verifier credit: stop once the company has
+            # enough people Sellbird can write to.
+            if enough and sum(c.email_status in ("verified", "risky") for c in contacts) >= enough:
                 break
             considered += 1
 
