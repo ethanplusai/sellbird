@@ -116,6 +116,9 @@ class GmailProvider(MailProvider):
         self._read_cache: dict[str, InboundMessage | None] = {}
         self._label_cache: dict[str, frozenset] = {}
         self._token_problem = ""
+        # The last refresh failed only because Google couldn't be reached.
+        self._token_transient = False
+        self._no_token = False
         # Where the last confirmed read ended (Gmail history id), when the
         # last full 7-day read was confirmed, and what the read in flight
         # reached (kept by confirm_read).
@@ -143,6 +146,7 @@ class GmailProvider(MailProvider):
         """Valid access token, refreshing via the stored refresh token."""
         if self._access_token and time.time() < self._access_expires - 60:
             return self._access_token
+        self._token_transient = False
         stored = self._load()
         if not stored:
             self._token_problem = missing_token_text(
@@ -163,6 +167,7 @@ class GmailProvider(MailProvider):
         except httpx.HTTPError as e:
             logger.error(f"Gmail token refresh failed: {e}")
             self._token_problem = unreachable.format(f" ({type(e).__name__})")
+            self._token_transient = True
             return None
         if resp.status_code in (400, 401, 403):
             fix = ("Connect this inbox again." if self._tokens
@@ -173,6 +178,7 @@ class GmailProvider(MailProvider):
             return None
         if resp.status_code != 200:
             self._token_problem = unreachable.format(f" (HTTP {resp.status_code})")
+            self._token_transient = True
             logger.error(f"Gmail token refresh failed ({resp.status_code}).")
             return None
         # A garbled answer is no token, not an exception: one raised here
@@ -184,6 +190,7 @@ class GmailProvider(MailProvider):
         token = data.get("access_token") if isinstance(data, dict) else None
         if not isinstance(token, str) or not token:
             self._token_problem = unreachable.format(" (no token in Google's answer)")
+            self._token_transient = True
             logger.error("Gmail token refresh returned no access token.")
             return None
         self._token_problem = ""
@@ -199,6 +206,8 @@ class GmailProvider(MailProvider):
         self, method: str, path: str, *, sending: bool = False, not_found=None, **kwargs
     ):
         token = await self._token()
+        # Whether this request stopped before anything was sent: no token.
+        self._no_token = not token
         if not token:
             return None
         headers = {"Authorization": f"Bearer {token}"}
@@ -266,6 +275,14 @@ class GmailProvider(MailProvider):
 
         data = await self._request("POST", "/messages/send", sending=True, json=payload)
         if data is None:
+            if self._no_token:
+                # No token, so no request left: if that's only because Google
+                # couldn't be reached, it is safe to try again later.
+                return SendResult(
+                    ok=False,
+                    error=(self._token_problem or "gmail send failed")[:300],
+                    retry_later=self._token_transient,
+                )
             return SendResult(ok=False, error="gmail send failed")
 
         # Fetch the assigned RFC Message-ID for bounce/thread matching later.

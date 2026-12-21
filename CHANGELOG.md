@@ -17,6 +17,15 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **A Gmail sign-in refresh that can't reach Google no longer fails the
+  email.** When the token refresh timed out, got a non-200 from Google, or
+  got an answer with no token, nothing was sent, yet the Outbox row was
+  marked failed, though the error itself said "Sellbird tries again next
+  cycle". Such a send now comes back with `retry_later`, and the Sender keeps
+  the row approved and moves it back 15 minutes (one heartbeat cycle).
+  Google rejecting the saved sign-in (400/401/403) still fails as before,
+  and a send that may have gone out is still never retried.
+
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All

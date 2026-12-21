@@ -60,6 +60,9 @@ SEND_JITTER_SECONDS = (4, 15)
 # pause. And no new check starts after this many seconds of checking in one
 # cycle.
 ADDRESS_RETRY_AFTER = timedelta(hours=6)
+# An email the provider never received (Gmail sign-in refresh couldn't reach
+# Google) is tried again after this long: one default heartbeat cycle.
+SEND_RETRY_AFTER = timedelta(minutes=15)
 DOMAINS_FAILING_TO_PAUSE = 2
 CHECK_SECONDS_PER_CYCLE = 90
 
@@ -1196,6 +1199,18 @@ class Sender:
                 await self.state.note_sends_held(SIGNATURE_HOLD_PREFIX + result.error[10:].strip())
                 logger.warning(f"Sender: {result.error} — outbox is holding.")
                 break
+            if (not result.ok and getattr(result, "retry_later", False)
+                    and not getattr(result, "uncertain", False)):
+                # Nothing left (no Gmail token): stay approved and go again
+                # next cycle, inside the send window, instead of "failed".
+                retry_at = _utcnow() + SEND_RETRY_AFTER
+                await self.state.update_outbox_item(
+                    item["id"], status="approved", send_at=retry_at.isoformat(),
+                    error=result.error[:300],
+                )
+                logger.warning(f"Sender: {item['to_email']} not sent ({result.error}); "
+                               f"trying again after {retry_at:%H:%M} UTC.")
+                continue
             if not result.ok:
                 # The provider says it may have accepted it: never retry, and
                 # say so, as for a send that raised.

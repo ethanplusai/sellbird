@@ -36,6 +36,11 @@ class SendResult:
     # The provider may have accepted the message (timeout, dropped connection,
     # 5xx after the request went out). Never retry: the Sender marks it unknown.
     uncertain: bool = False
+    # Nothing went out and nothing could have: the provider never got the
+    # message (for Gmail, the sign-in couldn't be refreshed because Google
+    # couldn't be reached). The Sender keeps it approved and tries it again
+    # after one heartbeat cycle, instead of marking it failed.
+    retry_later: bool = False
 
 
 @dataclass(frozen=True)
