@@ -25,6 +25,14 @@ class Prospect(BaseModel):
     email_status: str = ""
     phone: str = ""
     phone_verified: bool = False
+    # whatsapp / mobile / phone / office (sellbird.collectors.phones), and
+    # where the number came from: "website", "hunter", "import", ...
+    phone_kind: str = ""
+    phone_source: str = ""
+    # High chance of becoming a client: replied with interest, booked, or
+    # marked by you. Only key people get a Hunter phone lookup.
+    key_person: bool = False
+    key_person_reason: str = ""
     linkedin_url: str = ""
     title: str = ""            # required for a valid contact
     seniority: str = ""        # c_suite, vp, director, manager, individual

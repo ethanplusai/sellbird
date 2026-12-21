@@ -679,6 +679,25 @@ MIGRATIONS: list[str] = [
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, approved_at TIMESTAMP, posted_at TIMESTAMP);
     CREATE INDEX IF NOT EXISTS idx_social_posts_status ON social_posts(status, created_at);
     """,
+    # ── v24: phone numbers, and the people most likely to buy ──
+    # phone_numbers holds every number a company's own site prints (and any
+    # Hunter returns), with its kind (whatsapp / mobile / phone / office)
+    # and whose it is when the site says. A person's own number is also
+    # copied to prospects.phone. key_person marks someone with a high
+    # chance of becoming a client (they replied with interest, booked, or
+    # you marked them); only they get a paid Hunter phone lookup.
+    """
+    CREATE TABLE IF NOT EXISTS phone_numbers (id TEXT PRIMARY KEY, company_id TEXT NOT NULL,
+      number TEXT NOT NULL, kind TEXT DEFAULT 'phone', person TEXT DEFAULT '',
+      source TEXT DEFAULT 'website', evidence TEXT DEFAULT '', evidence_url TEXT DEFAULT '',
+      found_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_phone_numbers ON phone_numbers(company_id, number);
+    ALTER TABLE prospects ADD COLUMN phone_kind TEXT DEFAULT '';
+    ALTER TABLE prospects ADD COLUMN phone_source TEXT DEFAULT '';
+    ALTER TABLE prospects ADD COLUMN key_person INTEGER DEFAULT 0;
+    ALTER TABLE prospects ADD COLUMN key_person_reason TEXT DEFAULT '';
+    ALTER TABLE prospects ADD COLUMN hunter_phone_checked_at TIMESTAMP;
+    """,
 ]
 
 # The deal on a person (set_deal) and the agent's request log.
@@ -901,6 +920,174 @@ class StateManager:
                 row = await cursor.fetchone()
                 return self._company_from_row(row) if row else None
 
+    # ── Phone numbers and key people ──
+
+    async def save_phone_numbers(self, company_id: str, records: list[dict],
+                                 source: str = "website") -> int:
+        """Store numbers for a company (records from
+        sellbird.collectors.phones). A number already on file keeps its row
+        but takes a more personal kind, or an owner it didn't have. Returns
+        how many numbers were new."""
+        from sellbird.collectors.phones import KIND_RANK
+        if not company_id or not records:
+            return 0
+        added = 0
+        now = _utcnow().isoformat()
+        async with self._connect() as db:
+            for r in records:
+                number = (r.get("number") or "").strip()
+                if not number:
+                    continue
+                kind = r.get("kind") or "phone"
+                async with db.execute("SELECT id, kind, person FROM phone_numbers "
+                                      "WHERE company_id = ? AND number = ?", (company_id, number)) as cur:
+                    row = await cur.fetchone()
+                if row is None:
+                    await db.execute(
+                        "INSERT INTO phone_numbers (id, company_id, number, kind, person, source, "
+                        "evidence, evidence_url, found_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (_new_id(), company_id, number, kind, (r.get("person") or "")[:120],
+                         (r.get("source") or source)[:40], (r.get("evidence") or "")[:200],
+                         (r.get("url") or "")[:500], now))
+                    added += 1
+                    continue
+                new_kind = kind if KIND_RANK.get(kind, 0) > KIND_RANK.get(row[1], 0) else row[1]
+                new_person = row[2] or (r.get("person") or "")[:120]
+                if (new_kind, new_person) != (row[1], row[2]):
+                    await db.execute("UPDATE phone_numbers SET kind = ?, person = ? WHERE id = ?",
+                                     (new_kind, new_person, row[0]))
+            await db.commit()
+        return added
+
+    async def get_phone_numbers(self, company_id: str) -> list[dict]:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                "SELECT * FROM phone_numbers WHERE company_id = ? ORDER BY "
+                "CASE kind WHEN 'office' THEN 0 WHEN 'phone' THEN 1 WHEN 'whatsapp' THEN 2 ELSE 3 END, "
+                "found_at", (company_id,)) as cursor:
+                return [dict(r) for r in await cursor.fetchall()]
+
+    async def set_person_phone(self, prospect_id: str, number: str, kind: str, source: str,
+                               *, replace_less_personal: bool = False) -> bool:
+        """Give a person a number. Never overwrites one already on file,
+        except, with replace_less_personal, an office or unknown-kind line
+        replaced by a mobile or WhatsApp number."""
+        if not prospect_id or not number:
+            return False
+        where = "(phone IS NULL OR phone = '')"
+        if replace_less_personal and kind in ("mobile", "whatsapp"):
+            where = "(phone IS NULL OR phone = '' OR COALESCE(phone_kind, '') NOT IN ('mobile', 'whatsapp'))"
+        async with self._connect() as db:
+            cur = await db.execute(
+                f"UPDATE prospects SET phone = ?, phone_kind = ?, phone_source = ?, updated_at = ? "
+                f"WHERE id = ? AND {where}",
+                (number, kind, source[:40], _utcnow().isoformat(), prospect_id))
+            await db.commit()
+            return cur.rowcount == 1
+
+    async def set_company_phone(self, company_id: str, number: str) -> bool:
+        """A company's main number, when it has none yet."""
+        if not company_id or not number:
+            return False
+        async with self._connect() as db:
+            cur = await db.execute(
+                "UPDATE companies SET phone = ? WHERE id = ? AND (phone IS NULL OR phone = '')",
+                (number, company_id))
+            await db.commit()
+            return cur.rowcount == 1
+
+    async def mark_key_person(self, prospect_id: str, reason: str) -> bool:
+        """Tag someone as a key person. True when they weren't one already."""
+        async with self._connect() as db:
+            cur = await db.execute(
+                "UPDATE prospects SET key_person = 1, key_person_reason = ?, updated_at = ? "
+                "WHERE id = ? AND COALESCE(key_person, 0) = 0",
+                (reason[:120], _utcnow().isoformat(), prospect_id))
+            await db.commit()
+            return cur.rowcount == 1
+
+    async def unmark_key_person(self, prospect_id: str) -> bool:
+        async with self._connect() as db:
+            cur = await db.execute(
+                "UPDATE prospects SET key_person = 0, key_person_reason = '' WHERE id = ? AND key_person = 1",
+                (prospect_id,))
+            await db.commit()
+            return cur.rowcount == 1
+
+    async def key_person_candidates(self, stages=(), statuses=(), intents=()) -> list[dict]:
+        """People not yet tagged whose stage, status or latest reply intent
+        says they're warm. Nobody marked lost or won is a candidate."""
+        stages, statuses, intents = list(stages), list(statuses), list(intents)
+        marks = [",".join("?" * len(x)) or "''" for x in (stages, statuses, intents)]
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                f"SELECT p.id, p.stage, p.status, "
+                f"(SELECT c.intent FROM conversations c WHERE c.prospect_id = p.id "
+                f" AND c.intent IN ({marks[2]}) ORDER BY c.rowid DESC LIMIT 1) AS intent "
+                f"FROM prospects p WHERE COALESCE(p.key_person, 0) = 0 "
+                f"AND COALESCE(p.stage, 'new') NOT IN ('lost', 'won') "
+                f"AND (p.stage IN ({marks[0]}) OR p.status IN ({marks[1]}) OR EXISTS ("
+                f"SELECT 1 FROM conversations c WHERE c.prospect_id = p.id AND c.intent IN ({marks[2]})))",
+                (*intents, *stages, *statuses, *intents)) as cursor:
+                return [dict(r) for r in await cursor.fetchall()]
+
+    async def key_people_needing_hunter(self, limit: int = 1) -> list[dict]:
+        """Key people Hunter hasn't been asked about, with a name and a
+        domain to ask with, and no mobile or WhatsApp number yet."""
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                "SELECT p.id, p.first_name, p.last_name, p.email, p.company, p.company_id, "
+                "COALESCE(c.domain, '') AS domain FROM prospects p "
+                "LEFT JOIN companies c ON c.id = p.company_id "
+                "WHERE p.key_person = 1 AND p.hunter_phone_checked_at IS NULL "
+                "AND p.first_name != '' AND p.last_name != '' "
+                "AND COALESCE(p.phone_kind, '') NOT IN ('mobile', 'whatsapp') "
+                "ORDER BY p.updated_at LIMIT ?", (limit,)) as cursor:
+                return [dict(r) for r in await cursor.fetchall()]
+
+    async def mark_hunter_phone_checked(self, prospect_id: str) -> None:
+        async with self._connect() as db:
+            await db.execute("UPDATE prospects SET hunter_phone_checked_at = ? WHERE id = ?",
+                             (_utcnow().isoformat(), prospect_id))
+            await db.commit()
+
+    async def companies_with_people(self, limit: int = 500) -> list[Company]:
+        """Companies with a website and at least one person on file, newest first."""
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                "SELECT c.* FROM companies c WHERE c.domain != '' AND EXISTS "
+                "(SELECT 1 FROM prospects p WHERE p.company_id = c.id) "
+                "ORDER BY c.created_at DESC LIMIT ?", (limit,)) as cursor:
+                return [self._company_from_row(r) for r in await cursor.fetchall()]
+
+    async def find_prospect_id(self, ref: str) -> str:
+        """A person's id from their id, the start of it, or their email."""
+        ref = (ref or "").strip()
+        if not ref:
+            return ""
+        async with self._connect() as db:
+            async with db.execute(
+                "SELECT id FROM prospects WHERE id = ? OR email = ? OR id LIKE ? LIMIT 2",
+                (ref, ref.lower(), ref + "%")) as cursor:
+                rows = await cursor.fetchall()
+        return rows[0][0] if len(rows) == 1 else ""
+
+    async def key_people(self, limit: int = 200) -> list[dict]:
+        """Everyone tagged as a key person, with their numbers."""
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                "SELECT p.id, p.first_name, p.last_name, p.title, p.company, p.email, p.phone, "
+                "p.phone_kind, p.phone_source, p.key_person_reason, p.stage, "
+                "p.hunter_phone_checked_at, COALESCE(c.phone, '') AS company_phone "
+                "FROM prospects p LEFT JOIN companies c ON c.id = p.company_id "
+                "WHERE p.key_person = 1 ORDER BY p.updated_at DESC LIMIT ?", (limit,)) as cursor:
+                return [dict(r) for r in await cursor.fetchall()]
+
     async def get_contacts_for_company(self, company_id: str) -> list[Prospect]:
         async with self._connect() as db:
             db.row_factory = aiosqlite.Row
@@ -943,17 +1130,20 @@ class StateManager:
             cursor = await db.execute(
                 """INSERT OR IGNORE INTO prospects
                    (id, company_id, first_name, last_name, email, email_verified,
-                    email_status, phone, phone_verified, linkedin_url, title,
+                    email_status, phone, phone_verified, phone_kind, phone_source,
+                    linkedin_url, title,
                     seniority, department, source, source_url, status, score,
                     personalization_notes, company, industry, company_size,
                     created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     prospect.id, prospect.company_id,
                     prospect.first_name, prospect.last_name,
                     prospect.email, int(prospect.email_verified),
                     prospect.email_status,
                     prospect.phone, int(prospect.phone_verified),
+                    prospect.phone_kind if prospect.phone else "",
+                    prospect.phone_source if prospect.phone else "",
                     prospect.linkedin_url, prospect.title,
                     prospect.seniority, prospect.department,
                     prospect.source, prospect.source_url,

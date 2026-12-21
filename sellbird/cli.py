@@ -449,6 +449,73 @@ def cmd_companies(args):
     print()
 
 
+def cmd_phones(args):
+    """Phone numbers from company sites, and key people's numbers from Hunter."""
+    from sellbird import key_people
+    from sellbird.config import load_config, load_env
+    from sellbird.state import StateManager
+
+    async def _phones():
+        state = StateManager()
+        await state.init_db()
+
+        if args.key or args.unkey:
+            ref = args.key or args.unkey
+            pid = await state.find_prospect_id(ref)
+            if not pid:
+                print(f"\n  No single person matches '{ref}' (use their id or email).\n")
+                return
+            if args.key:
+                done = await state.mark_key_person(pid, key_people.MARKED_BY_YOU)
+                print("\n  Marked as a key person. Hunter is asked for their number next cycle"
+                      " (or now: sellbird phones --hunter).\n" if done else "\n  Already a key person.\n")
+            else:
+                done = await state.unmark_key_person(pid)
+                print("\n  No longer a key person.\n" if done else "\n  Wasn't a key person.\n")
+            return
+
+        if args.find:
+            from sellbird.agents.scout import Scout
+            scout = Scout(None, state, load_config(), load_env())
+            companies = await state.companies_with_people(limit=args.limit)
+            print(f"\n  Reading {len(companies)} company site(s) for phone numbers...")
+            numbers = people = 0
+            for company in companies:
+                try:
+                    out = await scout.collect_phones_for_company(company)
+                except Exception as e:
+                    print(f"    skipped one site ({type(e).__name__})")
+                    continue
+                numbers += out["company"]
+                people += out["people"]
+            print(f"  New numbers saved: {numbers}. People given their own number: {people}.\n")
+
+        tagged = await key_people.tag_warm_people(state)
+        if tagged:
+            print(f"\n  {len(tagged)} new key person(s): they replied with interest, said yes, or booked.")
+
+        if args.hunter:
+            async def country_for(company_id):
+                return await key_people.company_country(state, company_id)
+            out = await key_people.lookup_key_people(state, limit=args.limit, country_for=country_for)
+            print(f"\n  Hunter: asked about {out['asked']} key person(s), found {out['found']} number(s)."
+                  + (f" ({out['reason']})" if out["reason"] else ""))
+
+        rows = await state.key_people()
+        print(f"\n  Key people: {len(rows)}")
+        for r in rows:
+            name = f"{r['first_name']} {r['last_name']}".strip() or "(no name)"
+            phone = r["phone"] or "no number yet"
+            kind = f" [{r['phone_kind']}, from {r['phone_source']}]" if r["phone"] else ""
+            company_line = f"; company line {r['company_phone']}" if r["company_phone"] else ""
+            print(f"    {r['id'][:8]}  {name}, {r['title'] or '-'} at {r['company'] or '-'}"
+                  f"  ({r['key_person_reason']})")
+            print(f"              {phone}{kind}{company_line}")
+        print()
+
+    asyncio.run(_phones())
+
+
 def cmd_export(args):
     """Export the prospect list as a sequencer-ready CSV."""
     from sellbird.state import StateManager
@@ -1400,6 +1467,20 @@ def main():
     sub.add_argument("--status", default="", help="Comma-separated pipeline statuses (e.g. new,queued); opted-out contacts stay excluded")
     sub.add_argument("--all", action="store_true", help="Export the raw list without filters, including opted-out contacts (not for outreach)")
     sub.set_defaults(func=cmd_export)
+
+    # sellbird phones
+    sub = subparsers.add_parser(
+        "phones", help="Phone numbers from company sites, and Hunter lookups for key people"
+    )
+    sub.add_argument("--find", action="store_true",
+                     help="Read the sites of companies already on file for numbers (free)")
+    sub.add_argument("--hunter", action="store_true",
+                     help="Ask Hunter now for key people's numbers (uses Hunter searches)")
+    sub.add_argument("--key", default="", metavar="ID_OR_EMAIL", help="Mark someone as a key person")
+    sub.add_argument("--unkey", default="", metavar="ID_OR_EMAIL", help="Remove the key-person mark")
+    sub.add_argument("--limit", type=int, default=100,
+                     help="Most sites to read with --find, or Hunter lookups with --hunter (default 100)")
+    sub.set_defaults(func=cmd_phones)
 
     # sellbird companies
     sub = subparsers.add_parser(

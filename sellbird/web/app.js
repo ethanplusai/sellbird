@@ -2690,6 +2690,19 @@ const STAGE_FALLBACK = {new: 'New', talking: 'Talking', meeting_booked: 'Meeting
                         proposal: 'Proposal', won: 'Won', lost: 'Lost'};
 const STAGE_TONES = {talking: 'acc', meeting_booked: 'good', proposal: 'wait', won: 'good', lost: ''};
 
+// A person's number with what kind it is, and the key-person tag (likely to buy).
+const PHONE_KINDS = {whatsapp: 'WhatsApp', mobile: 'mobile', office: 'office line'};
+function phoneText(p) {
+  if (!p.phone) return '';
+  const kind = PHONE_KINDS[p.phone_kind] || '';
+  const from = p.phone_source === 'hunter' ? 'Hunter' : p.phone_source === 'website' ? 'their website' : '';
+  return escHtml(p.phone) + (kind ? ' <span class="muted"' + (from ? ' title="From ' + from + '"' : '') + '>(' + kind + ')</span>' : '');
+}
+function keyPersonTag(p) {
+  return p.key_person ? '<span class="tag good" title="' + escHtml(p.key_person_reason || 'Likely to become a client') +
+    '">Key person</span>' : '';
+}
+
 function stageNames() { return (_pipeline && _pipeline.stage_labels) || STAGE_FALLBACK; }
 function stageOf(p) { return own(stageNames(), p.stage) ? p.stage : 'new'; }
 function sourceOf(p) { return p.lead_source || 'cold_email'; }
@@ -2792,7 +2805,7 @@ async function markMeeting(i) {
 function contactRow(p, i) {
   const name = [p.first_name, p.last_name].filter(Boolean).map(escHtml).join(' ') || escHtml(p.email);
   const role = [p.title, p.company].filter(Boolean).map(escHtml).join(', ');
-  const reach = [escHtml(p.email) + emailTag(p), p.phone ? escHtml(p.phone) +
+  const reach = [escHtml(p.email) + emailTag(p), p.phone ? phoneText(p) +
     (p.phone_verified ? ' <span class="verified" title="Phone verified">&#10003;</span>' : '') : '']
     .filter(x => x.trim()).join(' · ');
   const meta = [sourceLabel(p.source), p.score || p.score === 0 ? 'score ' + escHtml(String(p.score)) : '',
@@ -2807,7 +2820,7 @@ function contactRow(p, i) {
       (role ? '<p class="s">' + role + '</p>' : '') +
       (reach ? '<p class="s">' + reach + '</p>' : '') +
       (p.next_step ? '<p class="s">Next: ' + escHtml(p.next_step) + '</p>' : '') +
-      '<p class="time">' + meta + '</p></div>' +
+      '<p class="time">' + meta + '</p></div>' + keyPersonTag(p) +
     '<span class="tag' + (STAGE_TONES[stageOf(p)] ? ' ' + STAGE_TONES[stageOf(p)] : '') + '" title="Stage">' +
       escHtml(stageNames()[stageOf(p)]) + '</span>' +
     '<span class="tag" title="Where they came from">' + escHtml(sourceName(sourceOf(p))) + '</span>' +
@@ -5229,8 +5242,8 @@ function personHtml(d) {
   return '<div class="person-head"><span class="who big" aria-hidden="true">' + initials(p.first_name, p.last_name) + '</span>' +
       '<div class="grow"><h1 tabindex="-1">' + escHtml(name) + '</h1>' +
       '<p>' + escHtml([p.title, p.company].filter(Boolean).join(', ')) + '</p>' +
-      '<p class="reach">' + [p.email ? escHtml(p.email) + emailTag(p) : '', p.phone ? escHtml(p.phone) : ''].filter(Boolean).join(' · ') + '</p></div>' +
-      '<div class="tags"><span class="tag' + (STAGE_TONES[stage] ? ' ' + STAGE_TONES[stage] : '') + '">' + escHtml(stageNames()[stage]) + '</span>' +
+      '<p class="reach">' + [p.email ? escHtml(p.email) + emailTag(p) : '', phoneText(p)].filter(Boolean).join(' · ') + '</p></div>' +
+      '<div class="tags">' + keyPersonTag(p) + '<span class="tag' + (STAGE_TONES[stage] ? ' ' + STAGE_TONES[stage] : '') + '">' + escHtml(stageNames()[stage]) + '</span>' +
       '<span class="tag">' + escHtml(sourceName(sourceOf(p))) + '</span>' + badge(p.status) + '</div></div>' +
     (d.suppressed ? '<div class="banner bad">' + icon('alert') + '<div><b>Never emailed</b><p>' +
       escHtml(own(NEVER_WORDS, d.suppressed) || d.suppressed) + '. See Set up, Opt-outs and bounces.</p></div></div>' : '') +

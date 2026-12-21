@@ -37,7 +37,9 @@ import httpx
 from bs4 import BeautifulSoup
 
 from sellbird.brain import Brain
+from sellbird import key_people
 from sellbird.collectors import people as people_mod
+from sellbird.collectors import phones as phones_mod
 from sellbird.collectors.discover import site_name_from_html
 from sellbird.collectors.profile import _reads_like_title, fold_accents, looks_like_challenge
 from sellbird.config import SellbirdConfig, EnvConfig, live_do_not_contact
@@ -1654,6 +1656,7 @@ Respond ONLY with the JSON array."""
         except Exception as e:
             logger.debug(f"Team scrape failed for {domain}: {e}")
             return []
+        numbers = await self._collect_phones(company_id, domain, team_members)
 
         contacts: list[Prospect] = []
         named_on_site = False
@@ -1693,6 +1696,11 @@ Respond ONLY with the JSON array."""
                 source_url=member.get("evidence_url") or f"https://{domain}",
                 personalization_notes=signal_note,
             )
+            number = numbers.get((first_name.lower(), last_name.lower()))
+            if number:
+                prospect.phone = number["number"]
+                prospect.phone_kind = number["kind"]
+                prospect.phone_source = "website"
 
             if not prospect.is_valid():
                 continue
@@ -1718,6 +1726,57 @@ Respond ONLY with the JSON array."""
             if inbox:
                 contacts.append(inbox)
         return contacts
+
+    async def _collect_phones(self, company_id: str, domain: str, people: list[dict]) -> dict:
+        """The numbers the company's own site prints, from the pages the
+        people pass already read (no extra requests). Saves them for the
+        company, sets its main number if it has none, and returns
+        {(first, last): record} for the people the site gives a number to.
+        Never lets a parsing problem stop prospecting."""
+        try:
+            site = await self._read_site(domain)
+            if not site["pages"]:
+                return {}
+            country = await key_people.company_country(self.state, company_id) if company_id else ""
+            found = phones_mod.find_phones(site["pages"], people, country)
+            if company_id:
+                records = found["company"] + list(found["people"].values())
+                if records:
+                    await self.state.save_phone_numbers(company_id, records)
+                main = next((r for r in found["company"] if r["kind"] in ("office", "phone")), None) \
+                    or (found["company"][0] if found["company"] else None)
+                if main:
+                    await self.state.set_company_phone(company_id, main["number"])
+            return found["people"]
+        except Exception as e:
+            logger.debug(f"Phone collection failed for {domain}: {e}")
+            return {}
+
+    async def collect_phones_for_company(self, company) -> dict:
+        """Read one company's site for numbers and give the people already
+        on file theirs (``sellbird phones --find``). Returns
+        {"company": n numbers saved, "people": n people given a number}."""
+        out = {"company": 0, "people": 0}
+        if not company.domain:
+            return out
+        people = await self._scrape_team_page(company.domain)
+        site = await self._read_site(company.domain)
+        if not site["pages"]:
+            return out
+        country = await key_people.company_country(self.state, company.id)
+        found = phones_mod.find_phones(site["pages"], people, country)
+        records = found["company"] + list(found["people"].values())
+        out["company"] = await self.state.save_phone_numbers(company.id, records)
+        main = next((r for r in found["company"] if r["kind"] in ("office", "phone")), None) \
+            or (found["company"][0] if found["company"] else None)
+        if main:
+            await self.state.set_company_phone(company.id, main["number"])
+        for prospect in await self.state.get_contacts_for_company(company.id):
+            rec = found["people"].get((prospect.first_name.lower(), prospect.last_name.lower()))
+            if rec and await self.state.set_person_phone(
+                    prospect.id, rec["number"], rec["kind"], "website", replace_less_personal=True):
+                out["people"] += 1
+        return out
 
     async def _observe_likely_owner(self, company_id: str, member: dict):
         """Record LIKELY_OWNER for a company — only when the user confirmed

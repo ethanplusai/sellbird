@@ -19,6 +19,7 @@ from sellbird.integrations.mail_provider import NATIVE_PROVIDERS
 from sellbird.pidfile import (
     LOCK_FILE, hold_loop_lock, read_pid, release_loop_lock, remove_pid_file, write_pid_file,
 )
+from sellbird import key_people
 from sellbird.pipeline import run_profile_stage
 from sellbird.state import StateManager
 
@@ -444,6 +445,10 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
             # turns a name and a domain into something worth writing about.
             if summary.get("unprofiled", 0):
                 tasks.append(("profile", run_profile_stage(state, limit=25, config=config)))
+
+            # Key people ride along too: tagging is one query, and at most
+            # one Hunter phone lookup a cycle, only for someone likely to buy.
+            tasks.append(("key_people", key_people.run(state)))
 
             outcomes = await _run_agents(tasks)
 

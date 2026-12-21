@@ -9,6 +9,21 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **Phone numbers from a company's own site, and key people.** Scout now keeps
+  every number a company's pages print (`tel:` links, WhatsApp buttons, numbers
+  in the text), from the pages it already reads, with its kind (WhatsApp,
+  mobile, office line, or unknown, by the country's numbering plan). A number
+  goes to a person only when the site prints it next to their name; one on two
+  or more pages, or next to two people, is the business's line. Someone who
+  replies with interest, says yes to the offer, books or reaches a proposal is
+  tagged a **key person**, and Sellbird asks Hunter's Email Finder for that
+  person's number, one lookup a cycle, once per person, inside the monthly
+  Hunter budget. `sellbird phones` lists key people, `--find` reads the sites of
+  companies already on file, `--key` marks someone by hand, and `--hunter` asks
+  now. The export gains `phone`, `phone_kind` and `key_person`, and People shows
+  the kind and a Key person tag. Sellbird stores numbers; it never calls, and
+  texting still needs a recorded yes. See docs/phones.md.
+
 - **OpenStreetMap finds restaurants and cafes.** The free source had no
   food-and-drink categories, so an ICP of restaurants or cafes stopped with
   "OpenStreetMap has no category". `restaurant`, `cafe` and `coffee` now map

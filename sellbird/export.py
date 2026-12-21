@@ -21,6 +21,9 @@ CSV_COLUMNS = [
     "email", "first_name", "last_name", "company_name", "title",
     "website", "linkedin_url", "industry", "personalization",
     "email_status", "score", "seniority", "source", "status", "created_at",
+    # The person's own number (website or Hunter), what kind it is
+    # (whatsapp / mobile / phone / office) and whether they're a key person.
+    "phone", "phone_kind", "key_person",
 ]
 
 DEFAULT_EMAIL_STATUSES = ["verified", "risky"]
@@ -98,6 +101,9 @@ async def collect_prospects(
             "source": r.get("source", ""),
             "status": r.get("status", ""),
             "created_at": r.get("created_at", ""),
+            "phone": r.get("phone") or "",
+            "phone_kind": r.get("phone_kind") or "",
+            "key_person": "yes" if r.get("key_person") else "",
         })
     return out
 
