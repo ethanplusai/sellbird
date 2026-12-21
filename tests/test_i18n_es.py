@@ -30,6 +30,8 @@ OUTBOUND = [
     "What Claude did here", "Ask Claude to change it",
     "wrote 161 emails that are waiting for you. Each one says why that person, so you can decide in a minute.",
     "Skip all 161 drafts? They won't be sent.",
+    "Risky", "Campaign", "Approve failed.",
+    "Approved 3 risky address(es). Their first email goes out on schedule.",
 ]
 
 LEAD_RULES_HELD = ("Sellbird drafts a first answer to each lead, up to 50 a day, and every one waits for you, even on autopilot."

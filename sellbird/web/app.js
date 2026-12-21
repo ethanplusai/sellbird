@@ -2089,6 +2089,7 @@ async function loadOutbox() {
   // The lists sit under every draft waiting for review: jump straight to them.
   const jump = (label, n, id) => n ? '<button type="button" class="chip-btn" onclick="openFold(\'' + id + '\')">' + label + ' <b>' + n + '</b></button>' : '';
   const jumps = jump('Drafts', _desk.total, 'ob-drafts') + jump('Approved and scheduled', data.approved_total ?? (data.approved || []).length, 'ob-approved-and-scheduled') +
+    jump('Risky', Number(data.risky_total) || 0, 'ob-risky') +
     jump('Recently sent', Number(data.sent_total) || (data.sent || []).length, 'ob-recently-sent') +
     jump('Didn\'t send', (data.failed || []).length, 'ob-didn-t-send');
   // The shortcuts sit outside the drafts box: paintDesk repaints only the drafts.
@@ -2107,6 +2108,7 @@ async function loadOutbox() {
     if (!rows || !rows.length) return '';
     const total = title === 'Recently sent' ? Math.max(rows.length, Number(data.sent_total) || 0)
       : title === 'Approved and scheduled' ? Math.max(rows.length, Number(data.approved_total) || 0)
+      : title === 'Risky' ? Math.max(rows.length, Number(data.risky_total) || 0)
       : rows.length;
     const head = title + ' <span class="h-right"><span class="count">' + total + '</span>' + (action || '') + '</span>';
     let h = '<div class="table-scroll flat"><table class="nowrap clip"><thead><tr>' +
@@ -2128,6 +2130,14 @@ async function loadOutbox() {
       ['To', r => r.to_email], ['Step', r => r.step], ['Subject', r => r.subject],
       ['Sends', r => r.status === 'sending' ? badge(r.status) : escHtml(formatDate(r.send_at)), true, true],
     ], go('See the calendar', "goTab('calendar')")) +
+    // Risky addresses get no email while risky sending is off; Approve lets one go.
+    table('Risky', data.risky, [
+      ['Name', r => [r.first_name, r.last_name].filter(Boolean).join(' ')], ['Email', r => r.email],
+      ['Campaign', r => r.campaign_name, true],
+      ['', r => '<button type="button" class="btn btn-secondary btn-sm" onclick="riskyApprove(\'' +
+        escHtml(r.prospect_id) + '\')">Approve</button>', false, true],
+    ], '<button type="button" class="btn btn-primary btn-sm" onclick="riskyApproveAll()">Approve all ' +
+      (Number(data.risky_total) || data.risky.length) + '</button>') +
     table('Recently sent', data.sent, [
       ['To', r => r.to_email], ['Step', r => r.step], ['Subject', r => r.subject],
       ['Sent', r => formatDate(r.sent_at), true],
@@ -2576,6 +2586,23 @@ async function outboxApproveAll() {
     ? ' ' + data.held + ' Sellbird held ' + (data.held === 1 ? 'is' : 'are') + ' left for you to read and approve one by one.'
     : ''), 'success');
   else showToast(failMsg(data, 'Approve-all failed.'), 'error');
+  loadOutbox();
+}
+
+// Risky section (owner 2026-12-21): approving lets that address be emailed;
+// Sellbird writes its emails on its next pass, the first one already approved.
+async function riskyApprove(id) {
+  const data = await api('/api/risky/' + encodeURIComponent(id) + '/approve', {method: 'POST'});
+  riskyDone(data);
+}
+
+async function riskyApproveAll() {
+  riskyDone(await api('/api/risky/approve-all', {method: 'POST'}));
+}
+
+function riskyDone(data) {
+  if (data && data.success) showToast('Approved ' + data.approved + ' risky address(es). Their first email goes out on schedule.', 'success');
+  else showToast(failMsg(data, 'Approve failed.'), 'error');
   loadOutbox();
 }
 

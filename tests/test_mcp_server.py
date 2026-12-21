@@ -109,7 +109,7 @@ async def test_the_agent_can_pause_but_never_resume(core):
 
 
 @pytest.mark.parametrize("method,path", [
-    ("POST", "/api/outbox/x/approve"), ("POST", "/api/outbox/approve-all"), ("POST", "/api/outbox/reject-all"), ("POST", "/api/people/for-inboxes"),
+    ("POST", "/api/outbox/x/approve"), ("POST", "/api/outbox/approve-all"), ("POST", "/api/outbox/reject-all"), ("POST", "/api/people/for-inboxes"), ("POST", "/api/risky/x/approve"), ("POST", "/api/risky/approve-all"),
     ("POST", "/api/settings/env"), ("POST", "/api/signals/status"),
     ("POST", "/api/discover/run"), ("POST", "/api/sending-mode"),
     ("POST", "/api/trulyinbox/connect"), ("GET", "/api/settings"),

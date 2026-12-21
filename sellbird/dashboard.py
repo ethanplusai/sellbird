@@ -2786,6 +2786,8 @@ async def get_outbox_api():
             # Mail going out right now leads the list.
             "approved": (await state.get_outbox(status="sending", limit=10)
                          + await state.get_outbox(status="approved", limit=50)),
+            # Risky people no email went to (send_to_risky off): the Risky section.
+            **dict(zip(("risky", "risky_total"), await state.risky_waiting())),
             # The list stops at 50; the count must not (71 read as «50»).
             "approved_total": int((await query_db(
                 "SELECT COUNT(*) AS n FROM outbox WHERE status IN ('approved', 'sending')"))[0]["n"]),
@@ -2933,6 +2935,34 @@ async def people_for_inboxes(request: Request):
         if not dry_run:
             await state.log_action("people_for_inboxes", "user", {"checked": report["checked"], "added": report["added"]})
         return {"success": True, "dry_run": dry_run, **report}
+    except Exception as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=500)
+
+
+@app.post("/api/risky/approve-all")
+async def risky_approve_all():
+    """Approve every risky address in the Risky section: Sellbird writes their emails."""
+    return await _approve_risky(None)
+
+
+@app.post("/api/risky/{prospect_id}/approve")
+async def risky_approve(prospect_id: str):
+    """Approve one risky address: that person is emailed even with risky sending off."""
+    return await _approve_risky(prospect_id)
+
+
+async def _approve_risky(prospect_id: str | None):
+    try:
+        state = _state()
+        await state.init_db()
+        rows, _ = await state.risky_waiting(limit=100000)
+        ids = {r["prospect_id"] for r in rows if prospect_id in (None, r["prospect_id"])}
+        if prospect_id and not ids:
+            return _refuse("That address isn't waiting in Risky.", 404)
+        for pid in ids:
+            await state.accept_risky(pid)
+        await state.log_action("risky_approved", "user", {"approved": len(ids)})
+        return {"success": True, "approved": len(ids)}
     except Exception as e:
         return JSONResponse({"success": False, "message": str(e)}, status_code=500)
 

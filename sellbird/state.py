@@ -55,6 +55,15 @@ FIRST_EMAILS_FIRST = (
 # dashboard. Its value is the status they had before, so undo is exact; its
 # presence tells the Sender never to email them as well.
 MANUAL_SEND_KEY = "manual_send:"
+# Set when the user approves a risky address in Outbound's Risky section: that
+# one person is emailed even with send_to_risky off.
+RISKY_OK_KEY = "risky_ok:"
+# Risky people in an active campaign who have no email in it yet.
+_RISKY_UNSTAGED = """
+    FROM campaigns c, json_each(c.prospect_ids_json) j JOIN prospects p ON p.id = j.value
+    WHERE c.status = 'active' AND p.email_status = 'risky' AND p.status IN ('new', 'queued')
+      AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.campaign_id = c.id AND o.prospect_id = p.id)
+      AND {} EXISTS (SELECT 1 FROM settings s WHERE s.key = 'risky_ok:' || p.id)"""
 # Outbox cancel reason for mail the user sent by hand instead; undo restores it.
 HAND_SENT_REASON = "sent_by_hand"
 # Set when you undo someone's opt-out: Sellbird's first reply to them after
@@ -3227,6 +3236,33 @@ class StateManager:
         async with self._connect() as db:
             await db.execute("DELETE FROM settings WHERE key = ?", (key,))
             await db.commit()
+
+    async def _fetch(self, sql: str, params: tuple = ()) -> list[dict]:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(sql, params) as cursor:
+                return [dict(r) for r in await cursor.fetchall()]
+
+    async def accept_risky(self, prospect_id: str) -> None:
+        await self.set_setting(RISKY_OK_KEY + prospect_id, "you")
+
+    async def risky_accepted(self, prospect_id: str) -> bool:
+        return bool(await self.get_setting(RISKY_OK_KEY + prospect_id))
+
+    async def risky_waiting(self, limit: int = 200) -> tuple[list[dict], int]:
+        """Risky people no email went to, for the Risky section: (first rows, total)."""
+        rows = await self._fetch(
+            "SELECT p.id AS prospect_id, p.email, p.first_name, p.last_name, p.company, "
+            "c.id AS campaign_id, c.name AS campaign_name" + _RISKY_UNSTAGED.format("NOT")
+            + " ORDER BY c.name, p.email LIMIT ?", (limit,))
+        total = (await self._fetch("SELECT COUNT(*) AS n" + _RISKY_UNSTAGED.format("NOT")))[0]["n"]
+        return rows, total
+
+    async def campaigns_with_accepted_risky(self) -> list[Campaign]:
+        """Active campaigns holding a risky person the user approved who has no email yet."""
+        ids = [r["id"] for r in await self._fetch(
+            "SELECT DISTINCT c.id AS id" + _RISKY_UNSTAGED.format(""))]
+        return [c for c in await self.get_campaigns_by_status("active") if c.id in ids]
 
     async def set_setting(self, key: str, value: str):
         async with self._connect() as db:

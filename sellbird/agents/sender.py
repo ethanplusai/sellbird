@@ -614,6 +614,12 @@ class Sender:
                     await self._stage_campaign_native(campaign)
                 except Exception as e:
                     logger.error(f"Sender: staging '{campaign.name}' failed: {e}")
+            # A risky person the user approved in Outbound gets their emails now.
+            for campaign in await self.state.campaigns_with_accepted_risky():
+                try:
+                    await self._stage_campaign_native(campaign)
+                except Exception as e:
+                    logger.error(f"Sender: staging '{campaign.name}' failed: {e}")
 
             await self._drain_due()
         finally:
@@ -679,7 +685,10 @@ class Sender:
                 continue
             if await self.state.is_suppressed(email):  # never staged
                 continue
-            if (prospect.email_status or "guess") not in sendable_email:
+            # A risky address the user approved goes out, its first email already approved.
+            owner_ok = (prospect.email_status == "risky" and not allow_risky
+                        and await self.state.risky_accepted(prospect.id))
+            if (prospect.email_status or "guess") not in sendable_email and not owner_ok:
                 skipped += 1
                 continue
             if await self.state.colleague_who_replied(prospect.id):
@@ -708,9 +717,10 @@ class Sender:
                     subject=self._render(step.subject, prospect),
                     body=self._render(step.body, prospect),
                     send_at=send_at.isoformat(),
-                    status=initial_status,
+                    status="approved" if owner_ok and step.step == 1 else initial_status,
                     provider=self.provider.name,
-                    approved_by="" if require_approval else "autopilot",
+                    approved_by=("you" if owner_ok and step.step == 1 and require_approval
+                                 else "" if require_approval else "autopilot"),
                 )
                 if item_id:
                     staged += 1
@@ -850,6 +860,8 @@ class Sender:
         if style:
             logger.warning(f"Sender: holding email to {item['to_email']}: {style}")
             return "pending_review", (HELD_FOR_REVIEW + "the email " + "; ".join(style))[:300]
+        if not allow_risky and prospect.email_status == "risky":
+            allow_risky = await self.state.risky_accepted(prospect.id)
         gate = pre_send_check(
             item["to_email"], item["subject"], self._outgoing_body(item),
             prospect=prospect, allow_risky=allow_risky, kind=item["kind"],
