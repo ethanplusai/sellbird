@@ -183,5 +183,38 @@ async def queue_answer(state, config, lead_id: str, *, body: str, subject: str =
             else "Drafted and approved by autopilot. It sends on the next cycle."}
 
 
+async def queue_reply(state, config, convo_id: str, body: str, subject: str = "", by: str = "you") -> dict:
+    """Your own answer in a conversation (Inbound's Reply): it goes to the person
+    in the thread we wrote them in, from the same inbox, and waits in the Outbox
+    for approval like every other email."""
+    convo = await state.get_conversation(convo_id)
+    if convo is None:
+        return {"success": False, "message": "There is no such conversation."}
+    body = str(body or "").strip()
+    if not body:
+        return {"success": False, "message": "The reply is empty."}
+    prospect = await state.get_prospect(convo.prospect_id)
+    if prospect is None or not prospect.email:
+        return {"success": False, "message": NO_ADDRESS_NOTE}
+    if await state.is_suppressed(prospect.email):
+        return {"success": False, "message": NEVER_EMAIL_NOTE}
+    last = await state.last_sent_to(prospect.id)
+    subject = _clean(subject, 200) or (last.get("subject") or "your note")
+    if not subject.lower().startswith("re:"):
+        subject = "Re: " + subject
+    email_cfg = getattr(getattr(config, "channels", None), "email", None)
+    outbox_id = await state.add_outbox_item(
+        prospect_id=prospect.id, conversation_id=convo.id, kind="reply", to_email=prospect.email,
+        subject=subject, body=body, send_at=_now(), status="pending_review",
+        provider=str(last.get("provider") or getattr(email_cfg, "provider", "") or ""),
+        thread_ref=last.get("thread_ref") or "", in_reply_to=last.get("message_id") or "",
+        mailbox_id=last.get("mailbox_id") or "")
+    if not outbox_id:
+        return {"success": False, "message": "The reply could not be queued."}
+    await state.log_action("reply_drafted", "agent" if by == "agent" else "user", {"conversation_id": convo.id})
+    return {"success": True, "outbox_id": outbox_id, "status": "pending_review",
+            "message": "Queued. It waits for approval in the Outbox."}
+
+
 def source_label(source: str) -> str:
     return deals.SOURCE_LABELS.get(source, "Other")

@@ -838,6 +838,18 @@ class Handler:
             "Kept the message; no reply sent."
         )
 
+    async def _prospect_for_reply(self, sender: str, meta: dict):
+        """Who a reply is from: the exact address, the same address without a
+        `+tag` (help desks answer from info+noreply@), or else whoever we wrote
+        to in this thread (a colleague answering for them)."""
+        prospect = await self.state.get_prospect_by_email(sender)
+        local, at, domain = (sender or "").partition("@")
+        if not prospect and at and "+" in local:
+            prospect = await self.state.get_prospect_by_email(f"{local.split('+')[0]}@{domain}")
+        if not prospect:
+            prospect = await self.state.get_prospect_by_thread(str(meta.get("thread_ref") or ""))
+        return prospect
+
     async def _process_reply(
         self,
         lead_email: str,
@@ -848,7 +860,7 @@ class Handler:
     ):
         """Classify, record, and respond to a single reply."""
         # Find the prospect by email (indexed lookup)
-        prospect = await self.state.get_prospect_by_email(lead_email)
+        prospect = await self._prospect_for_reply(lead_email, reply_meta or {})
         if not prospect:
             logger.warning(f"Handler: No prospect found for {lead_email}")
             return

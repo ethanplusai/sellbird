@@ -1830,6 +1830,30 @@ class StateManager:
             await db.commit()
             return cursor.rowcount > 0
 
+    async def last_sent_to(self, prospect_id: str) -> dict:
+        """Our latest sent email to this person ({} when none): its thread, inbox and subject."""
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute(
+                "SELECT subject, thread_ref, message_id, mailbox_id, provider FROM outbox "
+                "WHERE prospect_id = ? AND status = 'sent' ORDER BY sent_at DESC LIMIT 1",
+                (prospect_id,),
+            ) as cursor:
+                row = await cursor.fetchone()
+        return dict(row) if row else {}
+
+    async def get_prospect_by_thread(self, thread_ref: str) -> Prospect | None:
+        """The person we wrote to in this thread (a sent email of ours carries it)."""
+        if not (thread_ref or "").strip():
+            return None
+        async with self._connect() as db:
+            async with db.execute(
+                "SELECT prospect_id FROM outbox WHERE thread_ref = ? AND status = 'sent' "
+                "AND prospect_id != '' ORDER BY sent_at DESC LIMIT 1", (thread_ref.strip(),)
+            ) as cursor:
+                row = await cursor.fetchone()
+        return await self.get_prospect(row[0]) if row else None
+
     async def get_prospect_by_email(self, email: str) -> Prospect | None:
         """Look up a prospect by email address (indexed, case-insensitive)."""
         email = _norm(email)
