@@ -9,6 +9,15 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **Turkish opt-outs are caught by rule.** "İstemiyorum", "hayır, teşekkürler",
+  "beni listenizden çıkarın", "bir daha mail atmayın", "ilgilenmiyoruz" and
+  similar replies are honoured before the model reads them, typed with or
+  without Turkish letters; a request narrowed to a time or another channel
+  ("Ocak'a kadar mail atmayın", "WhatsApp'tan yazın") still goes to the model.
+  Turkish legal threats and data requests (avukat, yasal işlem, KVKK, BTK, İYS)
+  come to you with no draft, `compliance.opt_out_line` accepts Turkish wording,
+  and Turkish Gmail, Apple Mail and Outlook quote headers are recognised.
+
 - **OpenStreetMap finds restaurants and cafes.** The free source had no
   food-and-drink categories, so an ICP of restaurants or cafes stopped with
   "OpenStreetMap has no category". `restaurant`, `cafe` and `coffee` now map
