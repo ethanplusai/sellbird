@@ -31,6 +31,7 @@ def test_only_organisations_with_their_own_domain_and_a_source_page_are_kept():
         {"name": "Fund One again", "domain": "fundone.vc", "source_url": "https://x.example"},
         {"name": "Made up", "domain": "madeup.vc", "source_url": ""},
         {"name": "No domain", "domain": "", "source_url": "https://y.example"},
+        {"name": "Searched", "domain": "searched.ai", "source_url": "https://www.google.com/search?q=ai"},
         "not an object",
     ])
     out = ClaudeWebSearch().parse(text, DiscoveryQuery(term="AI funds", location="Bogotá"))
@@ -59,9 +60,14 @@ async def test_a_search_records_what_it_cost_and_what_it_found(monkeypatch):
     async def call(prompt, timeout=240.0):
         seen["prompt"] = prompt
         return {"is_error": False, "total_cost_usd": 0.07,
-                "result": '[{"name": "Acme AI", "domain": "acme.ai", "source_url": "https://a.example"}]'}
+                "result": '[{"name": "Acme AI", "domain": "acme.ai", "source_url": "https://a.example"},'
+                          ' {"name": "Typo", "domain": "acme-typo.ai", "source_url": "https://a.example"}]'}
     monkeypatch.setattr(claude_runtime, "web_search_call", call)
+
+    async def resolves(domain):
+        return domain == "acme.ai"
     p = ClaudeWebSearch()
+    monkeypatch.setattr(p, "resolves", resolves)
     out = await p.fetch(None, {}, DiscoveryQuery(term="AI startups", location="Mexico"))
     assert [b.domain for b in out] == ["acme.ai"] and p.last_cost == pytest.approx(0.07)
     assert "AI startups Mexico" in seen["prompt"] and "Never invent" in seen["prompt"]
@@ -71,3 +77,9 @@ def test_without_the_claude_cli_it_says_what_is_missing(monkeypatch):
     monkeypatch.setattr(claude_runtime, "find_claude", lambda env=None: None)
     assert ClaudeWebSearch().missing_keys({}) == ["the Claude CLI"]
     assert discover.PROVIDERS["claude_search"].configured({}) is False
+
+
+@pytest.mark.asyncio
+async def test_a_domain_that_does_not_exist_is_not_a_company():
+    assert await ClaudeWebSearch.resolves("example.com") is True
+    assert await ClaudeWebSearch.resolves("no-such-host.invalid") is False

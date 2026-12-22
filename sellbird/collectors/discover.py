@@ -1520,14 +1520,15 @@ class ClaudeWebSearch(DiscoveryProvider):
         return (
             "Find real organisations that match this description: "
             f"{query.keyword()}\n"
-            "Use web search (at most 3 searches). Keep only organisations that are "
-            "themselves a match. Never a directory, ranking, news site, blog, job "
-            "board, LinkedIn or Crunchbase page. Give each one's own official website "
-            "domain. Never invent: include only organisations that appeared in your "
-            "search results.\n"
-            f"Answer with ONLY a JSON array of at most {n} objects: "
+            "Use web search (at most 3 searches). Lists, rankings, portfolio pages, "
+            "news articles and directories are good places to look: name the "
+            "organisations they mention that match. Each item must be the organisation "
+            "itself, with its own official website domain (never the list's, a news "
+            "site's, LinkedIn's or Crunchbase's). Never invent: include only "
+            "organisations named on a page you actually saw.\n"
+            f"Aim for {n}. Answer with ONLY a JSON array: "
             '[{"name": "...", "domain": "example.com", "source_url": "https://... '
-            '(the result page that showed it)", "why": "a few words"}]')
+            '(the page that named it, never a search-engine URL)", "why": "a few words"}]')
 
     async def fetch(self, client, env, query):
         from sellbird import claude_runtime
@@ -1541,7 +1542,18 @@ class ClaudeWebSearch(DiscoveryProvider):
         if data.get("is_error"):
             # Usage limits and auth problems end the run with Claude's words.
             raise ProviderExhausted(f"Claude: {text[:200]}")
-        return self.parse(text, query)
+        found = self.parse(text, query)
+        # A domain Claude got wrong is no company at all: keep only real ones.
+        real = await asyncio.gather(*(self.resolves(b.domain) for b in found))
+        return [b for b, ok in zip(found, real) if ok]
+
+    @staticmethod
+    async def resolves(domain: str) -> bool:
+        try:
+            await asyncio.wait_for(asyncio.get_running_loop().getaddrinfo(domain, 443), 5)
+            return True
+        except (OSError, asyncio.TimeoutError):
+            return False
 
     def parse(self, text: str, query: DiscoveryQuery) -> list[Business]:
         import json
@@ -1559,6 +1571,9 @@ class ClaudeWebSearch(DiscoveryProvider):
             name = str(item.get("name") or "").strip()[:120]
             # Evidence or nothing: a result with no page it came from is dropped.
             if not domain or domain in seen or not source.startswith(("http://", "https://")):
+                continue
+            # A search-engine results URL proves nothing about the organisation.
+            if re.search(r"^https?://(www\.)?(google|bing|duckduckgo)\.[a-z.]+/search", source):
                 continue
             seen.add(domain)
             out.append(Business(
