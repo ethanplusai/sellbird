@@ -1479,9 +1479,102 @@ class ScavioSearch(ScavioProvider):
         return out
 
 
+class ClaudeWebSearch(DiscoveryProvider):
+    """Claude's own web search, through the brain Sellbird already uses.
+
+    No search key: one isolated Claude call per phrase whose only tool is web
+    search. Claude reads the results and names the organisations that are
+    themselves the match, each with its own website and the page that showed
+    it; directories, news and lists are left out. Finds funds, startups and
+    firms that map listings never hold. No rank: the order is Claude's.
+    """
+    key = "claude_search"
+    label = "Claude web search"
+    kind = "serp"
+    rank_codes = ()
+    blurb = ("Web search done by the Claude brain Sellbird already uses: no extra key. "
+             "Best for funds, startups and firms without a shop front.")
+    cost_note = "~$0.08 per phrase of the brain's usage"
+    free_tier = "included in your Claude plan or TibiOS bridge"
+    signup_url = "https://claude.com"
+    env_keys = ()
+    caveat = ("Each phrase is one Claude call with up to three searches; it uses the "
+              "brain's quota. Only organisations seen in the results are kept, each "
+              "with the page it came from.")
+
+    PER_CALL = 0.08
+    MAX_ITEMS = 20
+
+    def missing_keys(self, env: dict) -> list[str]:
+        from sellbird import claude_runtime
+        try:
+            return [] if claude_runtime.find_claude() else ["the Claude CLI"]
+        except claude_runtime.ClaudeRuntimeError:
+            return ["the Claude CLI"]
+
+    def estimate(self, queries):
+        return self.PER_CALL * len(queries)
+
+    def prompt(self, query: DiscoveryQuery) -> str:
+        n = max(1, min(query.limit or self.MAX_ITEMS, self.MAX_ITEMS))
+        return (
+            "Find real organisations that match this description: "
+            f"{query.keyword()}\n"
+            "Use web search (at most 3 searches). Keep only organisations that are "
+            "themselves a match. Never a directory, ranking, news site, blog, job "
+            "board, LinkedIn or Crunchbase page. Give each one's own official website "
+            "domain. Never invent: include only organisations that appeared in your "
+            "search results.\n"
+            f"Answer with ONLY a JSON array of at most {n} objects: "
+            '[{"name": "...", "domain": "example.com", "source_url": "https://... '
+            '(the result page that showed it)", "why": "a few words"}]')
+
+    async def fetch(self, client, env, query):
+        from sellbird import claude_runtime
+        self.last_cost = 0.0
+        try:
+            data = await claude_runtime.web_search_call(self.prompt(query))
+        except claude_runtime.ClaudeRuntimeError as e:
+            raise ProviderExhausted(str(e)) from e
+        self.last_cost = float(data.get("total_cost_usd") or 0.0)
+        text = str(data.get("result") or "")
+        if data.get("is_error"):
+            # Usage limits and auth problems end the run with Claude's words.
+            raise ProviderExhausted(f"Claude: {text[:200]}")
+        return self.parse(text, query)
+
+    def parse(self, text: str, query: DiscoveryQuery) -> list[Business]:
+        import json
+        start, end = text.find("["), text.rfind("]")
+        try:
+            items = json.loads(text[start:end + 1]) if 0 <= start < end else []
+        except ValueError:
+            items = []
+        out, seen = [], set()
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict):
+                continue
+            domain = normalize_domain(str(item.get("domain") or ""))
+            source = str(item.get("source_url") or "")
+            name = str(item.get("name") or "").strip()[:120]
+            # Evidence or nothing: a result with no page it came from is dropped.
+            if not domain or domain in seen or not source.startswith(("http://", "https://")):
+                continue
+            seen.add(domain)
+            out.append(Business(
+                name=name or business_name("", domain), raw_title=name, domain=domain,
+                website=f"https://{domain}", location=query.location,
+                category=str(item.get("why") or "")[:120], has_website=True,
+                source_url=source, provider=self.key))
+            if len(out) >= self.MAX_ITEMS:
+                break
+        return out
+
+
 PROVIDERS: dict[str, DiscoveryProvider] = {
     p.key: p for p in (
         OpenStreetMap(),
+        ClaudeWebSearch(),
         TinyFish(),
         DataForSEOListings(),
         DataForSEOSerp(),

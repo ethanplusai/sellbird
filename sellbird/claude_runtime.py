@@ -156,7 +156,8 @@ def runtime_env(cwd: str, base: dict | None = None) -> dict:
     return env
 
 
-def build_command(executable: str, model: str = "", session_id: str | None = None) -> list[str]:
+def build_command(executable: str, model: str = "", session_id: str | None = None,
+                  tools: str = "") -> list[str]:
     """argv for one isolated, tool-less, print-mode call. The prompt goes
     on stdin."""
     cmd = [
@@ -167,7 +168,7 @@ def build_command(executable: str, model: str = "", session_id: str | None = Non
         # scraped pages); with no tools an injected instruction has nothing
         # to act with, and --strict-mcp-config keeps the operator's MCP
         # servers and connectors out.
-        "--tools", "",
+        "--tools", tools,
         "--strict-mcp-config",
         # None of the operator's CLAUDE.md, hooks, skills, plugins or
         # settings files, and no transcript left behind.
@@ -176,6 +177,10 @@ def build_command(executable: str, model: str = "", session_id: str | None = Non
         "--disable-slash-commands",
         "--no-session-persistence",
     ]
+    if tools:
+        # Only the named built-in tools, pre-approved: print mode has nobody
+        # to ask. Web search alone can read results but act on nothing.
+        cmd += ["--allowedTools", tools]
     if model:
         # Validated by BrainConfig; affects this call only.
         cmd += ["--model", model]
@@ -271,3 +276,41 @@ def check_cli(env: dict | None = None) -> str:
 def clear_cache():
     with _capable_lock:
         _capable.clear()
+
+
+async def web_search_call(prompt: str, timeout: float = 240.0) -> dict:
+    """One isolated Claude call that may use web search and nothing else.
+
+    For lead finding: the prompt is Sellbird's own (an ICP phrase or a
+    company domain), and the only tool is search, so text found on the web
+    can at most cause another search. Returns the CLI's JSON result
+    (``result``, ``is_error``, ``total_cost_usd``) or raises ClaudeRuntimeError.
+    """
+    import asyncio
+    import json
+
+    executable = await asyncio.to_thread(check_cli)
+    cmd = build_command(executable, tools="WebSearch")
+    with isolated_cwd() as cwd:
+        process = await asyncio.create_subprocess_exec(
+            *cmd, cwd=cwd, env=runtime_env(cwd), stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        try:
+            stdout, _ = await asyncio.wait_for(process.communicate(prompt.encode("utf-8")),
+                                               timeout=timeout)
+        except BaseException:
+            try:
+                process.kill()
+                await process.wait()
+            except ProcessLookupError:
+                pass
+            raise
+    # Warnings may precede it; the result is the last JSON line.
+    for line in reversed((stdout or b"").decode("utf-8", "replace").splitlines()):
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                return json.loads(line)
+            except ValueError:
+                break
+    raise ClaudeRuntimeError("Claude web search returned no result.")
