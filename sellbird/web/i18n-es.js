@@ -551,6 +551,7 @@ const SELLBIRD_ES = {
     [/^Today, (\d+) waiting$/, 'Hoy, $1 esperando'],
     [/^Outbound, (\d+) waiting$/, 'Salida, $1 esperando'],
     [/^Inbound, (\d+) waiting$/, 'Entrada, $1 esperando'],
+    [/^Showing (\d+) of (\d+) people$/, 'Mostrando $1 de $2 personas'],
     [/^found (\d+) people, wrote (\d+) emails and sent (\d+) emails you approved in the last day\. (\d+) emails are waiting for your OK\.$/,
       'encontró $1 personas, escribió $2 correos y envió $3 que aprobaste en el último día. $4 correos esperan tu visto bueno.'],
     [/^(\d+) waiting$/, '$1 esperando'],

@@ -2819,7 +2819,7 @@ function fbCampaign(i) {
 
 // Search and the stage filter live outside the list, so the 15-second refresh
 // re-renders rows without losing what you typed.
-let _contactQuery = '', _contactFilter = 'all', _contactSource = 'all';
+let _contactQuery = '', _contactFilter = 'all', _contactSource = 'all', _contactsShown = 200;
 let _pipeline = null;   // /api/pipeline: stage and source names, sequence length
 const STAGE_FALLBACK = {new: 'New', talking: 'Talking', meeting_booked: 'Meeting booked',
                         proposal: 'Proposal', won: 'Won', lost: 'Lost'};
@@ -2860,7 +2860,7 @@ async function loadProspects() {
       '<div class="toolbar">' +
       '<label class="search">' + icon('discover') +
         '<input class="form-input" id="contact-search" type="search" placeholder="Search name, company, email" ' +
-        'aria-label="Search people" oninput="_contactQuery=this.value;renderContacts()"></label>' +
+        'aria-label="Search people" oninput="_contactQuery=this.value;_contactsShown=CONTACTS_SHOWN;renderContacts()"></label>' +
       '<div class="chips" id="contact-sources" role="group" aria-label="Filter by source"></div>' +
       '</div><div id="contact-rows"></div>';
     // A rebuild after an offline blip must show the search still applied.
@@ -2884,8 +2884,9 @@ function contactMatches(p, f) {
   return f === 'all' || stageOf(p) === f;
 }
 
-function setContactFilter(f) { _contactFilter = f; renderContacts(); }
-function setContactSource(s) { _contactSource = s; renderContacts(); }
+function setContactFilter(f) { _contactFilter = f; _contactsShown = CONTACTS_SHOWN; renderContacts(); }
+function setContactSource(s) { _contactSource = s; _contactsShown = CONTACTS_SHOWN; renderContacts(); }
+function showMoreContacts() { _contactsShown += CONTACTS_SHOWN; renderContacts(); }
 
 // Move someone to another stage. It sends nothing; a booking goes through
 // markMeeting, which also stops their follow-ups.
@@ -2986,10 +2987,11 @@ function renderContacts() {
       'Nothing matches that search and filter.') + '</div>';
     return;
   }
-  rowsEl.innerHTML = '<div class="w">' + rows.slice(0, CONTACTS_SHOWN).map(([p, i]) => contactRow(p, i)).join('') +
-    '<p class="w-f">' + (rows.length > CONTACTS_SHOWN ? 'Showing the first ' + CONTACTS_SHOWN + ' of ' : '') +
-    rows.length + ' of ' + _prospects.length + ' people' +
-    (rows.length > CONTACTS_SHOWN ? '. Search to narrow it down.' : '') + '</p></div>';
+  const shown = Math.min(rows.length, _contactsShown);
+  rowsEl.innerHTML = '<div class="w">' + rows.slice(0, shown).map(([p, i]) => contactRow(p, i)).join('') +
+    '<p class="w-f">' + 'Showing ' + shown + ' of ' + rows.length + ' people' + '</p>' +
+    (rows.length > shown ? '<p class="w-f"><button type="button" class="btn btn-secondary btn-sm" onclick="showMoreContacts()">Show more</button></p>' : '') +
+    '</div>';
 }
 
 // Why someone is opted out, and undoing it. Sellbird never moves anyone off

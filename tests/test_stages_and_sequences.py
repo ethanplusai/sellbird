@@ -188,3 +188,15 @@ def test_the_agent_may_move_stages_and_record_bookings_but_not_more():
     assert agent_may("POST", "/api/prospects/p1/stage") and agent_may("POST", "/api/prospects/p1/meeting")
     assert not agent_may("POST", "/api/outbox/o1/approve")
     assert not agent_may("POST", "/api/prospects/p1/opt-out/undo")
+
+
+def test_people_lists_everyone_and_draws_them_in_pages_with_show_more(client):
+    run(StateManager(str(client.db_path)).init_db())
+    con = sqlite3.connect(client.db_path)
+    con.executemany("INSERT INTO prospects (id, first_name, email, company, status) VALUES (?, 'A', ?, 'Acme', 'new')",
+                    [(f"p{i}", f"a{i}@example.com") for i in range(250)])
+    con.commit(); con.close()
+    assert len(client.get("/api/prospects").json()) == 250
+    from pathlib import Path
+    js = (Path(__file__).parent.parent / "sellbird/web/app.js").read_text()
+    assert "function showMoreContacts()" in js and "'Showing ' + shown + ' of ' + rows.length + ' people'" in js
