@@ -141,6 +141,38 @@ _SENIOR_KEYWORDS = (
 )
 
 
+
+def signed_reader() -> tuple[str, str]:
+    """(door URL, token) of the fleet's signed page reader, or ("", "").
+
+    A TibiOS install's brain base URL is ``https://<gateway>/fleet/<network>``
+    with its invitation as the token; the same gateway reads a page as
+    TibiOSBot (Web Bot Auth), which sites behind Cloudflare let through.
+    """
+    base = os.environ.get("ANTHROPIC_BASE_URL", "").rstrip("/")
+    token = os.environ.get("ANTHROPIC_AUTH_TOKEN", "") or os.environ.get("ANTHROPIC_API_KEY", "")
+    if not token or not base.startswith("https://") or "/fleet/" not in base:
+        return "", ""
+    return base + "/v1/page", token
+
+
+async def signed_read(url: str) -> httpx.Response | None:
+    """The page as the fleet's verified bot read it, or None."""
+    door, token = signed_reader()
+    if not door:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=60) as client:
+            r = await client.post(door, json={"url": url}, headers={"x-api-key": token})
+        data = r.json() if r.status_code == 200 else {}
+    except (httpx.HTTPError, ValueError) as e:
+        logger.debug(f"Signed read failed for {url[:80]}: {e}")
+        return None
+    html = data.get("html") or ""
+    if not html:
+        return None
+    return httpx.Response(200, text=html, request=httpx.Request("GET", data.get("url") or url))
+
 class Scout:
     # Off for a free preview: addresses stay honest guesses, no verifier credit.
     verify_emails = True
@@ -356,7 +388,12 @@ class Scout:
                 last_status = resp.status_code
                 if resp.status_code in (200, 202, 403, 429, 503) and self._looks_blocked(
                         getattr(resp, "text", "") or "", resp.status_code):
-                    # A bot challenge won't clear on retry: note it and stop.
+                    # A bot challenge won't clear on retry. TibiOSBot, the fleet's
+                    # verified bot, may read it signed; otherwise note it and stop.
+                    if method == "GET":
+                        signed = await signed_read(url)
+                        if signed is not None:
+                            return signed
                     self.__dict__.setdefault("_challenged", set()).add(self._host(url))
                     logger.debug(f"Fetch got a bot challenge ({resp.status_code}) for {url[:80]}")
                     return None
