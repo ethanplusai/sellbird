@@ -2772,6 +2772,14 @@ async def _with_context(items: list[dict]) -> list[dict]:
     return items
 
 
+def _daily_limit() -> int | None:
+    """The day's send cap from the config, or None when it can't be read."""
+    try:
+        return int(load_config(str(_resolve_config_file())).channels.email.max_daily_sends)
+    except Exception:
+        return None
+
+
 @app.get("/api/outbox")
 async def get_outbox_api():
     """Outbox queue + kill-switch state for the Outbox tab."""
@@ -2798,6 +2806,9 @@ async def get_outbox_api():
             "approved_total": int((await query_db(
                 "SELECT COUNT(*) AS n FROM outbox WHERE status IN ('approved', 'sending')"))[0]["n"]),
             "sent": await _sent_page(0, 25),
+            # Scheduled shows how today goes: sent today against the daily cap.
+            "sent_today": await state.count_outbox_sent_today(),
+            "daily_limit": _daily_limit(),
             "sent_total": int((await query_db(
                 "SELECT COUNT(*) AS n FROM outbox WHERE status = 'sent'"))[0]["n"]),
             "failed": (await query_db(

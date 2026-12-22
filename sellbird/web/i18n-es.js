@@ -61,6 +61,8 @@ const SELLBIRD_ES = {
     'Reason': 'Motivo',
     'Updated': 'Actualizado',
     'Nothing to review': 'Nada que revisar',
+    'Nothing scheduled right now. Approved emails show here until they go out.': 'Nada programado ahora. Los correos aprobados aparecen aquí hasta que salen.',
+    'Next send': '· próximo envío',
     'Every draft Sellbird writes lands here first. Approve one and it sends on schedule.':
       'Cada borrador de Sellbird llega aquí primero. Apruébalo y sale a su hora.',
     'Autopilot is on, so Sellbird sends on its own. Anything it holds for you shows up here.':
@@ -225,6 +227,8 @@ const SELLBIRD_ES = {
     [/^the first (\d+) of (\d+)$/, 'los primeros $1 de $2'],
     [/^Skip all (\d+)$/, 'Omitir todos ($1)'],
     [/^Approve all (\d+)$/, 'Aprobar todos ($1)'],
+    [/^Sent today: (\d+) of (\d+)$/, 'Enviados hoy: $1 de $2'],
+    [/^Sent today: (\d+)$/, 'Enviados hoy: $1'],
     [/^Approved (\d+) risky address\(es\)\. Their first email goes out on schedule\.$/, 'Aprobadas $1 direcciones arriesgadas. Su primer correo sale según lo previsto.'],
     [/^Skip all (\d+) drafts\? They won't be sent\.$/, '¿Omitir los $1 borradores? No se enviarán.'],
     [/^Email (\d+)$/, 'Correo $1'],

@@ -2122,8 +2122,9 @@ async function loadOutbox() {
 
   // Each group is a panel: a title, its count, one action.
   // bulk sits inside the body, so a folded section shows no bulk button (owner 2026-12-22).
-  const table = (title, rows, cols, action, bulk) => {
-    if (!rows || !rows.length) return '';
+  const table = (title, rows, cols, action, bulk, empty) => {
+    if ((!rows || !rows.length) && !empty) return '';
+    rows = rows || [];
     const total = title === 'Recently sent' ? Math.max(rows.length, Number(data.sent_total) || 0)
       : title === 'Approved and scheduled' ? Math.max(rows.length, Number(data.approved_total) || 0)
       : title === 'Risky' ? Math.max(rows.length, Number(data.risky_total) || 0)
@@ -2133,7 +2134,8 @@ async function loadOutbox() {
       cols.map(c => '<th>' + c[0] + '</th>').join('') + '</tr></thead><tbody>';
     const tr = r => '<tr>' + cols.map(c => '<td' + (c[2] ? ' class="muted"' : '') + '>' +
       (c[3] ? c[1](r) : escHtml(String(c[1](r) ?? ''))) + '</td>').join('') + '</tr>';
-    h += rows.map(tr).join('');
+    h += rows.length ? rows.map(tr).join('')
+      : '<tr><td colspan="' + cols.length + '" class="muted">' + escHtml(empty) + '</td></tr>';
     const sec = b => fold('ob-' + title.toLowerCase().replace(/[^a-z]+/g, '-'), head, b);
     if (title !== 'Recently sent') return sec(h + '</tbody></table></div>');
     // Every sent email, a page at a time.
@@ -2147,7 +2149,8 @@ async function loadOutbox() {
     table('Approved and scheduled', data.approved, [
       ['To', r => r.to_email], ['Step', r => r.step], ['Subject', r => r.subject],
       ['Sends', r => r.status === 'sending' ? badge(r.status) : escHtml(formatDate(r.send_at)), true, true],
-    ], go('See the calendar', "goTab('calendar')")) +
+    ], scheduledToday(data) + go('See the calendar', "goTab('calendar')"), '',
+      'Nothing scheduled right now. Approved emails show here until they go out.') +
     // Risky addresses get no email while risky sending is off; Approve lets one go.
     table('Risky', data.risky, [
       ['Name', r => [r.first_name, r.last_name].filter(Boolean).join(' ')], ['Email', r => r.email],
@@ -2397,6 +2400,17 @@ function renderDraft(it) {
       draft + (added ? '<div class="desk-footer" title="Added when it sends">' + escHtml(added) + '</div>' : '') +
       '<div class="draft-acts">' + acts + '</div>' +
     '</div></div></div></div></div>';
+}
+
+// Scheduled always shows how today goes, folded or not (owner 2026-12-22:
+// «una sección de Programados para ver cómo van saliendo... estamos a ciegas»).
+function scheduledToday(data) {
+  const cap = Number(data.daily_limit) || 0;
+  const next = (data.approved || []).map(r => r.send_at).filter(Boolean).sort()[0];
+  return '<span class="hint" data-testid="scheduled-today">' +
+    escHtml('Sent today: ' + (Number(data.sent_today) || 0) + (cap ? ' of ' + cap : '')) +
+    '</span>' + (next ? ' <span class="hint">' + escHtml('Next send') + '</span> <span class="hint">' +
+    escHtml(formatDate(next)) + '</span>' : '');
 }
 
 // Outbound's sections fold and start folded (owner 2026-12-21); one you open stays
