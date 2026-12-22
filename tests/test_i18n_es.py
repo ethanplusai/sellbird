@@ -197,3 +197,14 @@ def test_settings_short_labels_stay_short():
     got = _tr("es", short)
     long = {en: es for en, es in got.items() if len(es) > len(en) * 1.5 + 8}
     assert not long, long
+
+
+def test_the_paused_banner_reads_plainly_in_spanish():
+    banner = "paused from dashboard. Approved mail stays queued until you resume."
+    other = "bounce rate 9/100 exceeded 5%. Nothing will go out until you resume it."
+    got = _tr("es", ["Sending is paused", banner, other, "Resume", "Pause"])
+    assert got["Sending is paused"] == "Los envíos están en pausa"
+    assert got[banner] == ("Los pausaste tú. Lo que apruebes espera aquí y sale en cuanto "
+                           "pulses «Reanudar envíos».")
+    assert got[other].endswith("No sale nada hasta que pulses «Reanudar envíos».")
+    assert (got["Resume"], got["Pause"]) == ("Reanudar", "Pausar")
