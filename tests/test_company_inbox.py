@@ -142,6 +142,15 @@ async def test_finds_the_most_owner_like_on_domain_address():
 
 
 @pytest.mark.asyncio
+async def test_a_spanish_site_s_hola_and_contacto_are_its_company_inbox():
+    pages = {"https://acme.com": '<a href="mailto:empleo@acme.com">x</a> Escríbenos: hola@acme.com',
+             "https://acme.com/contacto": "contacto@acme.com"}
+    assert await make_scout(pages)._find_inbox_address("acme.com") == "contacto@acme.com"
+    del pages["https://acme.com/contacto"]
+    assert await make_scout(pages)._find_inbox_address("acme.com") == "hola@acme.com"
+
+
+@pytest.mark.asyncio
 async def test_no_usable_address_means_no_inbox():
     pages = {"https://acme.com": '<a href="mailto:careers@acme.com">x</a> noreply@acme.com'}
     assert await make_scout(pages)._find_inbox_address("acme.com") == ""

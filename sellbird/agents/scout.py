@@ -94,10 +94,12 @@ LOCAL_BUSINESS_SOURCES = ("discover:osm", "discover:dataforseo_listings")
 # only mailboxes it will use, most likely read by the owner first. An
 # allowlist, not a blocklist: a personal address (jane.doe@) on a contact
 # page is a person Sellbird chose not to target, never "the team".
-INBOX_PAGES = ("/contact", "/contact-us")
-INBOX_PREFERRED = ("owner", "office", "info", "contact", "contactus", "hello",
-                   "team", "service", "sales", "estimates", "quotes",
-                   "inquiries", "enquiries", "admin", "support")
+INBOX_PAGES = ("/contact", "/contact-us", "/contacto")
+# Spanish sites publish hola@, contacto@, oficina@ for the same mailboxes.
+INBOX_PREFERRED = ("owner", "office", "oficina", "info", "contact", "contacto", "contactus",
+                   "hello", "hola", "team", "equipo", "service", "sales", "ventas",
+                   "estimates", "quotes", "inquiries", "enquiries", "admin",
+                   "administracion", "support", "soporte")
 MAX_PROSPECTS_PER_CYCLE = 25
 
 # Hunter domain-searches per heartbeat. The monthly budget itself is shared
