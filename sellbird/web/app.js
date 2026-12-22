@@ -2121,14 +2121,15 @@ async function loadOutbox() {
     '</div>');
 
   // Each group is a panel: a title, its count, one action.
-  const table = (title, rows, cols, action) => {
+  // bulk sits inside the body, so a folded section shows no bulk button (owner 2026-12-22).
+  const table = (title, rows, cols, action, bulk) => {
     if (!rows || !rows.length) return '';
     const total = title === 'Recently sent' ? Math.max(rows.length, Number(data.sent_total) || 0)
       : title === 'Approved and scheduled' ? Math.max(rows.length, Number(data.approved_total) || 0)
       : title === 'Risky' ? Math.max(rows.length, Number(data.risky_total) || 0)
       : rows.length;
     const head = title + ' <span class="h-right"><span class="count">' + total + '</span>' + (action || '') + '</span>';
-    let h = '<div class="table-scroll flat"><table class="nowrap clip"><thead><tr>' +
+    let h = (bulk ? '<div class="desk-bulk">' + bulk + '</div>' : '') + '<div class="table-scroll flat"><table class="nowrap clip"><thead><tr>' +
       cols.map(c => '<th>' + c[0] + '</th>').join('') + '</tr></thead><tbody>';
     const tr = r => '<tr>' + cols.map(c => '<td' + (c[2] ? ' class="muted"' : '') + '>' +
       (c[3] ? c[1](r) : escHtml(String(c[1](r) ?? ''))) + '</td>').join('') + '</tr>';
@@ -2153,7 +2154,7 @@ async function loadOutbox() {
       ['Campaign', r => r.campaign_name, true],
       ['', r => '<button type="button" class="btn btn-secondary btn-sm" onclick="riskyApprove(\'' +
         escHtml(r.prospect_id) + '\')">Approve</button>', false, true],
-    ], '<button type="button" class="btn btn-primary btn-sm" onclick="riskyApproveAll()">Approve all ' +
+    ], '', '<button type="button" class="btn btn-primary btn-sm" onclick="riskyApproveAll()">Approve all ' +
       (Number(data.risky_total) || data.risky.length) + '</button>') +
     table('Recently sent', data.sent, [
       ['To', r => r.to_email], ['Step', r => r.step], ['Subject', r => r.subject],

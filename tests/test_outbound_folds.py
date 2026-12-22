@@ -52,3 +52,15 @@ def test_approve_all_lives_inside_drafts_never_on_its_folded_title():
     head, body = desk.split("fold('ob-drafts',", 1)[1].split("'</span>',", 1)
     assert "outboxApproveAll" not in head
     assert "outboxApproveAll" in body
+
+
+def test_risky_approve_all_lives_inside_risky_never_on_its_folded_title():
+    """Owner 2026-12-22: «el botón Aprobar todos está mal ubicado... cuando está contraída
+    la sección se ve el botón»."""
+    source = APP.read_text(encoding="utf-8")
+    helper = re.search(r"const table = \(title, rows, cols, action, bulk\) => \{.*?\n  \};", source, re.S).group(0)
+    head = re.search(r"const head = .*?;\n", helper).group(0)
+    assert "bulk" not in head and "bulk" in helper.split("let h =", 1)[1].split(";", 1)[0]
+    risky = source.split("table('Risky', data.risky,", 1)[1].split("table('Recently sent'", 1)[0]
+    action, bulk = risky.split("\n    ], ", 1)[1].split(", '<button", 1)
+    assert action.strip() == "''" and "riskyApproveAll()" in bulk
