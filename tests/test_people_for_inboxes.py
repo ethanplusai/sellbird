@@ -362,3 +362,62 @@ async def test_a_lead_target_stops_once_enough_people_were_added(state):
     report = await find_people_for_inboxes(state, scout=FakeScout(people), titles=["Partner"],
                                            dry_run=False, max_added=2)
     assert report["added"] == 2 and report["checked"] == 2 and report["stopped"] == "target_reached"
+
+
+# ── Claude's web search names the people a site doesn't ──
+
+WEB_ANSWER = ('Found them: [{"first_name": "Ana", "last_name": "Ruiz", "title": "Managing Partner",'
+              ' "source_url": "https://news.example/fund"},'
+              ' {"first_name": "Guess", "last_name": "Who", "title": "Partner",'
+              ' "source_url": "https://www.google.com/search?q=x"},'
+              ' {"first_name": "", "last_name": "Paz", "title": "Partner", "source_url": "https://a.example"}]')
+
+
+def _web_scout(monkeypatch, members, answer=WEB_ANSWER):
+    import sellbird.agents.scout as scout_mod
+    from sellbird import claude_runtime
+    scout = _scout(members, resolved="named")
+    scout.brain = SimpleNamespace(provider="claude", transport=None)
+    scout.config.icp.titles = ["Partner"]
+    calls = []
+
+    async def call(prompt, timeout=240.0):
+        calls.append(prompt)
+        return {"is_error": False, "result": answer}
+    monkeypatch.setattr(claude_runtime, "web_search_call", call)
+    monkeypatch.setattr(claude_runtime, "find_claude", lambda env=None: "/bin/claude")
+    monkeypatch.setattr(scout_mod, "_web_people_used", {})
+    return scout, calls
+
+
+@pytest.mark.asyncio
+async def test_a_site_that_names_nobody_gets_its_people_from_the_web_with_their_page(monkeypatch):
+    scout, calls = _web_scout(monkeypatch, members=[])
+    found = await scout._contacts_from_company(
+        "", "example.vc", "Example Ventures", "", titles=["Partner"], inbox_fallback=False)
+    assert [(p.first_name, p.last_name, p.email, p.email_status, p.source_url) for p in found] == \
+        [("Ana", "Ruiz", "ana.ruiz@example.vc", "verified", "https://news.example/fund")]
+    assert len(calls) == 1 and "example.vc" in calls[0] and "Never guess a name" in calls[0]
+
+
+@pytest.mark.asyncio
+async def test_a_site_that_names_its_people_never_asks_the_web(monkeypatch):
+    members = [{"first_name": "Leo", "last_name": "Paz", "title": "Partner"}]
+    scout, calls = _web_scout(monkeypatch, members)
+    found = await scout._contacts_from_company(
+        "", "example.vc", "Example Ventures", "", titles=["Partner"], inbox_fallback=False)
+    assert [p.first_name for p in found] == ["Leo"] and calls == []
+
+
+@pytest.mark.asyncio
+async def test_web_lookups_stop_at_the_daily_cap_and_without_a_claude_brain(monkeypatch):
+    import sellbird.agents.scout as scout_mod
+    scout, calls = _web_scout(monkeypatch, members=[])
+    monkeypatch.setattr(scout_mod, "WEB_PEOPLE_PER_DAY", 1)
+    for _ in range(2):
+        await scout._contacts_from_company("", "example.vc", "Example Ventures", "",
+                                           titles=["Partner"], inbox_fallback=False)
+    assert len(calls) == 1
+    scout.brain = SimpleNamespace(provider="codex", transport=None)
+    monkeypatch.setattr(scout_mod, "_web_people_used", {})
+    assert scout._web_people_available() is False

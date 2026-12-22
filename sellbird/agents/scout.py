@@ -28,9 +28,10 @@ Hardening notes:
 import asyncio
 import json
 import logging
+import os
 import random
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from urllib.parse import parse_qs, quote_plus, urlparse
 
 import httpx
@@ -88,6 +89,11 @@ MAX_CONTACTS_PER_COMPANY = 2
 # source. Otherwise first.last@, and verification decides. (first@ also
 # collides as a company grows: two Johns.)
 SMALL_COMPANY_MAX = 20
+# Companies a day whose decision makers may be looked up with Claude's web
+# search when their own site names nobody. Each lookup is one Claude call
+# (about $0.10-0.20 of the brain's quota).
+WEB_PEOPLE_PER_DAY = int(os.environ.get("SELLBIRD_WEB_PEOPLE_PER_DAY", "25") or 0)
+_web_people_used: dict[str, int] = {}
 LOCAL_BUSINESS_SOURCES = ("discover:osm", "discover:dataforseo_listings")
 
 # Company-inbox fallback: pages that publish a general address, and the
@@ -1644,6 +1650,73 @@ Respond ONLY with the JSON array."""
         members.sort(key=lambda m: -m["rank"])
         return members
 
+    def _web_people_available(self) -> bool:
+        """Claude's web search can look people up: the brain is the Claude CLI
+        and today's lookups are not used up."""
+        from sellbird import claude_runtime
+        brain = getattr(self, "brain", None)
+        if brain is None or getattr(brain, "provider", "") != "claude" \
+                or getattr(brain, "transport", None) is not None:
+            return False
+        if _web_people_used.get(date.today().isoformat(), 0) >= WEB_PEOPLE_PER_DAY:
+            return False
+        try:
+            return bool(claude_runtime.find_claude())
+        except claude_runtime.ClaudeRuntimeError:
+            return False
+
+    async def _people_via_web_search(self, domain: str, company_name: str,
+                                     titles: list[str] | None = None) -> list[dict]:
+        """Decision makers named on public pages (team, news, LinkedIn, press),
+        found by Claude's web search, for a company whose own site names
+        nobody. Each comes with the page that named them; their address is
+        then found and verified like anyone else's."""
+        from sellbird import claude_runtime
+        if not self._web_people_available():
+            return []
+        today = date.today().isoformat()
+        _web_people_used[today] = _web_people_used.get(today, 0) + 1
+        wanted = ", ".join(titles or self.config.icp.titles or []) or "founder, CEO, managing partner"
+        prompt = (
+            f"Who leads the organisation {company_name or domain} (website {domain})? "
+            f"I want the people with these roles: {wanted}.\n"
+            "Use web search (at most 2 searches). Include only people named on a page "
+            "you actually saw (its team page, a news article, a LinkedIn profile, an "
+            "interview) who work there now. Never guess a name.\n"
+            "Answer with ONLY a JSON array of at most 3 objects: "
+            '[{"first_name": "...", "last_name": "...", "title": "...", '
+            '"source_url": "https://... (the page that named them, never a search URL)"}]')
+        try:
+            data = await claude_runtime.web_search_call(prompt, timeout=180)
+        except Exception as e:
+            logger.debug(f"Web people search failed for {domain}: {e}")
+            return []
+        if data.get("is_error"):
+            return []
+        return self._parse_web_people(str(data.get("result") or ""))
+
+    @staticmethod
+    def _parse_web_people(text: str) -> list[dict]:
+        start, end = text.find("["), text.rfind("]")
+        try:
+            items = json.loads(text[start:end + 1]) if 0 <= start < end else []
+        except ValueError:
+            return []
+        people = []
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict):
+                continue
+            first = str(item.get("first_name") or "").strip()[:40]
+            last = str(item.get("last_name") or "").strip()[:60]
+            source = str(item.get("source_url") or "")
+            if not first or not last or not source.startswith(("http://", "https://")) \
+                    or re.search(r"^https?://(www\.)?(google|bing|duckduckgo)\.[a-z.]+/search", source):
+                continue
+            people.append({"first_name": first, "last_name": last,
+                           "title": str(item.get("title") or "").strip()[:80],
+                           "evidence_url": source, "rank": 1})
+        return people[:3]
+
     async def _contacts_from_company(
         self,
         company_id: str,
@@ -1667,6 +1740,11 @@ Respond ONLY with the JSON array."""
         except Exception as e:
             logger.debug(f"Team scrape failed for {domain}: {e}")
             return []
+        # Nobody named on its own site (no team page, or a bot wall): ask the
+        # web who leads it.
+        if not any(m.get("first_name") and m.get("last_name") for m in team_members):
+            team_members = team_members + await self._people_via_web_search(
+                domain, company_name, titles)
 
         contacts: list[Prospect] = []
         named_on_site = False
