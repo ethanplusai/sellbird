@@ -881,3 +881,19 @@ def test_app_js_only_talks_to_the_api_through_authfetch():
     assert "localStorage.setItem('sellbird-dashboard" not in app
     html = (WEB / "index.html").read_text(encoding="utf-8")
     assert "downloadCsv('/api/export/prospects.csv'" in html
+
+
+SEARCH_KEYS = ("TINYFISH_API_KEY", "SERPER_API_KEY", "SCAVIO_API_KEY",
+               "DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD")
+
+
+def test_set_up_saves_every_discovery_key_and_shows_only_that_it_is_set(authed, env):
+    # owner, 2026-12-21: «Me gustaría tener configuradas las ocho en TibiLeads»: the seven search
+    # providers' keys are pasted in Set up, like the verifiers', and never read back
+    r = authed.post("/api/settings/env", json={k: f"value-{i}" for i, k in enumerate(SEARCH_KEYS)})
+    assert r.status_code == 200 and r.json()["success"]
+    text = dash.ENV_FILE.read_text()
+    assert all(f"{k}=value-{i}" in text for i, k in enumerate(SEARCH_KEYS))
+    got = authed.get("/api/settings").json()
+    assert all(got[f"{k.lower()}_set"] is True for k in SEARCH_KEYS)
+    assert not any(f"value-{i}" in str(got) for i in range(len(SEARCH_KEYS)))

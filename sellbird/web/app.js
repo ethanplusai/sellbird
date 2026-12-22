@@ -1717,6 +1717,10 @@ async function loadSettings() {
   tag('reoon-status', data.reoon_api_key_set, 'set');
   tag('zerobounce-status', data.zerobounce_api_key_set, 'set');
   tag('hunter-status', data.hunter_api_key_set, 'set');
+  tag('tinyfish-status', data.tinyfish_api_key_set, 'set');
+  tag('serper-status', data.serper_api_key_set, 'set');
+  tag('scavio-status', data.scavio_api_key_set, 'set');
+  tag('dataforseo-status', data.dataforseo_login_set && data.dataforseo_password_set, 'set');
 }
 
 function saveGmail() {
@@ -1763,6 +1767,19 @@ function saveVerifiers() {
   if (h) payload.HUNTER_API_KEY = h;
   if (!Object.keys(payload).length) { showToast('Enter at least one key first.', 'error'); return; }
   saveEnv(payload, 'Verification keys saved.').then(loadSettings);
+}
+
+// Secrets are only sent when typed: an empty box keeps the saved one.
+function saveDiscovery() {
+  const fields = {TINYFISH_API_KEY: 'tinyfish-key', SERPER_API_KEY: 'serper-key', SCAVIO_API_KEY: 'scavio-key',
+                  DATAFORSEO_LOGIN: 'dataforseo-login', DATAFORSEO_PASSWORD: 'dataforseo-password'};
+  const payload = {};
+  for (const [key, id] of Object.entries(fields)) {
+    const v = document.getElementById(id).value.trim();
+    if (v) payload[key] = v;
+  }
+  if (!Object.keys(payload).length) { showToast('Enter at least one key first.', 'error'); return; }
+  saveEnv(payload, 'Search keys saved.').then(loadSettings);
 }
 
 async function saveEnv(payload, okMsg) {

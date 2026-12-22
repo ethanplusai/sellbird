@@ -623,6 +623,29 @@
     </div>
   </div>
 
+  <div class="subhead">Finding companies <span class="hint">OpenStreetMap is free and always on</span></div>
+  <div class="card">
+    <div class="settings-row">
+      <div>
+        <h3>Search providers</h3>
+        <p class="desc">OpenStreetMap only finds businesses with premises on the map. To find funds, startups or any company on the web, add one or more of these keys.</p>
+      </div>
+      <div class="fields">
+        <div class="form-group"><label class="form-label" for="tinyfish-key">TinyFish API key <span id="tinyfish-status" class="email-tag"></span></label>
+          <input type="password" class="form-input" id="tinyfish-key" placeholder="Free, no card: agent.tinyfish.ai/api-keys" autocomplete="off"></div>
+        <div class="form-group"><label class="form-label" for="serper-key">Serper API key <span id="serper-status" class="email-tag"></span></label>
+          <input type="password" class="form-input" id="serper-key" placeholder="2,500 free searches: serper.dev" autocomplete="off"></div>
+        <div class="form-group"><label class="form-label" for="scavio-key">Scavio API key <span id="scavio-status" class="email-tag"></span></label>
+          <input type="password" class="form-input" id="scavio-key" placeholder="50 free credits, Google Maps and Search: scavio.dev" autocomplete="off"></div>
+        <div class="form-group"><label class="form-label" for="dataforseo-login">DataForSEO login <span id="dataforseo-status" class="email-tag"></span></label>
+          <input type="text" class="form-input" id="dataforseo-login" placeholder="Listings, SERP and Maps: app.dataforseo.com" autocomplete="off"></div>
+        <div class="form-group"><label class="form-label" for="dataforseo-password">DataForSEO API password</label>
+          <input type="password" class="form-input" id="dataforseo-password" placeholder="$1 free credit; $50 minimum deposit to go live" autocomplete="off"></div>
+        <button class="btn btn-primary btn-sm" onclick="saveDiscovery()">Save search keys</button>
+      </div>
+    </div>
+  </div>
+
   <div class="subhead">Optional</div>
   <div class="card">
     <div class="settings-row">

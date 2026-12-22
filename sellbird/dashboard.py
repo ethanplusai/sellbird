@@ -617,6 +617,11 @@ def _current_provider() -> str:
         return "instantly"
 
 
+# The search providers' keys (`sellbird discover --providers`), pasted in Set up like the verifiers'.
+DISCOVERY_KEYS = ("TINYFISH_API_KEY", "SERPER_API_KEY", "SCAVIO_API_KEY",
+                  "DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD")
+
+
 @app.get("/api/settings")
 async def get_settings():
     """Get current settings — presence flags only for secrets, never raw values."""
@@ -628,7 +633,7 @@ async def get_settings():
         "SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD",
         "IMAP_HOST", "IMAP_PORT", "IMAP_USERNAME", "IMAP_PASSWORD",
         "M365_CLIENT_ID", "M365_TENANT_ID",
-        "REOON_API_KEY", "ZEROBOUNCE_API_KEY", "HUNTER_API_KEY",
+        "REOON_API_KEY", "ZEROBOUNCE_API_KEY", "HUNTER_API_KEY", *DISCOVERY_KEYS,
     ]
     for key in all_keys:
         if key not in env_vars:
@@ -668,6 +673,7 @@ async def get_settings():
         "reoon_api_key_set": is_set("REOON_API_KEY"),
         "zerobounce_api_key_set": is_set("ZEROBOUNCE_API_KEY"),
         "hunter_api_key_set": is_set("HUNTER_API_KEY"),
+        **{f"{k.lower()}_set": is_set(k) for k in DISCOVERY_KEYS},
     }
 
 
@@ -688,7 +694,7 @@ async def save_env_settings(request: Request):
                      "SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD",
                      "IMAP_HOST", "IMAP_PORT", "IMAP_USERNAME", "IMAP_PASSWORD",
                      "M365_CLIENT_ID", "M365_TENANT_ID",
-                     "REOON_API_KEY", "ZEROBOUNCE_API_KEY", "HUNTER_API_KEY"]:
+                     "REOON_API_KEY", "ZEROBOUNCE_API_KEY", "HUNTER_API_KEY", *DISCOVERY_KEYS]:
             if key in data and data[key] is not None:
                 value = data[key]
                 if isinstance(value, bool) or not isinstance(value, (str, int, float)):
