@@ -26,7 +26,8 @@ from sellbird.email_style import style_problems, tidy
 from sellbird.humanize import humanize, humanizer_enabled
 from sellbird.integrations.instantly import InstantlyClient
 from sellbird.integrations.mail_provider import (
-    NATIVE_PROVIDERS, bounce_is_domain_wide, get_mail_provider, strip_quoted_reply,
+    NATIVE_PROVIDERS, bounce_is_domain_wide, get_mail_provider, send_was_refused,
+    strip_quoted_reply,
 )
 from sellbird.models.conversation import Conversation, Message
 from sellbird.send_window import recipient_zone
@@ -1364,6 +1365,9 @@ class Handler:
     async def _handle_bounce(self, msg):
         """A bounce is a data bug AND a reputation threat. Fix both."""
         outbox_item = await self.state.find_outbox_by_message_id(msg.in_reply_to)
+        if send_was_refused(msg.body):
+            await self._handle_send_refused(outbox_item)
+            return
         prospect = None
         if outbox_item:
             prospect = await self.state.get_prospect(outbox_item["prospect_id"])
@@ -1409,6 +1413,28 @@ class Handler:
             )
             await self.state.set_setting(KILL_SWITCH_KEY, reason)
             logger.error(f"Handler: KILL SWITCH ENGAGED — {reason}")
+
+    async def _handle_send_refused(self, outbox_item: dict | None):
+        """Our own mail service refused to send (spam filter or sending
+        limit). The recipient is fine and the email never left: put it back
+        in the queue, and pause sending, since more attempts now only make
+        the mailbox's standing worse."""
+        if outbox_item:
+            await self.state.update_outbox_item(
+                outbox_item["id"], status="approved", sent_at=None,
+                message_id="", error="",
+            )
+        to = outbox_item["to_email"] if outbox_item else "an email"
+        reason = (
+            "your mail service refused to send (sending limit or spam filter); "
+            "wait 24 hours, check your mail admin's alerts, then resume"
+        )
+        await self.state.set_setting(KILL_SWITCH_KEY, reason)
+        await self.state.log_action(
+            action_type="send_refused", agent="handler", details={"prospect": to},
+        )
+        logger.error(f"Handler: SEND REFUSED for {to}; put back in the queue. "
+                     f"Sending paused: {reason}.")
 
     async def _block_bounced_domain(self, email: str):
         """The bounce said the whole domain is unreachable, so everyone there

@@ -210,6 +210,23 @@ def bounce_is_domain_wide(body: str) -> bool:
     return bool(DOMAIN_WIDE_BOUNCE.search(body or ""))
 
 
+# Notices from the sender's own mail service that it refused to send: Gmail's
+# outbound spam filter ("Message rejected", its help article 69585), Gmail's
+# sending limit, and Microsoft 365's daily recipient limit (5.1.90). They come
+# as bounces but say nothing about the recipient, whose address is fine.
+SEND_REFUSED = re.compile(
+    r"support\.google\.com/mail/answer/69585"
+    r"|you have reached a limit for sending mail"
+    r"|5\.1\.90\b",
+    re.IGNORECASE,
+)
+
+
+def send_was_refused(body: str) -> bool:
+    """Whether a bounce says our own mail service refused to send it."""
+    return bool(SEND_REFUSED.search(body or ""))
+
+
 class MailProvider(ABC):
     """A mailbox Sellbird can send from and read replies out of."""
 
