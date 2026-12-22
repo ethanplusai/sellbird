@@ -55,6 +55,35 @@ REPLIES_INBOUND_TODAY = [LEAD_RULES_HELD, LEAD_RULES_MODE,
     "found 96 people, wrote 271 emails and sent 88 emails you approved in the last day. 161 emails are waiting for your OK.",
 ]
 
+# The Settings area (Set up, Sending and keys, Find businesses), as the browser draws it.
+SETTINGS = [
+    "Set up", "Everything Sellbird works from and sends through. Change it here, or ask your coding agent.",
+    "Get started", "Sending", "Finding people", "Inbound", "Your agent", "Account", "Everything Sellbird does",
+    "Inboxes", "Domains and email records", "Sending mode and keys", "Your company", "Signals", "Find businesses",
+    "Leads from your forms", "Brand mentions", "Texting and consent", "Connect and permissions",
+    "Approve or send an email, a reply or a text", "Those stay your clicks, here.", "Events and webhooks",
+    "Add a key for checking addresses", "Tell Sellbird about your company", "Warm up your mailbox",
+    "Optional. For JavaScript-rendered website crawling during training.",
+    "2 to finish", "1 to confirm", "3 to go", "7 of 12 parts of the suite on", "What Claude can't do",
+    "Connect Claude, what it may do, everything it did, and the switch that cuts it off",
+    "Sending and keys", "Email provider", "Email verification", "Finding companies", "Verifiers", "Search providers",
+    "Credentials are stored locally in", "Serper API key", "TinyFish API key", "Scavio API key", "DataForSEO login",
+    "Save search keys", "Save verification keys", "Save Gmail", "Show", "Test", "not set", "authorized",
+    "2,500 free searches: serper.dev", "Saved. Enter a new value to change it.", "Enter your Instantly API key",
+    "Sending mode: Autopilot", "Turn on autopilot", "Couldn’t read the sending mode.",
+    "Counted as yours: example.com; your booking page https://example.com/book. Add others under",
+    "Source", "Run", "Look for", "Cities", "Results per query", "Search depth", "Spend cap ($)", "Estimate cost",
+    "Estimate first", "Stop", "Running…", "Over cap", "Run, free", "Run, spend up to $0.05", "ready", "needs a key",
+    "Cost", "Free", "Setup", "get a key", "3 queries · cap is $1.00", "SERPER_API_KEY in .env ·",
+    "Discovery started: 3 queries.", "Stopped early: out of budget",
+    "Fast Google search with rank positions. The easiest one to try: 2,500 free queries, no credit card, one API key.",
+    "2,500 queries free, no card required", "free with a key, no card: 30 searches a minute, 500 an hour",
+    "From your ICP, or override: Denver, CO; Boulder, CO",
+]
+# Provider names, env var names and examples are never translated.
+SETTINGS_KEPT = ["Serper", "TinyFish", "DataForSEO", "OpenStreetMap", "SERPER_API_KEY", "smtp.example.com"]
+
+
 # Labels that sit in a button, tab, chip or badge: Spanish may not grow much past the English.
 SHORT = [
     "Stopped", "Today", "Outbound", "Inbound", "People", "Calendar", "Numbers", "Set up",
@@ -136,3 +165,35 @@ def test_every_pattern_is_anchored_so_it_never_rewrites_part_of_a_sentence():
     src = (WEB / "i18n-es.js").read_text(encoding="utf-8")
     for pat in re.findall(r"\[/(.+?)/,", src):
         assert pat.startswith("^") and pat.endswith("$"), pat
+
+
+def test_every_settings_text_has_spanish():
+    got = _tr("es", SETTINGS)
+    missing = [en for en, es in got.items() if es == en]
+    assert not missing, missing
+
+
+def test_text_laid_out_over_several_lines_still_matches():
+    html = (WEB / "index.html").read_text(encoding="utf-8")
+    raw = re.search(r"Find businesses matching your ICP\..*?button\.", html, re.S).group(0)
+    assert "\n" in raw                      # index.html lays it out over several lines
+    assert _tr("es", [raw])[raw].startswith("Encuentra empresas")
+
+
+def test_settings_names_and_numbers_survive_the_translation():
+    got = _tr("es", SETTINGS_KEPT + ["Run, spend up to $0.05", "3 queries · cap is $1.00", "SERPER_API_KEY in .env ·",
+                                    "Counted as yours: example.com; your booking page https://example.com/book. Add others under"])
+    assert all(got[k] == k for k in SETTINGS_KEPT)
+    assert got["Run, spend up to $0.05"] == "Ejecutar, gastar hasta $0.05"
+    assert got["3 queries · cap is $1.00"] == "3 búsquedas · tope de $1.00"
+    assert got["SERPER_API_KEY in .env ·"] == "SERPER_API_KEY en .env ·"
+    assert "https://example.com/book" in got["Counted as yours: example.com; your booking page https://example.com/book. Add others under"]
+
+
+def test_settings_short_labels_stay_short():
+    short = ["Show", "Test", "Stop", "Save Gmail", "Save SMTP", "Save Instantly", "Save LinkedIn", "Save Cloudflare",
+             "Estimate cost", "Estimate first", "Run, free", "Over cap", "ready", "needs a key", "not set", "authorized",
+             "Recommended", "Optional", "Legacy", "Turn on autopilot", "Turn off autopilot"]
+    got = _tr("es", short)
+    long = {en: es for en, es in got.items() if len(es) > len(en) * 1.5 + 8}
+    assert not long, long

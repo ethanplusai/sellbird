@@ -35,11 +35,13 @@
     if (!d || typeof text !== 'string') return text;
     const core = text.trim();
     if (!core) return text;
-    let out = Object.prototype.hasOwnProperty.call(d.exact, core) ? d.exact[core] : undefined;
+    // Text laid out over several lines in the HTML matches as one line.
+    const key = core.replace(/\s+/g, ' ');
+    let out = Object.prototype.hasOwnProperty.call(d.exact, key) ? d.exact[key] : undefined;
     if (out === undefined) {
-      for (const [re, rep] of d.patterns) if (re.test(core)) { out = core.replace(re, rep); break; }
+      for (const [re, rep] of d.patterns) if (re.test(key)) { out = key.replace(re, rep); break; }
     }
-    return out === undefined ? text : text.replace(core, out);
+    return out === undefined ? text : text.replace(core, () => out);
   }
 
   function skipped(el) {
