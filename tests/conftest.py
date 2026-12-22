@@ -25,6 +25,8 @@ FAKE_HELP = "\n".join(f"  {flag} <value>   test" for flag in claude_runtime.REQU
 def pytest_configure(config):
     config.addinivalue_line(
         "markers", "real_claude_cli: runs the installed Claude CLI (no stand-in)")
+    config.addinivalue_line(
+        "markers", "sent_copy: runs the real copy-to-Sent step (the test fakes imaplib)")
 
 
 @pytest.fixture(autouse=True)
@@ -67,3 +69,15 @@ def _no_home_seeding(monkeypatch):
     import sellbird.home
 
     monkeypatch.setattr(sellbird.home, "seed_home", lambda home, source: [])
+
+
+# An SMTP send also copies the message to the Sent folder over IMAP. Tests
+# never reach a real IMAP server, so the copy is a no-op unless a test marks
+# itself sent_copy and fakes imaplib itself.
+@pytest.fixture(autouse=True)
+def _no_sent_copy(request, monkeypatch):
+    if request.node.get_closest_marker("sent_copy"):
+        return
+    from sellbird.integrations import smtp_mail
+
+    monkeypatch.setattr(smtp_mail.SmtpImapProvider, "_append_to_sent", lambda self, raw: None)

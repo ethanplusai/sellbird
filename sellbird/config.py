@@ -270,6 +270,12 @@ class EmailChannelConfig(BaseModel):
     # mailboxes. Off by default — catch-alls accept everything, so a bad
     # guess still bounces.
     send_to_risky: bool = False
+    # When True, also email a company's own published inbox (an info@ or
+    # office@ printed on its website) when no verifier could check it, for
+    # running without verifier credits. Off by default: published
+    # addresses go stale, and every bounce counts toward max_bounce_rate.
+    # Pattern-guessed addresses are never sent, whatever this says.
+    send_to_unchecked_inbox: bool = False
     # Don't write for prospects scored below this (0-100, Scout's fit
     # score). 0, the default, writes for everyone with a deliverable
     # address, as before. Raising it keeps Claude calls (and sends) for the
@@ -289,6 +295,10 @@ class EmailChannelConfig(BaseModel):
     # Kill switch: pause all sending when bounces exceed this fraction of
     # sent mail (measured over the trailing sends). 0 disables the switch.
     max_bounce_rate: float = 0.05
+    # SMTP only: after each send, put a copy in the mailbox's Sent folder over
+    # IMAP, so sent mail shows in webmail and on your phone. Skipped for
+    # Gmail and Microsoft servers, which already keep their own copy.
+    save_to_sent: bool = True
     # false = a campaign stages only its first email. Follow-ups (steps 2 and
     # 3) are not prepared, so none can go out to someone who never answered;
     # a reply is still read and answered as usual. Gmail/Microsoft/SMTP only.

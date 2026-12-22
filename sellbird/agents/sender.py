@@ -23,7 +23,10 @@ from sellbird.config import (
     compliance_of, live_do_not_contact, operator_timezone, send_window_of,
 )
 from sellbird import extensions
-from sellbird.gate import autopilot_review, do_not_contact_match, pre_send_check
+from sellbird.gate import (
+    autopilot_review, do_not_contact_match, email_sendable, pre_send_check,
+    unchecked_inbox_of,
+)
 from sellbird.send_hooks import NO_HEADERS_HOLD, SendCheck, SendHookError, extra_headers, first_verdict
 from sellbird.send_window import in_window, next_send_time, recipient_country, recipient_zone
 from sellbird.integrations.instantly import InstantlyClient
@@ -426,10 +429,7 @@ class Sender:
 
         # 3. Add leads — validated, deduped, never-contacted, deliverable-only
         allow_risky = getattr(self.config.channels.email, "send_to_risky", False)
-        sendable_email = (
-            SENDABLE_EMAIL_STATUSES_WITH_RISKY if allow_risky
-            else SENDABLE_EMAIL_STATUSES
-        )
+        unchecked_inbox = unchecked_inbox_of(self.config)
         prospects = []
         seen_emails: set[str] = set()
         skipped_unverified = 0
@@ -456,7 +456,7 @@ class Sender:
                 continue
             # Deliverability gate: never send to unverified/guessed addresses —
             # bounces are the fastest way to torch a sending domain.
-            if (prospect.email_status or "guess") not in sendable_email:
+            if not email_sendable(prospect, allow_risky, unchecked_inbox):
                 skipped_unverified += 1
                 logger.debug(
                     f"Sender: Skipping {email} (email_status "
@@ -654,10 +654,7 @@ class Sender:
         )
         initial_status = "pending_review" if require_approval else "approved"
         allow_risky = getattr(self.config.channels.email, "send_to_risky", False)
-        sendable_email = (
-            SENDABLE_EMAIL_STATUSES_WITH_RISKY if allow_risky
-            else SENDABLE_EMAIL_STATUSES
-        )
+        unchecked_inbox = unchecked_inbox_of(self.config)
 
         staged = 0
         skipped = 0
@@ -677,7 +674,7 @@ class Sender:
                 continue
             if await self.state.is_suppressed(email):  # never staged
                 continue
-            if (prospect.email_status or "guess") not in sendable_email:
+            if not email_sendable(prospect, allow_risky, unchecked_inbox):
                 skipped += 1
                 continue
             if await self.state.colleague_who_replied(prospect.id):
@@ -850,6 +847,7 @@ class Sender:
         gate = pre_send_check(
             item["to_email"], item["subject"], self._outgoing_body(item),
             prospect=prospect, allow_risky=allow_risky, kind=item["kind"],
+            unchecked_inbox=unchecked_inbox_of(self.config),
             postal_address=compliance_of(self.config).postal_address,
             do_not_contact=live_do_not_contact(self.config),
         )

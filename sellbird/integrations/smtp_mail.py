@@ -11,6 +11,12 @@ a Google Workspace account with an app password, or self-hosted mail.
 
 Sends as the configured persona (name + email). IMAP polling fetches
 UNSEEN inbox messages and marks them seen after retrieval.
+
+SMTP itself keeps no copy of what it sends, so after each send Sellbird
+appends one to the mailbox's Sent folder over IMAP (the folder flagged
+\\Sent, else one with a usual Sent name). Best effort: a failed copy is
+logged and never fails the send. Gmail and Microsoft servers save their own
+copy, so they're skipped; channels.email.save_to_sent: false turns it off.
 """
 
 import asyncio
@@ -18,6 +24,8 @@ import email
 import email.policy
 import imaplib
 import logging
+import re
+import time
 from dataclasses import asdict, dataclass, field
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid, parseaddr
@@ -48,6 +56,37 @@ _DEFINITE_SMTP_ERRORS = (
     aiosmtplib.SMTPNotSupported, aiosmtplib.SMTPRecipientsRefused,
     aiosmtplib.SMTPSenderRefused, aiosmtplib.SMTPDataError,
 )
+
+# These servers already file a copy of everything sent through them, so
+# appending another would show every email twice.
+_SELF_SAVING_HOSTS = ("gmail.com", "googlemail.com", "office365.com", "outlook.com")
+# Tried in order when no folder carries the \Sent special-use flag.
+_SENT_NAMES = ("Sent", "INBOX.Sent", "Sent Items", "INBOX.Sent Items",
+               "Sent Messages", "INBOX.Sent Messages")
+_LIST_LINE = re.compile(r'^\((?P<flags>[^)]*)\) (?:"[^"]*"|NIL) (?P<name>.+)$')
+
+
+def _sent_folder(list_lines) -> str:
+    """The Sent folder from an IMAP LIST reply, or "" if there isn't one."""
+    names, flagged = [], ""
+    for raw in list_lines or []:
+        line = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else str(raw)
+        m = _LIST_LINE.match(line.strip())
+        if not m:
+            continue
+        name = m.group("name").strip()
+        if name.startswith('"') and name.endswith('"'):
+            name = name[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+        names.append(name)
+        if "\\sent" in m.group("flags").lower() and not flagged:
+            flagged = name
+    if flagged:
+        return flagged
+    lowered = {n.lower(): n for n in names}
+    for candidate in _SENT_NAMES:
+        if candidate.lower() in lowered:
+            return lowered[candidate.lower()]
+    return ""
 
 
 @dataclass
@@ -138,7 +177,42 @@ class SmtpImapProvider(MailProvider):
             logger.error(f"SMTP send failed to {to_email}: {e}")
             return SendResult(ok=False, error=str(e)[:300],
                               uncertain=not isinstance(e, _DEFINITE_SMTP_ERRORS))
+        if self._should_save_to_sent():
+            loop = asyncio.get_event_loop()
+            try:
+                await loop.run_in_executor(None, self._append_to_sent, msg.as_bytes())
+            except Exception as e:  # the email went out; only the copy failed
+                logger.warning(f"Sent, but couldn't save a copy to the Sent folder: {e}")
         return SendResult(ok=True, message_id=message_id, thread_ref=message_id)
+
+    def _should_save_to_sent(self) -> bool:
+        email_cfg = getattr(getattr(self.config, "channels", None), "email", None)
+        if not getattr(email_cfg, "save_to_sent", True):
+            return False
+        if not (self.imap_host and self.imap_user and self.imap_pass):
+            return False
+        host = self.smtp_host.lower().rstrip(".")
+        return not any(host == h or host.endswith("." + h) for h in _SELF_SAVING_HOSTS)
+
+    def _append_to_sent(self, raw: bytes) -> None:
+        conn = imaplib.IMAP4_SSL(self.imap_host, self.imap_port, timeout=30)
+        try:
+            conn.login(self.imap_user, self.imap_pass)
+            status, lines = conn.list()
+            folder = _sent_folder(lines) if status == "OK" else ""
+            if not folder:
+                logger.warning("No Sent folder found on the IMAP server; copy not saved.")
+                return
+            quoted = '"' + folder.replace("\\", "\\\\").replace('"', '\\"') + '"'
+            status, data = conn.append(quoted, "(\\Seen)",
+                                       imaplib.Time2Internaldate(time.time()), raw)
+            if status != "OK":
+                logger.warning(f"Saving a copy to {folder} failed: {data}")
+        finally:
+            try:
+                conn.logout()
+            except Exception:
+                pass
 
     async def get_replies(self, limit: int = 50) -> list[InboundMessage]:
         loop = asyncio.get_event_loop()

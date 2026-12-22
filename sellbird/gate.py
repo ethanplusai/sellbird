@@ -38,6 +38,27 @@ URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
 DELIVERABLE_STATUSES = {"verified", "risky"}
 
 
+def email_sendable(prospect, allow_risky: bool = False,
+                   unchecked_inbox: bool = False) -> bool:
+    """Whether a cold email may go to this prospect's address.
+
+    Verified always; catch-all ("risky") with send_to_risky; and, with
+    send_to_unchecked_inbox, a company's own published inbox that no
+    verifier could check. A guessed or invalid address never.
+    """
+    status = getattr(prospect, "email_status", "") or "guess"
+    if status == "verified" or (allow_risky and status == "risky"):
+        return True
+    return (unchecked_inbox and status == "guess"
+            and bool(getattr(prospect, "is_company_inbox", False)))
+
+
+def unchecked_inbox_of(config) -> bool:
+    """channels.email.send_to_unchecked_inbox, False when unset."""
+    email = getattr(getattr(config, "channels", None), "email", None)
+    return bool(getattr(email, "send_to_unchecked_inbox", False))
+
+
 @dataclass
 class GateResult:
     ok: bool
@@ -176,6 +197,7 @@ def pre_send_check(
     kind: str = "sequence",
     postal_address: str = "",
     do_not_contact=(),
+    unchecked_inbox: bool = False,
 ) -> GateResult:
     """Run every deterministic check. Returns ok=False with reasons on any hit.
 
@@ -199,9 +221,8 @@ def pre_send_check(
     if prospect is not None:
         if (prospect.email or "").strip().lower() != to_email:
             reasons.append("recipient does not match the prospect record")
-        allowed = DELIVERABLE_STATUSES if allow_risky else {"verified"}
         # Replies go back to someone who emailed US — deliverability proven.
-        if kind == "sequence" and (prospect.email_status or "guess") not in allowed:
+        if kind == "sequence" and not email_sendable(prospect, allow_risky, unchecked_inbox):
             reasons.append(
                 f"email_status '{prospect.email_status or 'guess'}' is not deliverable"
             )

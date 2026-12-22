@@ -23,6 +23,7 @@ from sellbird.email_style import (
 from sellbird.humanize import humanize, humanizer_enabled
 from sellbird.integrations.mail_provider import NATIVE_PROVIDERS
 from sellbird.models.campaign import Campaign, EmailStep
+from sellbird.gate import email_sendable, unchecked_inbox_of
 from sellbird.state import WRITABLE_EMAIL_STATUSES, StateManager
 from sellbird.sending_mode import sync_sending_mode
 from sellbird.site_facts import site_facts
@@ -226,7 +227,8 @@ class Writer:
         # sending reputation) on mail that will bounce.
         prospects_with_email = [
             p for p in new_prospects
-            if p.email and (p.email_status or "guess") in WRITABLE_EMAIL_STATUSES
+            if p.email and ((p.email_status or "guess") in WRITABLE_EMAIL_STATUSES
+                            or email_sendable(p, unchecked_inbox=unchecked_inbox_of(self.config)))
         ]
         # Someone at their company already replied: no cold email to write.
         prospects_with_email = [

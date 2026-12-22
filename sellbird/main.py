@@ -10,6 +10,7 @@ import pytz
 
 from sellbird.brain import Brain
 from sellbird.extensions import run_tick_steps
+from sellbird.gate import unchecked_inbox_of
 from sellbird.sending_mode import sync_sending_mode
 from sellbird.config import (
     ConfigError, load_config, load_env, SellbirdConfig, legacy_sending_held, sending_notice,
@@ -170,7 +171,7 @@ async def decide_next_action(
     stayed open, and one waiting on the prospect can stay open for weeks.
     """
     if summary is None:
-        summary = await state.get_state_summary()
+        summary = await state.get_state_summary(unchecked_inbox_of(config))
 
     # Only prospects the Writer can draft for trigger writing: one with a
     # guessed email stays 'new' for good, and counting it starved Scout.
@@ -215,22 +216,31 @@ async def _run_agents(tasks: list) -> dict:
         return {}
     if len(tasks) > 1:
         logger.info(f"Running {len(tasks)} agents in parallel: {[t[0] for t in tasks]}")
+    # Each agent is its own task so one that runs past the bound is cut off
+    # alone: agents that already finished keep their outcome. (A slow writer
+    # used to erase a finished handle_replies, holding every send.)
+    running = [(name, asyncio.ensure_future(coro)) for name, coro in tasks]
     try:
-        results = await asyncio.wait_for(
-            asyncio.gather(*[t[1] for t in tasks], return_exceptions=True),
-            timeout=CYCLE_TIMEOUT_SECONDS,
-        )
-    except asyncio.TimeoutError:
+        _, pending = await asyncio.wait([t for _, t in running],
+                                        timeout=CYCLE_TIMEOUT_SECONDS)
+    except asyncio.CancelledError:
+        for _, t in running:
+            t.cancel()
+        raise
+    if pending:
         logger.error(
             f"Cycle timed out after {CYCLE_TIMEOUT_SECONDS}s with "
-            f"{[t[0] for t in tasks]} still running — cancelled, "
+            f"{[n for n, t in running if t in pending]} still running — cancelled, "
             "moving on to the next heartbeat instead of hanging forever."
         )
-        results = []
+        for t in pending:
+            t.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
     outcomes = {}
-    for (name, _), result in zip(tasks, results):
-        if isinstance(result, asyncio.CancelledError):
-            raise result
+    for name, t in running:
+        if t in pending or t.cancelled():
+            continue  # cut off by the bound: no outcome
+        result = t.exception() or t.result()
         if isinstance(result, Exception):
             logger.error(f"Agent {name} failed: {result}", exc_info=result)
         outcomes[name] = result
@@ -401,7 +411,7 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
                 action = "quiet_hours_send"
             else:
                 logger.info("Checking pipeline state...")
-                summary = await state.get_state_summary()
+                summary = await state.get_state_summary(unchecked_inbox_of(config))
                 action = await decide_next_action(brain, state, config, summary=summary)
 
             # 5. Execute — run independent agents in parallel where possible
