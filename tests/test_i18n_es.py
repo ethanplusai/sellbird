@@ -218,3 +218,11 @@ def test_approving_one_campaign_reads_in_spanish():
     assert got[ask].startswith("¿Aprobar 40 primeros correos de «TibiOS · Consultoras IT»? Se enviarán")
     assert got["Approved 40 first emails"] == "Aprobados 40 primeros correos"
     assert got["Approved 1 first email"] == "Aprobado 1 primer correo"
+
+
+def test_the_offer_to_resume_after_approving_reads_in_spanish():
+    ask = "Sending is paused, so these emails wait. Resume sending now so they go out?"
+    got = _tr("es", [ask, "Sending resumed."])
+    assert got[ask] == ("Los envíos están en pausa, así que estos correos esperan. "
+                        "¿Reanudar los envíos ahora para que salgan?")
+    assert got["Sending resumed."] == "Envíos reanudados."

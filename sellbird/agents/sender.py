@@ -597,23 +597,30 @@ class Sender:
                 f"Sender: {stale} email(s) were interrupted mid-send and won't be "
                 "retried. Check your Sent folder; they're under Didn't send."
             )
-        paused = await self.state.get_setting(KILL_SWITCH_KEY)
-        if paused:
-            logger.warning(
-                f"Sender: SENDING PAUSED ({paused}). Resume from the dashboard "
-                "or `sellbird sending resume` once the cause is fixed."
-            )
-            return
-
         # Read once, before staging, so a new thread only goes to an inbox
         # that can send, and each pick sees the threads assigned before it.
         self.inboxes = await self._load_inboxes()
         try:
-            for campaign in await self.state.get_campaigns_by_status("draft"):
+            # Drafts are written even while sending is paused: the owner reviews
+            # them before resuming (owner 2026-12-22). A campaign switched on
+            # before it was ever staged is staged once; one with any email of
+            # its own is never staged again (dropped drafts stay dropped).
+            campaigns = await self.state.get_campaigns_by_status("draft")
+            for campaign in await self.state.get_campaigns_by_status("active"):
+                if not await self.state.campaign_has_outbox(campaign.id):
+                    campaigns.append(campaign)
+            for campaign in campaigns:
                 try:
                     await self._stage_campaign_native(campaign)
                 except Exception as e:
                     logger.error(f"Sender: staging '{campaign.name}' failed: {e}")
+            paused = await self.state.get_setting(KILL_SWITCH_KEY)
+            if paused:
+                logger.warning(
+                    f"Sender: SENDING PAUSED ({paused}). Resume from the dashboard "
+                    "or `sellbird sending resume` once the cause is fixed."
+                )
+                return
             # A risky person the user approved in Outbound gets their emails now.
             for campaign in await self.state.campaigns_with_accepted_risky():
                 try:

@@ -3204,6 +3204,12 @@ async function approveCampaign(i) {
   const r = await api('/api/campaigns/' + encodeURIComponent(c.id) + '/approve', {method: 'POST'});
   if (r && r.success) showToast('Approved ' + r.approved + ' first email' + (r.approved === 1 ? '' : 's'), 'success');
   else showToast((r && r.message) || 'Could not reach Sellbird. Try again.', 'error');
+  // Approved mail waits while sending is paused: offer the one click left, right here.
+  const limits = r && r.success && r.approved ? await api('/api/limits') : null;
+  if (limits && limits.paused) {
+    const ask = 'Sending is paused, so these emails wait. Resume sending now so they go out?';
+    if (confirm(window.sellbirdI18n ? window.sellbirdI18n.tr(ask) : ask)) await sendingToggle('resume');
+  }
   loadCampaigns();
 }
 

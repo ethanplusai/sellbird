@@ -2300,6 +2300,13 @@ class StateManager:
             await db.commit()
             return cursor.rowcount
 
+    async def campaign_has_outbox(self, campaign_id: str) -> bool:
+        """Whether any email, in any state, was ever staged for this campaign."""
+        async with self._connect() as db:
+            async with db.execute("SELECT 1 FROM outbox WHERE campaign_id = ? LIMIT 1",
+                                  (campaign_id,)) as cursor:
+                return await cursor.fetchone() is not None
+
     async def count_campaign_approvable(self, campaign_id: str, steps=(1,)) -> int:
         """How many of a campaign's emails approve_campaign would approve."""
         sql, args = self._campaign_approvable_where(campaign_id, steps)
