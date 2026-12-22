@@ -83,3 +83,12 @@ def test_without_the_claude_cli_it_says_what_is_missing(monkeypatch):
 async def test_a_domain_that_does_not_exist_is_not_a_company():
     assert await ClaudeWebSearch.resolves("example.com") is True
     assert await ClaudeWebSearch.resolves("no-such-host.invalid") is False
+
+
+def test_a_page_title_is_not_an_organisation():
+    from sellbird.collectors.discover import ClaudeWebSearch, DiscoveryQuery
+    text = ('[{"name": "AI News & Trends | Some Insight", "domain": "someinsight.example",'
+            ' "source_url": "https://someinsight.example/ai"},'
+            ' {"name": "Fondo Uno", "domain": "fondouno.example", "source_url": "https://list.example/vc"}]')
+    found = ClaudeWebSearch().parse(text, DiscoveryQuery(term="AI funds"))
+    assert [b.domain for b in found] == ["fondouno.example"]

@@ -1572,6 +1572,9 @@ class ClaudeWebSearch(DiscoveryProvider):
             # Evidence or nothing: a result with no page it came from is dropped.
             if not domain or domain in seen or not source.startswith(("http://", "https://")):
                 continue
+            # A page title ("AI News | Some Site") is a page, not an organisation.
+            if "|" in name:
+                continue
             # A search-engine results URL proves nothing about the organisation.
             if re.search(r"^https?://(www\.)?(google|bing|duckduckgo)\.[a-z.]+/search", source):
                 continue
