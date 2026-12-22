@@ -887,9 +887,11 @@ SEARCH_KEYS = ("TINYFISH_API_KEY", "SERPER_API_KEY", "SCAVIO_API_KEY",
                "DATAFORSEO_LOGIN", "DATAFORSEO_PASSWORD")
 
 
-def test_set_up_saves_every_discovery_key_and_shows_only_that_it_is_set(authed, env):
+def test_set_up_saves_every_discovery_key_and_shows_only_that_it_is_set(authed, env, monkeypatch):
     # owner, 2026-12-21: «Me gustaría tener configuradas las ocho en TibiLeads»: the seven search
     # providers' keys are pasted in Set up, like the verifiers', and never read back
+    for k in SEARCH_KEYS:  # saving also sets os.environ; put it back after the test
+        monkeypatch.setenv(k, "")
     r = authed.post("/api/settings/env", json={k: f"value-{i}" for i, k in enumerate(SEARCH_KEYS)})
     assert r.status_code == 200 and r.json()["success"]
     text = dash.ENV_FILE.read_text()
