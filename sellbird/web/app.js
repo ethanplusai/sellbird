@@ -3198,8 +3198,9 @@ async function approveCampaign(i) {
   const c = _campaigns[i];
   if (!c) return;
   const n = c.approvable_first || 0;
-  if (!confirm('Approve ' + n + ' first email' + (n === 1 ? '' : 's') + ' of «' + (c.name || 'this campaign') +
-    '»? They will really be sent, on schedule. Replies, follow-ups and emails held for review are left out.')) return;
+  const ask = 'Approve ' + n + ' first email' + (n === 1 ? '' : 's') + ' of «' + (c.name || 'this campaign') +
+    '»? They will really be sent, on schedule. Replies, follow-ups and emails held for review are left out.';
+  if (!confirm(window.sellbirdI18n ? window.sellbirdI18n.tr(ask) : ask)) return;
   const r = await api('/api/campaigns/' + encodeURIComponent(c.id) + '/approve', {method: 'POST'});
   if (r && r.success) showToast('Approved ' + r.approved + ' first email' + (r.approved === 1 ? '' : 's'), 'success');
   else showToast((r && r.message) || 'Could not reach Sellbird. Try again.', 'error');

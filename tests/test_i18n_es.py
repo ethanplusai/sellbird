@@ -208,3 +208,13 @@ def test_the_paused_banner_reads_plainly_in_spanish():
                            "pulses «Reanudar envíos».")
     assert got[other].endswith("No sale nada hasta que pulses «Reanudar envíos».")
     assert (got["Resume"], got["Pause"]) == ("Reanudar", "Pausar")
+
+
+def test_approving_one_campaign_reads_in_spanish():
+    ask = ("Approve 40 first emails of «TibiOS · Consultoras IT»? They will really be sent, on "
+           "schedule. Replies, follow-ups and emails held for review are left out.")
+    got = _tr("es", ["Approve campaign (40)", ask, "Approved 40 first emails", "Approved 1 first email"])
+    assert got["Approve campaign (40)"] == "Aprobar campaña (40)"
+    assert got[ask].startswith("¿Aprobar 40 primeros correos de «TibiOS · Consultoras IT»? Se enviarán")
+    assert got["Approved 40 first emails"] == "Aprobados 40 primeros correos"
+    assert got["Approved 1 first email"] == "Aprobado 1 primer correo"
