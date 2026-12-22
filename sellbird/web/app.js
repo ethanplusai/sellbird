@@ -2157,8 +2157,11 @@ async function loadOutbox() {
       ['Campaign', r => r.campaign_name, true],
       ['', r => '<button type="button" class="btn btn-secondary btn-sm" onclick="riskyApprove(\'' +
         escHtml(r.prospect_id) + '\')">Approve</button>', false, true],
-    ], '', '<button type="button" class="btn btn-primary btn-sm" onclick="riskyApproveAll()">Approve all ' +
-      (Number(data.risky_total) || data.risky.length) + '</button>') +
+    ], '', ((data.risky || []).length ? '<button type="button" class="btn btn-primary btn-sm" onclick="riskyApproveAll()">Approve all ' +
+      (Number(data.risky_total) || data.risky.length) + '</button>' : '') +
+      (Number(data.risky_queued) ? ' <button type="button" class="btn btn-secondary btn-sm" onclick="riskyUnapprove()">Back to Risky: ' +
+        Number(data.risky_queued) + ' queued</button>' : ''),
+      Number(data.risky_queued) ? 'No risky address waits for approval.' : '') +
     table('Recently sent', data.sent, [
       ['To', r => r.to_email], ['Step', r => r.step], ['Subject', r => r.subject],
       ['Sent', r => formatDate(r.sent_at), true],
@@ -2630,6 +2633,15 @@ async function riskyApprove(id) {
 
 async function riskyApproveAll() {
   riskyDone(await api('/api/risky/approve-all', {method: 'POST'}));
+}
+
+// Five of the first eight risky emails bounced (owner 2026-12-22): one click puts the
+// approved risky people back in Risky, every email to them not sent yet dropped.
+async function riskyUnapprove() {
+  const data = await api('/api/risky/unapprove', {method: 'POST'});
+  if (data && data.success) showToast('Back in Risky: ' + data.dropped + ' unsent email(s) dropped.', 'success');
+  else showToast(failMsg(data, 'Undo failed.'), 'error');
+  loadOutbox();
 }
 
 function riskyDone(data) {

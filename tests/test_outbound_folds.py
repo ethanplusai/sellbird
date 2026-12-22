@@ -62,5 +62,5 @@ def test_risky_approve_all_lives_inside_risky_never_on_its_folded_title():
     head = re.search(r"const head = .*?;\n", helper).group(0)
     assert "bulk" not in head and "bulk" in helper.split("let h =", 1)[1].split(";", 1)[0]
     risky = source.split("table('Risky', data.risky,", 1)[1].split("table('Recently sent'", 1)[0]
-    action, bulk = risky.split("\n    ], ", 1)[1].split(", '<button", 1)
+    action, bulk = risky.split("\n    ], ", 1)[1].split(", ", 1)
     assert action.strip() == "''" and "riskyApproveAll()" in bulk

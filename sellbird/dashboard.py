@@ -2780,6 +2780,10 @@ def _daily_limit() -> int | None:
         return None
 
 
+_RISKY_QUEUED_SQL = ("SELECT COUNT(*) AS n FROM outbox o JOIN prospects p ON p.id = o.prospect_id "
+                     "WHERE p.email_status = 'risky' AND o.status IN ('pending_review', 'approved')")
+
+
 @app.get("/api/outbox")
 async def get_outbox_api():
     """Outbox queue + kill-switch state for the Outbox tab."""
@@ -2809,6 +2813,7 @@ async def get_outbox_api():
             # Scheduled shows how today goes: sent today against the daily cap.
             "sent_today": await state.count_outbox_sent_today(),
             "daily_limit": _daily_limit(),
+            "risky_queued": int((await query_db(_RISKY_QUEUED_SQL))[0]["n"]),
             "sent_total": int((await query_db(
                 "SELECT COUNT(*) AS n FROM outbox WHERE status = 'sent'"))[0]["n"]),
             "failed": (await query_db(
@@ -2960,6 +2965,20 @@ async def people_for_inboxes(request: Request):
 async def risky_approve_all():
     """Approve every risky address in the Risky section: Sellbird writes their emails."""
     return await _approve_risky(None)
+
+
+@app.post("/api/risky/unapprove")
+async def risky_unapprove():
+    """Put approved risky people back in Risky, their unsent emails dropped (owner
+    2026-12-22: five of the first eight bounced). Mail on its way or sent stays."""
+    try:
+        state = _state()
+        await state.init_db()
+        n = await state.return_risky_to_waiting()
+        await state.log_action("risky_unapproved", "user", {"dropped": n})
+        return {"success": True, "dropped": n}
+    except Exception as e:
+        return JSONResponse({"success": False, "message": str(e)}, status_code=500)
 
 
 @app.post("/api/risky/{prospect_id}/approve")

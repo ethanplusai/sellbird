@@ -94,3 +94,31 @@ def test_the_panel_has_a_risky_section_with_approve_buttons():
     from pathlib import Path
     js = (Path(__file__).parent.parent / "sellbird/web/app.js").read_text()
     assert "table('Risky', data.risky," in js and "riskyApprove(" in js and "riskyApproveAll()" in js
+
+
+def test_back_to_risky_drops_unsent_emails_and_lists_them_again(client):
+    """Owner 2026-12-22: five of the first eight risky emails bounced. «Vuelve a poner
+    los arriesgados en arriesgados»: unsent mail is dropped, sent mail stays."""
+    state, http = client
+    risky, _, cid = _seed(state)
+    gone = run(seed_prospect(state, email="dee@gone.example", estatus="risky"))
+    db = __import__("sqlite3").connect(state.db_path)
+    db.execute("UPDATE campaigns SET prospect_ids_json = ? WHERE id = ?", (f'["{risky}", "{gone}"]', cid))
+    db.commit()
+    assert http.post("/api/risky/approve-all").json()["approved"] == 2
+
+    async def stage():
+        sender = make_sender(state, FakeProvider())
+        for campaign in await state.campaigns_with_accepted_risky():
+            await sender._stage_campaign_native(campaign)
+    run(stage())
+    sent = db.execute("SELECT id FROM outbox WHERE to_email = 'dee@gone.example' AND step = 1").fetchone()[0]
+    db.execute("UPDATE outbox SET status = 'sent' WHERE id = ?", (sent,))
+    db.commit()
+    assert http.get("/api/outbox").json()["risky_queued"] == 3
+
+    assert http.post("/api/risky/unapprove").json() == {"success": True, "dropped": 3}
+    got = http.get("/api/outbox").json()
+    assert [r["prospect_id"] for r in got["risky"]] == [risky] and got["risky_queued"] == 0
+    assert [r[0] for r in db.execute("SELECT status FROM outbox")] == ["sent"]
+    assert not run(state.risky_accepted(risky))

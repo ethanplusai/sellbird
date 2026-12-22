@@ -61,6 +61,7 @@ const SELLBIRD_ES = {
     'Reason': 'Motivo',
     'Updated': 'Actualizado',
     'Nothing to review': 'Nada que revisar',
+    'No risky address waits for approval.': 'Ninguna dirección arriesgada espera aprobación.',
     'Nothing scheduled right now. Approved emails show here until they go out.': 'Nada programado ahora. Los correos aprobados aparecen aquí hasta que salen.',
     'Next send': '· próximo envío',
     'Every draft Sellbird writes lands here first. Approve one and it sends on schedule.':
@@ -229,6 +230,8 @@ const SELLBIRD_ES = {
     [/^Approve all (\d+)$/, 'Aprobar todos ($1)'],
     [/^Sent today: (\d+) of (\d+)$/, 'Enviados hoy: $1 de $2'],
     [/^Sent today: (\d+)$/, 'Enviados hoy: $1'],
+    [/^Back to Risky: (\d+) queued$/, 'Devolver a Arriesgados ($1 en cola)'],
+    [/^Back in Risky: (\d+) unsent email\(s\) dropped\.$/, 'De vuelta en Arriesgados: quitados $1 correos sin enviar.'],
     [/^Approved (\d+) risky address\(es\)\. Their first email goes out on schedule\.$/, 'Aprobadas $1 direcciones arriesgadas. Su primer correo sale según lo previsto.'],
     [/^Skip all (\d+) drafts\? They won't be sent\.$/, '¿Omitir los $1 borradores? No se enviarán.'],
     [/^Email (\d+)$/, 'Correo $1'],

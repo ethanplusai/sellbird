@@ -3246,6 +3246,22 @@ class StateManager:
     async def accept_risky(self, prospect_id: str) -> None:
         await self.set_setting(RISKY_OK_KEY + prospect_id, "you")
 
+    async def return_risky_to_waiting(self) -> int:
+        """Undo Approve in Risky: every email to a risky address not sent yet is
+        dropped and the approval cleared, so those people wait in Risky again
+        (owner 2026-12-22: «Vuelve a poner los arriesgados en arriesgados»).
+        Mail on its way or sent stays. Returns the emails dropped."""
+        async with self._connect() as db:
+            cursor = await db.execute(
+                "DELETE FROM outbox WHERE status IN ('pending_review', 'approved') AND prospect_id IN "
+                "(SELECT id FROM prospects WHERE email_status = 'risky')")
+            await db.execute(
+                "DELETE FROM settings WHERE key LIKE ? AND substr(key, ?) IN "
+                "(SELECT id FROM prospects WHERE email_status = 'risky')",
+                (RISKY_OK_KEY + "%", len(RISKY_OK_KEY) + 1))
+            await db.commit()
+            return cursor.rowcount or 0
+
     async def risky_accepted(self, prospect_id: str) -> bool:
         return bool(await self.get_setting(RISKY_OK_KEY + prospect_id))
 
