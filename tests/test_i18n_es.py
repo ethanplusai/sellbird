@@ -226,3 +226,13 @@ def test_the_offer_to_resume_after_approving_reads_in_spanish():
     assert got[ask] == ("Los envíos están en pausa, así que estos correos esperan. "
                         "¿Reanudar los envíos ahora para que salgan?")
     assert got["Sending resumed."] == "Envíos reanudados."
+
+
+def test_questions_open_the_app_s_own_window_never_the_browser_s():
+    from pathlib import Path
+    web = Path(__file__).resolve().parents[1] / "sellbird" / "web"
+    app = (web / "app.js").read_text(encoding="utf-8")
+    assert "confirm(" not in app.replace("confirm box", "")
+    assert 'id="ask-dialog"' in (web / "index.html").read_text(encoding="utf-8")
+    got = _tr("es", ["First email only", "Use this folder"])
+    assert got == {"First email only": "Solo el primer correo", "Use this folder": "Usar esta carpeta"}

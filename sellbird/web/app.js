@@ -3194,13 +3194,30 @@ function campaignApproveBtn(c, i) {
     'Approve campaign (' + n + ')</button>' : '';
 }
 
+// The app's own yes/no window, never the browser's confirm box (owner 2026-12-22: a
+// browser box headed «a page embedded in gw.tibios.ai» is not part of TibiLeads).
+function askApp(text, okLabel) {
+  const d = document.getElementById('ask-dialog');
+  d.innerHTML = '<div style="display:grid;gap:14px;padding:var(--sp-5)"><p id="ask-dialog-text" style="margin:0">' +
+    escHtml(text) + '</p><div><button class="btn btn-primary btn-sm" type="button" data-ok="1">' +
+    escHtml(okLabel || 'Approve') + '</button> <button class="btn btn-ghost btn-sm" type="button">Cancel</button></div></div>';
+  return new Promise(resolve => {
+    let done = false;
+    const finish = ok => { if (done) return; done = true; if (d.open) d.close(); resolve(ok); };
+    d.querySelectorAll('button').forEach(b => { b.onclick = () => finish(!!b.dataset.ok); });
+    d.oncancel = () => finish(false);
+    d.showModal();
+    d.querySelector('[data-ok]').focus();
+  });
+}
+
 async function approveCampaign(i) {
   const c = _campaigns[i];
   if (!c) return;
   const n = c.approvable_first || 0;
   const ask = 'Approve ' + n + ' first email' + (n === 1 ? '' : 's') + ' of «' + (c.name || 'this campaign') +
     '»? They will really be sent, on schedule. Replies, follow-ups and emails held for review are left out.';
-  if (!confirm(window.sellbirdI18n ? window.sellbirdI18n.tr(ask) : ask)) return;
+  if (!await askApp(ask, 'Approve')) return;
   const r = await api('/api/campaigns/' + encodeURIComponent(c.id) + '/approve', {method: 'POST'});
   if (r && r.success) showToast('Approved ' + r.approved + ' first email' + (r.approved === 1 ? '' : 's'), 'success');
   else showToast((r && r.message) || 'Could not reach Sellbird. Try again.', 'error');
@@ -3208,7 +3225,7 @@ async function approveCampaign(i) {
   const limits = r && r.success && r.approved ? await api('/api/limits') : null;
   if (limits && limits.paused) {
     const ask = 'Sending is paused, so these emails wait. Resume sending now so they go out?';
-    if (confirm(window.sellbirdI18n ? window.sellbirdI18n.tr(ask) : ask)) await sendingToggle('resume');
+    if (await askApp(ask, 'Resume sending')) await sendingToggle('resume');
   }
   loadCampaigns();
 }
@@ -3284,8 +3301,8 @@ async function setNoFollowUps(i, box) {
   const c = _campaigns[i];
   if (!c) return;
   const on = box.checked, n = c.pending_follow_ups || 0;
-  if (on && !confirm('Send only the first email of «' + (c.name || 'this campaign') + '»?' +
-      (n ? ' ' + n + ' follow-up' + (n === 1 ? '' : 's') + ' not yet sent will be cancelled.' : ''))) {
+  if (on && !await askApp('Send only the first email of «' + (c.name || 'this campaign') + '»?' +
+      (n ? ' ' + n + ' follow-up' + (n === 1 ? '' : 's') + ' not yet sent will be cancelled.' : ''), 'First email only')) {
     box.checked = false;
     return;
   }
@@ -5485,7 +5502,7 @@ async function loadAgentConnect() {
 
 async function connectAgent(agent, action, btn, otherFolder) {
   // Another Sellbird folder is in use there: moving it to this one is a real choice.
-  if (otherFolder && !confirm('This agent uses another Sellbird folder now. Point it at this one instead? The other folder stays as it is.')) return;
+  if (otherFolder && !await askApp('This agent uses another Sellbird folder now. Point it at this one instead? The other folder stays as it is.', 'Use this folder')) return;
   if (btn) btn.disabled = true;
   const res = await api('/api/agents/connect', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({agent, action})});
   if (res && res.success) {

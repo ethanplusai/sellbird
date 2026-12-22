@@ -26,6 +26,8 @@ const SELLBIRD_ES = {
     'Pause all sending': 'Pausar envíos',
     'Resume sending': 'Reanudar envíos',
     'Sending is paused': 'Los envíos están en pausa',
+    'First email only': 'Solo el primer correo',
+    'Use this folder': 'Usar esta carpeta',
     'Sending is paused, so these emails wait. Resume sending now so they go out?': 'Los envíos están en pausa, así que estos correos esperan. ¿Reanudar los envíos ahora para que salgan?',
     'Sending resumed.': 'Envíos reanudados.',
     'Sending paused.': 'Envíos en pausa.',
