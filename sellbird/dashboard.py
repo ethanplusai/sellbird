@@ -23,7 +23,7 @@ from pathlib import Path
 
 import aiosqlite
 import yaml
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import (
     HTMLResponse, JSONResponse, PlainTextResponse, Response,
@@ -218,7 +218,10 @@ def _write_env_file(updates: dict[str, str]):
         except FileNotFoundError:
             pass
         raise
-    load_dotenv(str(ENV_FILE), override=True)
+    # Only the keys just saved replace what the process already has.
+    load_dotenv(ENV_FILE)
+    saved = dotenv_values(ENV_FILE)
+    os.environ.update({k: saved[k] for k in updates if saved.get(k) is not None})
 
 
 def _check_sellbird_pid() -> int | None:

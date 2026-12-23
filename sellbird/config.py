@@ -1068,9 +1068,18 @@ def load_brain_config(config_path: str | None = None) -> BrainConfig:
         )
 
 
+def load_env_file() -> None:
+    """Read the home's .env into the process, keeping variables already set.
+
+    Always by path: a bare load_dotenv() searches up from the package, so a
+    checkout run with SELLBIRD_HOME would pick up the checkout's keys.
+    """
+    load_dotenv(PROJECT_ROOT / ".env")
+
+
 def load_env() -> EnvConfig:
     """Load environment variables from .env file."""
-    load_dotenv()
+    load_env_file()
     env = EnvConfig(
         instantly_api_key=os.getenv("INSTANTLY_API_KEY", "").strip(),
         dataforseo_login=os.getenv("DATAFORSEO_LOGIN", "").strip(),

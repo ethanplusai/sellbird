@@ -17,6 +17,12 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **A second business no longer reads the checkout's `.env`.** With
+  `SELLBIRD_HOME` set, a source install searched for `.env` from the package
+  folder, so it could send with the first business's mailbox and API keys.
+  It now reads only the home's `.env`. Saving a key in the dashboard replaces
+  only that key in the running process, not every key in `.env`.
+
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All
