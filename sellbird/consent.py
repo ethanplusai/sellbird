@@ -22,6 +22,7 @@ a new row, and the newest row for a number and channel is the answer.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, time, timezone
 
@@ -32,7 +33,8 @@ CHANNELS = ("sms", "call")
 SOURCES = ("form", "booking_page", "verbal", "written", "inbound_text", "import", "other")
 
 # What a person texts to stop, in any case, alone or as the first word.
-STOP_WORDS = ("stop", "stopall", "unsubscribe", "cancel", "end", "quit", "optout", "revoke")
+STOP_WORDS = ("stop", "stopall", "unsubscribe", "cancel", "end", "quit", "optout", "revoke",
+              "baja", "alto")  # Spanish: "baja" (leave), "alto" (stop)
 DEFAULT_QUIET_START = time(21, 0)
 DEFAULT_QUIET_END = time(8, 0)
 
@@ -81,10 +83,60 @@ def normalise_phone(value, default_country: str = "1") -> str:
     return "+" + digits
 
 
+# Whole-message requests that unambiguously ask for no more texts. Exact match
+# only, so "Stop by our office" is still not an opt-out.
+STOP_PHRASES = (
+    "opt out", "stop please", "please stop", "stop this now",
+    "stop texting", "stop texting me", "stop messaging me", "stop sending me",
+    "stop sending texts", "unsubscribe me", "take me off",
+    # Spanish opt-outs (whole message, lowercase, no final punctuation).
+    "dar de baja", "darme de baja", "no más", "no mas", "no más mensajes", "no mas mensajes",
+    "no quiero más", "no quiero mas", "quitenme de la lista",
+)
+
+
+def _fold(text: str) -> str:
+    """Lowercase, accents removed, spaces collapsed: the form every STOP word is compared in."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    plain = "".join(c for c in decomposed if not unicodedata.combining(c))
+    return re.sub(r"\s+", " ", plain).strip().lower()
+
+
+_EDGE_PUNCTUATION = re.compile(r"^[\W_]+|[\W_]+$")   # ¡ ¿ ! ? . , ; : " ' and the like, at either end
+_STOP_WORDS_FOLDED = frozenset(_fold(w) for w in STOP_WORDS)
+_STOP_PHRASES_FOLDED = frozenset(_fold(p) for p in STOP_PHRASES)
+
+
+# What may follow an opt-out word and still be an opt-out: politeness or a plain
+# "no more", and nothing else. "STOP por favor", "stop, no more texts", "BAJA, gracias"
+# are opt-outs; "Stop by our office" and "baja la temperatura" are not.
+_STOP_TAILS = frozenset(_fold(t) for t in (
+    "", "please", "pls", "plz", "now", "ahora", "ya", "thanks", "thank you", "gracias",
+    "por favor", "por favor ya", "ya no", "ayuda", "help", "no more", "no more texts", "no more messages",
+    "no more calls", "no mas", "no mas mensajes", "no mas llamadas",
+))
+
+
+def _tokens(text: str) -> tuple:
+    return tuple(re.findall(r"[a-z0-9]+", _fold(text)))
+
+
+_STOP_HEADS = tuple(sorted({_tokens(w) for w in STOP_WORDS} | {_tokens(p) for p in STOP_PHRASES} - {()},
+                           key=len, reverse=True))
+
+
 def is_stop(text: str) -> bool:
-    """Is this inbound text an opt-out? "STOP", "Stop.", "stop please"."""
-    words = re.findall(r"[a-z]+", str(text or "").lower())
-    return bool(words) and (words[0] in STOP_WORDS or " ".join(words[:2]) == "opt out")
+    """Is this inbound text an opt-out? "STOP", "Stop.", "¡BAJA!", "STOP por favor", "no más".
+
+    An opt-out word (or phrase) must come first, and only a politeness or a plain
+    "no more" may follow it. Accents, case and punctuation are ignored. So "Stop by
+    our office", "End of the month", "baja la temperatura" and "Me doy de baja del
+    gimnasio" are not opt-outs, while a stop with please, now or thanks is."""
+    words = _tokens(str(text or ""))
+    for head in _STOP_HEADS:
+        if words[:len(head)] == head and " ".join(words[len(head):]) in _STOP_TAILS:
+            return True
+    return False
 
 
 def _clock(value, fallback: time) -> time:
