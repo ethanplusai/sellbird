@@ -24,6 +24,9 @@ the dashboard, where a human reads it as a lead to check, not as a claim.
 STALE_DAYS = 180
 # Pages in sitemap.xml at or below this make a very small site.
 THIN_PAGES = 5
+# The profile collector ends a SITE_PAGE_COUNT's text with this once it has read
+# every sitemap file. Counts without it may be a sitemap index's file count.
+PAGES_COUNTED = "pages in all sitemap files"
 
 HEADER = (
     "- Site checks (an automated read of their public pages; it can miss things). "
@@ -48,6 +51,10 @@ async def site_facts(state, company_id: str) -> list[str]:
     except Exception:
         return []
     current = {r.get("signal_code"): r.get("value_num") for r in rows}
+    counted = any(
+        r.get("signal_code") == "SITE_PAGE_COUNT"
+        and str(r.get("value_text") or "").endswith(PAGES_COUNTED)
+        for r in rows)
 
     facts: list[str] = []
     if current.get("NO_SCHEMA_MARKUP") == 1:
@@ -60,7 +67,7 @@ async def site_facts(state, company_id: str) -> list[str]:
         facts.append(
             f"  - The newest date in their sitemap.xml is about {int(age)} days old")
     pages = current.get("SITE_PAGE_COUNT")
-    if pages is not None and 0 < pages <= THIN_PAGES:
+    if counted and pages is not None and 0 < pages <= THIN_PAGES:
         facts.append(f"  - Their sitemap.xml lists only {int(pages)} page(s)")
     if current.get("BLOCKS_AI_CRAWLERS") == 1:
         facts.append(

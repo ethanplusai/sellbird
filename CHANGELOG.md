@@ -17,6 +17,12 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **Page counts follow sitemap indexes.** Sellbird counted an index's child
+  files as pages, so an email could say a sitemap "lists only 2 pages" when it
+  listed about a hundred. It now counts the pages in every child, and records no
+  count if any file can't be read. Counts saved before this are no longer
+  given to the writer until the site is profiled again.
+
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All
