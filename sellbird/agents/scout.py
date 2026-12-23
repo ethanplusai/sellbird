@@ -2038,6 +2038,7 @@ Respond ONLY with the JSON array."""
     async def _scrape_hiring_signals(self, domain: str) -> list[str]:
         """Scan the company's careers page for open roles matching our
         signal keywords. Returns matched role titles (deduped, capped)."""
+        from sellbird.collectors.ats import open_role
         keywords = self._signal_role_keywords()
         if not keywords:
             return []
@@ -2059,13 +2060,14 @@ Respond ONLY with the JSON array."""
             except Exception:
                 elements = []
             for el in elements[:400]:
-                text = re.sub(r"\s+", " ", el.get_text()).strip()
+                # A space between the parts: a job link holds its title, team and place.
+                text = re.sub(r"\s+", " ", el.get_text(" ")).strip()
                 if not (4 <= len(text) <= 80):
                     continue
-                low = text.lower()
-                if not any(k in low for k in keywords):
+                text = open_role(text, keywords)
+                if not text:
                     continue
-                key = low[:60]
+                key = text.lower()[:60]
                 if key in seen:
                     continue
                 seen.add(key)

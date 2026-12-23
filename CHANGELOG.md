@@ -17,6 +17,12 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **Only real, matching job titles on a careers page count as open roles.**
+  Without a readable job board, Sellbird took any heading or link holding a
+  word like "apply", "hiring" or "sales", so "Apply Now" and "Our Hiring
+  Process" were recorded as roles, whatever `icp.hiring_signals` said. A
+  careers page now has to list a job title matching your roles; one that
+  lists none is recorded as such, which closes earlier roles.
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All
