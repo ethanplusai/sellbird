@@ -263,15 +263,29 @@ class VikaraApp:
         if not product:
             print(f"Unknown product: {args.product}")
             return 1
-        audit = self.seo.audit(args.product, product.name, product.website)
+        audit = self.seo.audit(args.product, product.name, product.website, max_pages=args.max_pages)
         print(f"\nSEO Audit — {product.name}\n")
-        if audit.issues:
-            print("  Issues:")
-            for i in audit.issues:
+        print(f"  Website: {audit.website or 'not set'}")
+        print(f"  Pages audited: {audit.pages_audited}")
+        print(f"  Pages with issues: {audit.pages_with_issues}")
+        print(f"  Total issues: {audit.total_issues}")
+        if audit.site_issues:
+            print("  Site issues:")
+            for i in audit.site_issues:
                 print(f"    - {i}")
-        print("  Recommendations:")
-        for r in audit.recommendations:
-            print(f"    - {r}")
+        if audit.site_recommendations:
+            print("  Recommendations:")
+            for r in audit.site_recommendations:
+                print(f"    - {r}")
+        # Show worst pages
+        bad_pages = sorted(audit.page_results, key=lambda p: len(p.issues), reverse=True)[:3]
+        if bad_pages and bad_pages[0].issues:
+            print("  Pages needing most attention:")
+            for p in bad_pages:
+                if p.issues:
+                    print(f"    - {p.url}: {len(p.issues)} issue(s)")
+                    for issue in p.issues[:2]:
+                        print(f"        * {issue}")
         print(f"\n  Research opportunities with: vikara propose --product {args.product} --department seo")
         return 0
 
@@ -371,15 +385,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_rep.add_argument("type", choices=["daily", "weekly", "monthly"])
     p_rep.add_argument("--product", default=None)
 
-    for name, help_text in (
-        ("ads", "Paid advertising recommendation"),
-        ("email", "Permission-based email status"),
-        ("seo", "SEO audit"),
-        ("competitors", "Competitor intelligence report"),
-        ("growth", "Growth metrics"),
-    ):
-        p = sub.add_parser(name, help=help_text)
-        p.add_argument("product", help="Product ID")
+    p_seo = sub.add_parser("seo", help="SEO audit")
+    p_seo.add_argument("product", help="Product ID")
+    p_seo.add_argument("--max-pages", type=int, default=50, help="Max pages to crawl (default: 50)")
 
     sub.add_parser("alerts", help="Pending approvals and proposals")
 

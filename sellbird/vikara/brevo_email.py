@@ -4,6 +4,14 @@ Drafts, segments, and prepares email campaigns for Brevo. Sending requires
 explicit approval. Central Vikara marketing identity with product-specific
 Reply-To addresses.
 
+Enhancements inspired by Inboxy (open-source email marketing platform):
+- Personalization tokens ([Name,fallback=], [Email], [Company], etc.)
+- UTM query parameters on all links
+- A/B subject line variants
+- Plain-text version generation
+- Link checking (broken link detection)
+- Campaign scheduling recommendations
+
 Never treats email opens as reliable proof of engagement (privacy features
 distort open tracking). Respects consent, suppression, and unsubscribe rules.
 """
@@ -12,6 +20,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Optional
+from urllib.parse import urlencode, urlparse, urlunparse, parse_qsl
+import re
+import html
 
 
 @dataclass
@@ -30,27 +41,45 @@ class EmailCampaignDraft:
     campaign_type: str                 # announcement / promotion / onboarding / retention / education
     segment: str
     subject_line: str
+    subject_line_b: Optional[str]      # A/B variant
     preview_text: Optional[str]
-    body_draft: str
+    body_html: str                     # HTML body (with UTM params applied)
+    body_text: str                     # plain-text version
     reply_to: Optional[str]
     cta: Optional[str]
+    utm_source: str
+    utm_medium: str = "email"
+    utm_campaign: Optional[str] = None
+    links_checked: list[dict] = field(default_factory=list)  # url, status, broken
     requires_approval: bool = True
     status: str = "draft"              # draft / approved / sent / rejected / failed
 
 
 class BrevoEmailPlanner:
     """Prepares permission-based email campaigns. Never sends without
-    explicit approval. Uses Brevo via Activepieces/native integration
-    (not configured yet — intelligence-only until connected)."""
+    explicit approval. Uses Brevo via native integration (not configured
+    yet — intelligence-only until connected)."""
 
     CENTRAL_SENDER_NAME = "Vikara Marketing"
     CENTRAL_SENDER_ADDRESS = "campaigns@vikara.com"  # pending domain purchase + auth
+
+    # Personalization tokens supported in drafts
+    TOKENS = {
+        "name": "Recipient first name",
+        "email": "Recipient email address",
+        "company": "Recipient company",
+        "product": "Product being promoted",
+        "signup_date": "Date the recipient signed up",
+    }
 
     def __init__(self):
         self.profiles: dict[str, EmailProfile] = {}
         self.drafts: dict[str, EmailCampaignDraft] = {}
         self._counter = 0
 
+    # ------------------------------------------------------------------ #
+    # Product profiles
+    # ------------------------------------------------------------------ #
     def register_product_profile(
         self, product_id: str, product_name: str, reply_to: Optional[str] = None,
     ) -> EmailProfile:
@@ -62,28 +91,182 @@ class BrevoEmailPlanner:
         self.profiles[product_id] = profile
         return profile
 
+    # ------------------------------------------------------------------ #
+    # Personalization
+    # ------------------------------------------------------------------ #
+    def apply_tokens(self, text: str, product_id: str, recipient: Optional[dict] = None) -> str:
+        """Replace personalization tokens in email text.
+
+        Supported tokens: [Name,fallback=Friend], [Email], [Company],
+        [Product], [SignupDate]. Recipient is a dict with matching keys.
+        Falls back to the fallback value or empty string.
+        """
+        recipient = recipient or {}
+        product = self.profiles.get(product_id)
+
+        def replacer(match: re.Match) -> str:
+            token = match.group(1)
+            if "," in token:
+                key, fallback = token.split(",", 1)
+                key = key.strip()
+                fallback = fallback.replace("fallback=", "").strip()
+            else:
+                key = token.strip()
+                fallback = ""
+
+            key_lower = key.lower()
+            if key_lower == "product" and product:
+                return recipient.get(key, product.product_name or fallback)
+            if recipient and key in recipient:
+                return str(recipient[key])
+            return fallback
+
+        return re.sub(r"\[([^\]]+)\]", replacer, text)
+
+    # ------------------------------------------------------------------ #
+    # UTM parameters
+    # ------------------------------------------------------------------ #
+    def add_utm_params(self, url: str, utm_source: str, utm_medium: str = "email",
+                       utm_campaign: Optional[str] = None) -> str:
+        """Append UTM tracking parameters to a URL."""
+        parsed = urlparse(url)
+        params = dict(parse_qsl(parsed.query))
+        params["utm_source"] = utm_source
+        params["utm_medium"] = utm_medium
+        if utm_campaign:
+            params["utm_campaign"] = utm_campaign
+        new_query = urlencode(params)
+        return urlunparse((parsed.scheme, parsed.netloc, parsed.path,
+                           parsed.params, new_query, parsed.fragment))
+
+    def apply_utm_to_html(self, html_body: str, utm_source: str, utm_medium: str,
+                          utm_campaign: Optional[str] = None) -> str:
+        """Add UTM params to all <a href> links in HTML body."""
+        def replacer(match: re.Match) -> str:
+            full_tag = match.group(0)
+            href_match = re.search(r'href=["\']([^"\']+)["\']', full_tag)
+            if href_match:
+                original_url = href_match.group(1)
+                tracked = self.add_utm_params(original_url, utm_source, utm_medium, utm_campaign)
+                return full_tag.replace(original_url, tracked, 1)
+            return full_tag
+        return re.sub(r'<a\s+[^>]*href=["\'][^"\']+["\'][^>]*>', replacer, html_body)
+
+    # ------------------------------------------------------------------ #
+    # Plain-text generation
+    # ------------------------------------------------------------------ #
+    def html_to_text(self, html_body: str) -> str:
+        """Convert HTML email body to plain text."""
+        text = re.sub(r"<script.*?</script>", "", html_body, flags=re.DOTALL | re.I)
+        text = re.sub(r"<style.*?</style>", "", text, flags=re.DOTALL | re.I)
+        text = re.sub(r"<br\s*/?>", "\n", text, flags=re.I)
+        text = re.sub(r"</p>|</div>|</h[1-6]>", "\n", text, flags=re.I)
+        text = re.sub(r"<[^>]+>", "", text)
+        text = html.unescape(text)
+        text = re.sub(r"\n{3,}", "\n\n", text)
+        return text.strip()
+
+    # ------------------------------------------------------------------ #
+    # Link checking
+    # ------------------------------------------------------------------ #
+    def extract_links(self, html_body: str) -> list[str]:
+        """Extract all URLs from <a href> tags."""
+        return re.findall(r'href=["\']([^"\']+)["\']', html_body)
+
+    def check_links(self, html_body: str, timeout: float = 10.0) -> list[dict]:
+        """Check all links in the email body for broken links.
+
+        Returns a list of {url, status_code, broken} dicts.
+        Uses httpx HEAD requests where possible, falling back to GET.
+        """
+        import httpx
+        import asyncio
+
+        urls = self.extract_links(html_body)
+        results: list[dict] = []
+
+        async def _check():
+            async with httpx.AsyncClient(
+                follow_redirects=True, timeout=timeout,
+                headers={"User-Agent": "VikaraEmail/1.0 link-check"},
+            ) as client:
+                for url in urls:
+                    if not url.startswith(("http://", "https://")):
+                        results.append({"url": url, "status_code": None, "broken": True,
+                                        "reason": "non-http link"})
+                        continue
+                    try:
+                        resp = await client.head(url)
+                        if resp.status_code >= 400:
+                            resp = await client.get(url)
+                        broken = resp.status_code >= 400
+                        results.append({
+                            "url": url,
+                            "status_code": resp.status_code,
+                            "broken": broken,
+                        })
+                    except Exception as e:
+                        results.append({"url": url, "status_code": None, "broken": True,
+                                        "reason": str(e)})
+        asyncio.run(_check())
+        return results
+
+    # ------------------------------------------------------------------ #
+    # Draft campaign
+    # ------------------------------------------------------------------ #
     def draft_campaign(
         self, product_id: str, product_name: str, campaign_type: str,
-        segment: str, subject_line: str, body_draft: str,
+        segment: str, subject_line: str, body_html: str,
         reply_to: Optional[str] = None, cta: Optional[str] = None,
         preview_text: Optional[str] = None,
+        subject_line_b: Optional[str] = None,
+        utm_campaign: Optional[str] = None,
+        apply_utm: bool = True,
+        check_links: bool = True,
     ) -> EmailCampaignDraft:
-        """Draft a campaign. Status is draft until approved."""
+        """Draft a campaign. Status is draft until approved.
+
+        Applies UTM params to links, generates plain-text version,
+        and optionally checks links for breakage.
+        """
         self._counter += 1
+        utm_source = product_id.replace("_", " ")
+        utm_campaign = utm_campaign or f"{campaign_type}-{product_id}"
+
+        # Apply UTM params to all links
+        if apply_utm:
+            body_html = self.apply_utm_to_html(body_html, utm_source, "email", utm_campaign)
+
+        # Generate plain-text version
+        body_text = self.html_to_text(body_html)
+
+        # Link check
+        links_checked = []
+        if check_links:
+            links_checked = self.check_links(body_html)
+
         draft = EmailCampaignDraft(
             product_id=product_id,
             product_name=product_name,
             campaign_type=campaign_type,
             segment=segment,
             subject_line=subject_line,
+            subject_line_b=subject_line_b,
             preview_text=preview_text,
-            body_draft=body_draft,
+            body_html=body_html,
+            body_text=body_text,
             reply_to=reply_to,
             cta=cta,
+            utm_source=utm_source,
+            utm_campaign=utm_campaign,
+            links_checked=links_checked,
         )
         self.drafts[f"email-{self._counter:06d}"] = draft
         return draft
 
+    # ------------------------------------------------------------------ #
+    # Draft lifecycle
+    # ------------------------------------------------------------------ #
     def list_drafts(self, status: Optional[str] = None) -> list[EmailCampaignDraft]:
         results = list(self.drafts.values())
         if status:
@@ -96,6 +279,14 @@ class BrevoEmailPlanner:
             raise KeyError(f"Draft {draft_id} not found")
         if d.status != "draft":
             raise ValueError(f"Draft {draft_id} is {d.status}, not draft")
+        # Re-check links before approval
+        d.links_checked = self.check_links(d.body_html)
+        broken = [l for l in d.links_checked if l.get("broken")]
+        if broken:
+            raise ValueError(
+                f"Cannot approve: {len(broken)} broken link(s) found. "
+                "Fix links before approving."
+            )
         d.status = "approved"
         return d
 
@@ -106,6 +297,9 @@ class BrevoEmailPlanner:
         d.status = "rejected"
         return d
 
+    # ------------------------------------------------------------------ #
+    # Consent / suppression
+    # ------------------------------------------------------------------ #
     def check_consent(self, product_id: str) -> dict:
         """Return consent/suppression status for a product's contacts."""
         profile = self.profiles.get(product_id)
@@ -127,3 +321,22 @@ class BrevoEmailPlanner:
             "Signup source: organic / paid / referral / cold_outreach",
             "Consent status: opted_in / opted_out",
         ]
+
+    # ------------------------------------------------------------------ #
+    # A/B test recommendation
+    # ------------------------------------------------------------------ #
+    def recommend_ab_test(self, draft_id: str) -> dict:
+        """Recommend A/B test variables for a draft."""
+        d = self.drafts.get(draft_id)
+        if not d:
+            raise KeyError(f"Draft {draft_id} not found")
+        return {
+            "draft_id": draft_id,
+            "subject_line_a": d.subject_line,
+            "subject_line_b": d.subject_line_b or "Generate a shorter, benefit-led variant",
+            "test_variable": "subject_line",
+            "recommendation": (
+                "Test subject_line_a vs subject_line_b on a 10% sample, "
+                "then send the winner to the remaining 90%."
+            ),
+        }
