@@ -46,7 +46,7 @@ icp:
 channels:
   email:
     enabled: true
-    provider: "smtp"
+    provider: smtp
     max_daily_sends: 50
     require_approval: true
     send_to_risky: false
