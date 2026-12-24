@@ -9,7 +9,10 @@ list tracked with SQLite's ``PRAGMA user_version`` so existing user DBs
 upgrade cleanly in place.
 """
 
+import asyncio
 import json
+import sqlite3
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -714,6 +717,30 @@ _CONVERSATION_COLUMNS = frozenset({
 })
 
 
+# Pause between tries while another connection is switching a new file to WAL.
+_WAL_RETRY_SECONDS = 0.05
+
+
+def _statements(script: str) -> list[str]:
+    """Split a migration into single statements.
+
+    ``executescript`` commits any open transaction before it runs, so a
+    migration that must share one transaction with its version bump has to be
+    run statement by statement. ``complete_statement`` knows about strings,
+    comments and trigger bodies, where a semicolon ends nothing.
+    """
+    statements, current = [], ""
+    for piece in script.split(";")[:-1]:
+        current += piece + ";"
+        if sqlite3.complete_statement(current):
+            statements.append(current.strip())
+            current = ""
+    rest = current + script.rpartition(";")[2]
+    if rest.strip():
+        statements.append(rest.strip())
+    return statements
+
+
 class StateManager:
     def __init__(self, db_path: str | None = None):
         if not db_path:
@@ -735,8 +762,26 @@ class StateManager:
         async with storage.connect(self.db_path, timeout=BUSY_TIMEOUT_SECONDS) as db:
             yield db
 
+    @staticmethod
+    async def _enable_wal(db) -> None:
+        """Switch the file to WAL, waiting for others doing the same.
+
+        SQLite can answer "database is locked" here at once, without using the
+        busy timeout, when several connections open a new file together.
+        """
+        deadline = time.monotonic() + BUSY_TIMEOUT_SECONDS
+        while True:
+            try:
+                await db.execute("PRAGMA journal_mode=WAL")
+                return
+            except sqlite3.OperationalError as e:
+                if "locked" not in str(e) or time.monotonic() >= deadline:
+                    raise
+            await asyncio.sleep(_WAL_RETRY_SECONDS)
+
     async def init_db(self):
-        """Create/upgrade the schema. Safe to call on every startup."""
+        """Create/upgrade the schema. Safe to call on every startup, and from
+        several tasks or processes at once."""
         if storage.manages_schema(self.db_path):
             # A backend that owns its schema is only checked, never migrated here.
             await storage.check_schema(self.db_path)
@@ -745,17 +790,30 @@ class StateManager:
         async with self._connect() as db:
             # WAL is persistent in the DB file: readers (dashboard) never
             # block the writer (agent) and vice versa.
-            await db.execute("PRAGMA journal_mode=WAL")
+            await self._enable_wal(db)
             await db.execute("PRAGMA synchronous=NORMAL")
 
             async with db.execute("PRAGMA user_version") as cursor:
                 (version,) = await cursor.fetchone()
 
             for target, script in enumerate(MIGRATIONS, start=1):
-                if version < target:
-                    await db.executescript(script)
-                    await db.execute(f"PRAGMA user_version = {target}")
+                if version >= target:
+                    continue
+                # Take the write lock, then look again: another process may
+                # have run this step while we waited. The step and its version
+                # bump commit together, so a failure leaves neither.
+                await db.execute("BEGIN IMMEDIATE")
+                try:
+                    async with db.execute("PRAGMA user_version") as cursor:
+                        (version,) = await cursor.fetchone()
+                    if version < target:
+                        for statement in _statements(script):
+                            await db.execute(statement)
+                        await db.execute(f"PRAGMA user_version = {target}")
                     await db.commit()
+                except BaseException:
+                    await db.rollback()
+                    raise
 
     # ── Companies ──
 

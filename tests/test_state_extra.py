@@ -1,12 +1,15 @@
 """Extra coverage for the state layer: CRUD, dedup, analytics, robustness."""
 
+import asyncio
 import os
 import json
+import sqlite3
 
 import pytest
 import pytest_asyncio
 
-from sellbird.state import StateManager
+import sellbird.state as state_mod
+from sellbird.state import MIGRATIONS, StateManager
 from sellbird.models.company import Company
 from sellbird.models.prospect import Prospect
 from sellbird.models.campaign import Campaign, EmailStep
@@ -307,3 +310,51 @@ async def test_campaign_stats_zero_prospects_no_division_error(state):
     await state.add_campaign(Campaign(id="", name="Empty", status="active"))
     stats = await state.get_campaign_stats()
     assert stats[0]["reply_rate"] == 0
+
+
+# ── concurrent first start ──
+
+
+@pytest.mark.asyncio
+async def test_concurrent_init_db_on_a_new_database(tmp_path):
+    """The dashboard and the CLI can both create the database on first run."""
+    for i in range(5):
+        path = str(tmp_path / f"new{i}.db")
+        await asyncio.gather(*[StateManager(path).init_db() for _ in range(6)])
+        with sqlite3.connect(path) as db:
+            assert db.execute("PRAGMA user_version").fetchone() == (len(MIGRATIONS),)
+
+
+@pytest.mark.asyncio
+async def test_a_failed_migration_leaves_nothing_behind(tmp_path, monkeypatch):
+    """The step and its version bump are one transaction, so it can be retried."""
+    path = str(tmp_path / "x.db")
+    await StateManager(path).init_db()
+    good = "CREATE TABLE extra (id TEXT);"
+    monkeypatch.setattr(state_mod, "MIGRATIONS", [*MIGRATIONS, good + "INSERT INTO missing VALUES (1);"])
+    with pytest.raises(sqlite3.OperationalError):
+        await StateManager(path).init_db()
+    with sqlite3.connect(path) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (len(MIGRATIONS),)
+
+    monkeypatch.setattr(state_mod, "MIGRATIONS", [*MIGRATIONS, good])
+    await StateManager(path).init_db()
+    with sqlite3.connect(path) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (len(MIGRATIONS) + 1,)
+
+
+def test_split_migrations_build_the_same_schema():
+    """Statement by statement gives what executescript gave, triggers included."""
+    def schema(run):
+        db = sqlite3.connect(":memory:")
+        for script in MIGRATIONS:
+            run(db, script)
+        rows = db.execute("SELECT type, name, sql FROM sqlite_master ORDER BY type, name").fetchall()
+        db.close()
+        return rows
+
+    def split(db, script):
+        for statement in state_mod._statements(script):
+            db.execute(statement)
+
+    assert schema(split) == schema(lambda db, script: db.executescript(script))

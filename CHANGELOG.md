@@ -17,6 +17,10 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **Starting Sellbird twice on a new database no longer breaks it.** The
+  dashboard and the CLI could both run the same upgrade step, which failed with
+  "duplicate column name" and left the database half upgraded. Each step now
+  runs once, in one transaction with its version number.
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All
