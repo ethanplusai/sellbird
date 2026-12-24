@@ -26,6 +26,7 @@ Hardening notes:
 """
 
 import asyncio
+import base64
 import json
 import logging
 import random
@@ -535,6 +536,28 @@ class Scout:
             logger.debug(f"DuckDuckGo returned {len(results)} results")
         return results[:MAX_RESULTS_PER_QUERY]
 
+    @staticmethod
+    def _unwrap_bing_link(href: str) -> str:
+        """The page a Bing result points to.
+
+        Bing links to ``bing.com/ck/a?...&u=a1<base64url of the real URL>``.
+        A link that isn't one of those, or can't be read, comes back unchanged.
+        """
+        try:
+            parsed = urlparse(href)
+            host = (parsed.hostname or "").lower()
+            if not (host == "bing.com" or host.endswith(".bing.com")) or parsed.path != "/ck/a":
+                return href
+            target = parse_qs(parsed.query).get("u", [""])[0]
+            if not target.startswith("a1"):
+                return href
+            encoded = target[2:]
+            encoded += "=" * (-len(encoded) % 4)
+            real = base64.urlsafe_b64decode(encoded).decode("utf-8")
+        except ValueError:  # bad URL, base64 or UTF-8
+            return href
+        return real if real.startswith(("http://", "https://")) else href
+
     async def _search_bing(self, query: str) -> list[tuple[str, str]]:
         """Search via Bing HTML scraping — less aggressive than Google."""
         url = f"https://www.bing.com/search?q={quote_plus(query)}&count={MAX_RESULTS_PER_QUERY}"
@@ -552,7 +575,7 @@ class Scout:
             snippet_el = item.select_one(".b_caption p")
             if not (link and link.get("href")):
                 continue
-            href = self._attr_str(link.get("href"))
+            href = self._unwrap_bing_link(self._attr_str(link.get("href")))
             snippet = snippet_el.get_text().strip() if snippet_el else ""
             if href.startswith("http"):
                 results.append((href, snippet))

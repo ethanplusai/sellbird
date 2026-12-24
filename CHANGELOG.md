@@ -17,6 +17,9 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **The free web search finds companies on Bing again.** Bing's results are
+  now `bing.com/ck/a` redirects, so every result looked like bing.com itself
+  and was dropped. The Scout reads the real address out of the link.
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All
