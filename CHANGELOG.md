@@ -17,6 +17,13 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **An overloaded Overpass server that answers 406 hands over to the next
+  mirror.** Under load, overpass-api.de answers some requests with a 406 error
+  page rather than a 429 or 503. A 406 failed the whole search on the first
+  mirror instead of walking on, so free OpenStreetMap discovery stopped while
+  the other mirrors were answering. 406 now counts with the other "this mirror,
+  right now" statuses.
+
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All
