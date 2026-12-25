@@ -7,7 +7,6 @@ one parent company without mixing their data.
 
 Departments mapped to code:
 - Cold outreach  -> Sellbird (discover, enrich, verify, write, send, approve)
-- Paid ads       -> vikara/paid_ads.py (research, propose, monitor, optimise)
 - Permission email -> vikara/brevo_email.py (draft, segment, schedule, approve)
 - SEO            -> vikara/seo_intel.py (keywords, opportunities, audits)
 - Competitor intel -> vikara/competitor_intel.py (research, monitor, report)

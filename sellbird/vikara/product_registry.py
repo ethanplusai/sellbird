@@ -65,7 +65,7 @@ class ProductRegistry:
                 description="AI prompt engineering and optimization platform.",
                 conversion_goal="signup",
                 target_audience="Prompt engineers, AI teams, content creators",
-                acquisition_channels=["seo", "cold_outreach", "paid_search"],
+                acquisition_channels=["seo", "cold_outreach"],
             ),
             Product(
                 id="citable",
@@ -73,7 +73,7 @@ class ProductRegistry:
                 description="AI-powered citation and research management tool.",
                 conversion_goal="signup",
                 target_audience="Researchers, academics, students, analysts",
-                acquisition_channels=["seo", "cold_outreach", "paid_search"],
+                acquisition_channels=["seo", "cold_outreach"],
             ),
             Product(
                 id="morphfolio",
@@ -81,7 +81,7 @@ class ProductRegistry:
                 description="Portfolio automation for designers and creatives.",
                 conversion_goal="trial",
                 target_audience="Designers, photographers, agencies",
-                acquisition_channels=["seo", "cold_outreach", "paid_social"],
+                acquisition_channels=["seo", "cold_outreach"],
             ),
             Product(
                 id="ai-slop-checker",
@@ -89,7 +89,7 @@ class ProductRegistry:
                 description="Detects low-quality AI-generated content.",
                 conversion_goal="signup",
                 target_audience="Content teams, editors, publishers",
-                acquisition_channels=["seo", "cold_outreach", "paid_search"],
+                acquisition_channels=["seo", "cold_outreach"],
             ),
         ]
         for p in defaults:

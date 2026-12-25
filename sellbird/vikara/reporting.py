@@ -24,11 +24,10 @@ class Reporting:
     """Generates marketing reports. Hermes compiles data; you read it."""
 
     def __init__(self, product_registry, marketing_director, growth_analytics,
-                 paid_ads_planner, email_planner, seo_intel, competitor_intel):
+                 email_planner, seo_intel, competitor_intel):
         self.registry = product_registry
         self.director = marketing_director
         self.growth = growth_analytics
-        self.ads = paid_ads_planner
         self.email = email_planner
         self.seo = seo_intel
         self.competitor = competitor_intel

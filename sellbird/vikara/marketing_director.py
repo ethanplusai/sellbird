@@ -5,7 +5,6 @@ layer. It researches, plans, proposes, analyses, and reports — but never
 executes consequential actions without explicit approval.
 
 Departments:
-- Paid ads (research, propose, monitor, optimise — launch requires approval)
 - Permission email (draft, segment, schedule — send requires approval)
 - Cold outreach (Sellbird engine — send requires approval)
 - SEO (research, audit, recommend)
@@ -38,7 +37,6 @@ class ProposalStatus(str, Enum):
 
 
 class Department(str, Enum):
-    PAID_ADS = "paid_ads"
     EMAIL = "email"
     COLD_OUTREACH = "cold_outreach"
     SEO = "seo"
@@ -196,9 +194,13 @@ class MarketingDirector:
     def _load(self) -> None:
         data = read_json("vikara_proposals")
         if data:
-            self._proposals = {
-                pid: Proposal.from_dict(d) for pid, d in data.items()
-            }
+            for pid, d in data.items():
+                try:
+                    d["department"] = Department(d["department"])
+                    self._proposals[pid] = Proposal.from_dict(d)
+                except ValueError:
+                    # Skip proposals with departments that no longer exist (e.g. paid_ads removed)
+                    continue
             self._counter = max(self._counter, len(self._proposals))
 
     # ------------------------------------------------------------------ #
@@ -234,68 +236,6 @@ class MarketingDirector:
             f"All proposals for {len(products)} product(s) are resolved. "
             "Use 'research' or 'analyse' to find new opportunities."
         )
-
-    # ------------------------------------------------------------------ #
-    # Paid ads proposals (Section 4 of spec)
-    # ------------------------------------------------------------------ #
-    def propose_paid_ads_research(self, product_id: str, platforms: list[str]) -> Proposal:
-        """Research advertising opportunities for a product."""
-        p = self.registry.get(product_id)
-        if not p:
-            raise ValueError(f"Unknown product: {product_id}")
-        payload = {
-            "product_id": product_id,
-            "product_name": p.name,
-            "platforms": platforms,
-            "research_type": "advertising_opportunities",
-            "target_audience": p.target_audience,
-            "conversion_goal": p.conversion_goal,
-        }
-        return self.propose(Proposal(
-            id=self._next_id(),
-            department=Department.PAID_ADS,
-            product_id=product_id,
-            action="research_advertising_opportunities",
-            payload=payload,
-            rationale=(
-                f"Identify where {p.name}'s target audience "
-                f"({p.target_audience}) is most reachable via paid ads."
-            ),
-            estimated_impact="Prioritise the highest-intent platform first.",
-            confidence="medium",
-        ))
-
-    def propose_paid_ads_campaign(
-        self, product_id: str, platform: str, budget_daily: str,
-        objective: str, audience: str,
-    ) -> Proposal:
-        """Propose a paid advertising campaign. Launch requires approval."""
-        p = self.registry.get(product_id)
-        payload = {
-            "product_id": product_id,
-            "product_name": p.name,
-            "platform": platform,
-            "budget_daily": budget_daily,
-            "objective": objective,
-            "audience": audience,
-            "landing_page": p.website,
-            "tracking_parameters": {"utm_source": platform, "utm_medium": "cpc", "utm_campaign": product_id},
-        }
-        return self.propose(Proposal(
-            id=self._next_id(),
-            department=Department.PAID_ADS,
-            product_id=product_id,
-            action="launch_paid_ads_campaign",
-            payload=payload,
-            rationale=(
-                f"Launch {platform} campaign for {p.name} targeting "
-                f"{audience} with objective {objective}."
-            ),
-            estimated_impact=f"Drive {objective} for {p.name}.",
-            cost_estimate=budget_daily,
-            confidence="medium",
-            risk="medium",
-        ))
 
     # ------------------------------------------------------------------ #
     # Email proposals (Section 7 of spec - permission-based)

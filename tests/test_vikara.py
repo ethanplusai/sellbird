@@ -1,6 +1,6 @@
 """Vikara Marketing OS — Full system test suite.
 
-Tests every department: product registry, marketing director, paid ads,
+Tests every department: product registry, marketing director,
 brevo email, SEO crawler, competitor intel, growth analytics, reporting,
 approval workflow, persistence, and CLI.
 
@@ -21,7 +21,6 @@ from sellbird.vikara.product_registry import ProductRegistry, Product
 from sellbird.vikara.marketing_director import (
     MarketingDirector, Department, ProposalStatus, Proposal,
 )
-from sellbird.vikara.paid_ads import PaidAdsPlanner, CampaignProposal
 from sellbird.vikara.brevo_email import BrevoEmailPlanner, EmailCampaignDraft
 from sellbird.vikara.seo_intel import (
     SEOIntel, SEOAuditResult, PageAudit, _SEOCrawler,
@@ -40,14 +39,13 @@ def fresh_vikara():
     """Create a fresh set of components (no shared state)."""
     registry = ProductRegistry()
     director = MarketingDirector(registry)
-    ads = PaidAdsPlanner()
     email = BrevoEmailPlanner()
     seo = SEOIntel()
     competitor = CompetitorIntel()
     growth = GrowthAnalytics()
     approvals = ApprovalWorkflow()
-    reporting = Reporting(registry, director, growth, ads, email, seo, competitor)
-    return registry, director, ads, email, seo, competitor, growth, approvals, reporting
+    reporting = Reporting(registry, director, growth, email, seo, competitor)
+    return registry, director, email, seo, competitor, growth, approvals, reporting
 
 
 results: list[str] = []
@@ -123,20 +121,13 @@ def test_marketing_director():
     print("\n=== Marketing Director ===")
     registry, director, *_ = fresh_vikara()
 
-    # Propose paid ads research
-    prop = director.propose_paid_ads_research("promptforger", ["google_ads", "meta_ads"])
+    # Propose SEO research
+    prop = director.propose_seo_opportunities("promptforger")
     check("proposal created", prop.id is not None)
     check("proposal status proposed", prop.status == ProposalStatus.PROPOSED)
-    check("proposal department", prop.department == Department.PAID_ADS)
+    check("proposal department", prop.department == Department.SEO)
     check("proposal product", prop.product_id == "promptforger")
     check("proposal rationale", "Promptforger" in prop.rationale)
-
-    # Unknown product
-    try:
-        director.propose_paid_ads_research("nonexistent", ["google_ads"])
-        check("reject unknown product", False, "should have raised ValueError")
-    except ValueError:
-        check("reject unknown product", True)
 
     # List proposals
     proposals = director.list_proposals()
@@ -193,81 +184,9 @@ def test_marketing_director():
 # --------------------------------------------------------------------------- #
 # 3. Paid Ads
 # --------------------------------------------------------------------------- #
-def test_paid_ads():
-    print("\n=== Paid Ads ===")
-    _, _, ads, *_ = fresh_vikara()
-
-    # Register account
-    acct = ads.register_account("google_ads", "1234567890")
-    check("register google ads account", acct.platform == "google_ads")
-    check("account not connected initially", acct.connected is False)
-
-    # Unsupported platform
-    try:
-        ads.register_account("unsupported_platform")
-        check("reject unsupported platform", False, "should raise ValueError")
-    except ValueError:
-        check("reject unsupported platform", True)
-
-    # Platform recommendation
-    rec = ads.recommend_platform("Promptforger", "Prompt engineers", "signup")
-    check("platform recommendation", "product" in rec and "recommendation" in rec)
-    check("recommendation non-empty", len(rec["recommendation"]) >= 1)
-
-    # Build campaign proposal
-    campaign = ads.build_campaign_proposal(
-        product_id="promptforger",
-        product_name="Promptforger",
-        platform="google_ads",
-        budget_daily="$50",
-        objective="leads",
-        audience="Prompt engineers",
-        website="https://promptforger.com",
-    )
-    check("campaign proposal", campaign.product_id == "promptforger")
-    check("campaign platform", campaign.platform == "google_ads")
-    check("campaign objective", campaign.objective == "leads")
-    check("campaign budget", campaign.budget_daily == "$50")
-    check("campaign requires approval", campaign.requires_approval is True)
-    check("campaign has ad groups", len(campaign.ad_groups) >= 1)
-    check("campaign has ad copy", len(campaign.ad_copy) >= 1)
-    check("campaign tracking params", "utm_source" in campaign.tracking_params)
-
-    # TikTok campaign
-    tiktok = ads.build_campaign_proposal(
-        product_id="morphfolio", product_name="MorphFolio",
-        platform="tiktok_ads", budget_daily="$100",
-        objective="awareness", audience="Gen Z designers",
-        website="https://morphfolio.com",
-    )
-    check("tiktok campaign", tiktok.platform == "tiktok_ads")
-
-    # Unsupported platform in build
-    try:
-        ads.build_campaign_proposal("p", "P", "unsupported", "$10", "leads", "aud")
-        check("reject unsupported build", False, "should raise ValueError")
-    except ValueError:
-        check("reject unsupported build", True)
-
-    # Monitor metrics list
-    metrics = ads.monitor_metrics()
-    check("metrics list", "spend" in metrics and "roas" in metrics and "ctr" in metrics)
-
-    # Anomaly detection
-    flags = ads.detect_anomalies(
-        current={"spend": 200, "ctr": 0.02, "cpc": 5.0, "cpa": 50.0, "roas": 2.0},
-        baseline={"spend": 100, "ctr": 0.04, "cpc": 4.0, "cpa": 40.0, "roas": 3.0},
-    )
-    check("anomaly detection", len(flags) >= 1)
-    check("anomaly flags are strings", all(isinstance(f, str) for f in flags))
-
-
-# --------------------------------------------------------------------------- #
-# 4. Brevo Email
-# --------------------------------------------------------------------------- #
 def test_brevo_email():
     print("\n=== Brevo Email ===")
-    _, _, _, email, *_ = fresh_vikara()
+    _, _, email, *_ = fresh_vikara()
 
     # Register product profile
     profile = email.register_product_profile(
@@ -363,7 +282,7 @@ def test_brevo_email():
 # --------------------------------------------------------------------------- #
 def test_seo():
     print("\n=== SEO ===")
-    _, _, _, _, seo, *_ = fresh_vikara()
+    _, _, _, seo, *_ = fresh_vikara()
 
     # Keyword research
     kw = seo.keyword_research("promptforger", "Promptforger", ["prompt engineering", "ai prompts"])
@@ -421,7 +340,7 @@ def test_seo():
 # --------------------------------------------------------------------------- #
 def test_competitor_intel():
     print("\n=== Competitor Intel ===")
-    _, _, _, _, _, competitor, *_ = fresh_vikara()
+    _, _, _, _, competitor, *_ = fresh_vikara()
 
     # Add competitor
     profile = competitor.add_competitor(
@@ -463,7 +382,7 @@ def test_competitor_intel():
 # --------------------------------------------------------------------------- #
 def test_growth_analytics():
     print("\n=== Growth Analytics ===")
-    _, _, _, _, _, _, growth, *_ = fresh_vikara()
+    _, _, _, _, _, growth, *_ = fresh_vikara()
 
     # Record events
     growth.record_event(GrowthEvent(
@@ -540,7 +459,7 @@ def test_growth_analytics():
 # --------------------------------------------------------------------------- #
 def test_reporting():
     print("\n=== Reporting ===")
-    registry, director, growth, ads, email, seo, competitor, approvals, reporting = fresh_vikara()
+    registry, director, email, seo, competitor, growth, approvals, reporting = fresh_vikara()
 
     # Daily report
     daily = reporting.daily_report("promptforger")
@@ -566,14 +485,14 @@ def test_reporting():
 # --------------------------------------------------------------------------- #
 def test_approval_workflow():
     print("\n=== Approval Workflow ===")
-    _, _, _, _, _, _, _, approvals, _ = fresh_vikara()
+    _, _, _, _, _, _, approvals, _ = fresh_vikara()
 
     # Request approval
     record = approvals.request_approval(
         action="launch_google_ads_campaign",
         payload={"platform": "google_ads", "budget": "$50"},
         product_id="promptforger",
-        department="paid_ads",
+        department="email",
     )
     check("approval created", record.id is not None)
     check("approval status pending", record.status == "pending")
@@ -671,7 +590,7 @@ def test_cli():
     # Propose
     r = subprocess.run(
         [sys.executable, "-m", "sellbird.vikara.cli", "propose",
-         "--product", "promptforger", "--department", "ads"],
+         "--product", "promptforger", "--department", "email"],
         capture_output=True, text=True, cwd="/tmp/sellbird",
     )
     check("cli propose runs", r.returncode == 0, r.stderr[:200])
@@ -727,7 +646,6 @@ def test_cli():
 if __name__ == "__main__":
     test_product_registry()
     test_marketing_director()
-    test_paid_ads()
     test_brevo_email()
     test_seo()
     test_competitor_intel()
