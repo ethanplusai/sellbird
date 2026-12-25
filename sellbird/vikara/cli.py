@@ -22,6 +22,7 @@ Extends the Sellbird CLI with `vikara` subcommands:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from typing import Optional
 
@@ -295,7 +296,7 @@ class VikaraApp:
         if not product:
             print(f"Unknown product: {args.product}")
             return 1
-        crawl = self.seo.audit(args.product, product.name, product.website, max_pages=50)
+        crawl = self.seo.audit(args.product, product.name, product.website, max_pages=args.max_pages)
         report = self.seo_framework.build_report(args.product, product.name, product.website, crawl)
         print(f"\nSEO Audit Report — {product.name}")
         print(f"  Website: {report.website or 'not set'}")
@@ -452,6 +453,81 @@ class VikaraApp:
             print()
         return 0
 
+    def cmd_config_check(self, _args: argparse.Namespace) -> int:
+        """Validate environment and configuration. Fast-fail with clear
+        messages if required keys are missing."""
+        print("\nVikara Marketing OS — Configuration Check\n")
+
+        # Required env vars for platform connections (partial autonomy)
+        required_for_connect = {
+            "BREVO_API_KEY": "Brevo permission-based email",
+            "GOOGLE_ADS_DEVELOPER_TOKEN": "Google Ads API",
+            "GOOGLE_ADS_CLIENT_ID": "Google Ads OAuth",
+            "GOOGLE_ADS_CLIENT_SECRET": "Google Ads OAuth",
+            "META_ACCESS_TOKEN": "Meta Ads API",
+            "TIKTOK_ACCESS_TOKEN": "TikTok Ads API",
+        }
+
+        # Optional but recommended
+        optional = {
+            "SELLBIRD_HOME": "Vikara data directory override",
+            "GITHUB_TOKEN": "GitHub push/clone",
+        }
+
+        missing_required = []
+        present = []
+
+        for var, desc in required_for_connect.items():
+            val = os.environ.get(var)
+            if val:
+                present.append(f"  [OK] {var} — {desc}")
+            else:
+                missing_required.append(f"  [MISSING] {var} — {desc}")
+
+        for var, desc in optional.items():
+            val = os.environ.get(var)
+            if val:
+                present.append(f"  [OK] {var} — {desc}")
+            else:
+                print(f"  [INFO] {var} not set — {desc}")
+
+        # Check persistence directory
+        from sellbird.vikara.persistence import _vikara_data_dir
+        data_dir = _vikara_data_dir()
+        print(f"  [OK] Data directory: {data_dir}")
+
+        # Check persisted state files
+        import json
+        for fname in ("vikara_products.json", "vikara_proposals.json",
+                       "vikara_approvals.json", "vikara_email_drafts.json",
+                       "vikara_competitor_reports.json", "vikara_competitors.json",
+                       "vikara_seo_audits.json", "vikara_growth_events.json"):
+            path = data_dir / fname
+            if path.exists():
+                try:
+                    with open(path) as f:
+                        content = json.load(f)
+                    count = len(content) if isinstance(content, (dict, list)) else 1
+                    print(f"  [OK] {fname} — {count} record(s)")
+                except (json.JSONDecodeError, OSError) as e:
+                    print(f"  [CORRUPT] {fname} — {e}")
+            else:
+                print(f"  [NEW] {fname} — not yet created")
+
+        print()
+        if missing_required:
+            print("  MISSING REQUIRED ENV VARS (for platform connections):")
+            for m in missing_required:
+                print(f"    {m}")
+            print()
+            print("  Add these to .env or export them before connecting ad/email platforms.")
+            print("  Core OS functions (proposals, reports, SEO audit) work without them.")
+            return 1
+
+        print("  All required environment variables are set.")
+        print("  You can connect platform APIs for read-only data collection.")
+        return 0
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -498,6 +574,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_seo_report = sub.add_parser("seo-report", help="Full structured SEO audit report (marketingskills format)")
     p_seo_report.add_argument("product", help="Product ID")
+    p_seo_report.add_argument("--max-pages", type=int, default=50, help="Max pages to crawl (default: 50)")
 
     p_payback = sub.add_parser("payback", help="Payback period / LTV:CAC analysis")
     p_payback.add_argument("product", help="Product ID")
@@ -522,6 +599,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_budget.add_argument("--phase", default="testing", choices=["testing", "scaling"], help="Budget phase")
 
     sub.add_parser("alerts", help="Pending approvals and proposals")
+
+    p_cc = sub.add_parser("config-check", help="Validate environment and configuration")
+    p_cc.add_argument("--fix", action="store_true", help="Show how to fix missing vars")
 
     return parser
 
@@ -555,6 +635,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         "competitors": app.cmd_competitors,
         "growth": app.cmd_growth,
         "alerts": app.cmd_alerts,
+        "config-check": app.cmd_config_check,
     }
     return cmd_map[args.command](args)
 

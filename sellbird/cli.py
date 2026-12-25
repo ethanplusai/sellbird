@@ -1629,7 +1629,9 @@ def main():
         sys.exit(0)
 
     try:
-        args.func(args)
+        rc = args.func(args)
+        if rc is not None:
+            sys.exit(rc)
     except KeyboardInterrupt:
         print("\n  Interrupted. Goodbye.")
         sys.exit(130)

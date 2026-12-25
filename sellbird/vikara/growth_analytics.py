@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
 
+from sellbird.vikara.persistence import read_json, write_json
+
 
 @dataclass
 class GrowthEvent:
@@ -61,12 +63,17 @@ class GrowthAnalytics:
     def __init__(self):
         self.events: list[GrowthEvent] = []
         self.metrics: dict[str, GrowthMetrics] = {}
+        self._load()
 
+    # ------------------------------------------------------------------ #
+    # Event recording
+    # ------------------------------------------------------------------ #
     def record_event(self, event: GrowthEvent) -> None:
         """Record a structured growth event. Product backends send these."""
         if event.event_type not in self.IMPORTANT_EVENTS:
             raise ValueError(f"Unknown event type: {event.event_type}")
         self.events.append(event)
+        self._persist()
 
     def events_for_product(self, product_id: str) -> list[GrowthEvent]:
         return [e for e in self.events if e.product_id == product_id]
@@ -128,3 +135,68 @@ class GrowthAnalytics:
         )
         self.metrics[product_id] = metrics
         return metrics
+
+    # ------------------------------------------------------------------ #
+    # Persistence
+    # ------------------------------------------------------------------ #
+    def _persist(self) -> None:
+        write_json(
+            "vikara_growth_events",
+            {
+                "events": [
+                    {
+                        "product_id": e.product_id,
+                        "event_type": e.event_type,
+                        "timestamp": e.timestamp,
+                        "user_id": e.user_id,
+                        "attribution_source": e.attribution_source,
+                        "attribution_campaign": e.attribution_campaign,
+                        "revenue_cents": e.revenue_cents,
+                        "metadata": e.metadata,
+                    }
+                    for e in self.events
+                ],
+                "metrics": {
+                    pid: {
+                        "product_id": m.product_id,
+                        "product_name": m.product_name,
+                        "cac": m.cac,
+                        "ltv": m.ltv,
+                        "ltv_cac_ratio": m.ltv_cac_ratio,
+                        "roas": m.roas,
+                        "roi": m.roi,
+                        "mrr": m.mrr,
+                        "arr": m.arr,
+                        "trial_to_paid": m.trial_to_paid,
+                        "churn": m.churn,
+                        "revenue_per_customer": m.revenue_per_customer,
+                        "cost_per_lead": m.cost_per_lead,
+                        "cost_per_acquisition": m.cost_per_acquisition,
+                        "marketing_spend_pct_of_revenue": m.marketing_spend_pct_of_revenue,
+                        "data_limitations": m.data_limitations,
+                        "calculated_at": m.calculated_at,
+                    }
+                    for pid, m in self.metrics.items()
+                },
+            },
+        )
+
+    def _load(self) -> None:
+        data = read_json("vikara_growth_events")
+        if not data:
+            return
+        self.events = [
+            GrowthEvent(
+                product_id=e["product_id"],
+                event_type=e["event_type"],
+                timestamp=e["timestamp"],
+                user_id=e.get("user_id"),
+                attribution_source=e.get("attribution_source"),
+                attribution_campaign=e.get("attribution_campaign"),
+                revenue_cents=e.get("revenue_cents"),
+                metadata=e.get("metadata", {}),
+            )
+            for e in data.get("events", [])
+        ]
+        for pid, m in data.get("metrics", {}).items():
+            self.metrics[pid] = GrowthMetrics(**m)

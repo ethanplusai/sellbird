@@ -182,12 +182,12 @@ class BrevoEmailPlanner:
 
         Returns a list of {url, status_code, broken} dicts.
         Uses httpx HEAD requests where possible, falling back to GET.
+        Safe to call from both sync and async contexts.
         """
         import httpx
         import asyncio
 
         urls = self.extract_links(html_body)
-        results: list[dict] = []
 
         async def _check_one(client: httpx.AsyncClient, url: str) -> dict:
             if not url.startswith(("http://", "https://")):
@@ -206,7 +206,7 @@ class BrevoEmailPlanner:
                 return {"url": url, "status_code": None, "broken": True,
                         "reason": str(e)}
 
-        async def _check_all():
+        async def _check_all() -> list[dict]:
             async with httpx.AsyncClient(
                 follow_redirects=True, timeout=timeout,
                 headers={"User-Agent": "VikaraEmail/1.0 link-check"},
@@ -214,8 +214,17 @@ class BrevoEmailPlanner:
                 tasks = [_check_one(client, url) for url in urls]
                 return await asyncio.gather(*tasks, return_exceptions=False)
 
-        results = asyncio.run(_check_all())
-        return results
+        # Use asyncio.run() if no event loop is running; otherwise run in a
+        # worker thread to avoid "asyncio.run() cannot be called from a
+        # running event loop" errors.
+        try:
+            asyncio.get_running_loop()
+            import concurrent.futures
+            with concurrent.futures.ThreadPoolExecutor() as executor:
+                future = executor.submit(asyncio.run, _check_all())
+                return future.result(timeout=timeout * max(len(urls), 1) + 10)
+        except RuntimeError:
+            return asyncio.run(_check_all())
 
     # ------------------------------------------------------------------ #
     # Draft campaign

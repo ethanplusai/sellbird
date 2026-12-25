@@ -289,20 +289,30 @@ class _SEOCrawler:
     async def _audit_page(
         self, client: httpx.AsyncClient, url: str,
     ) -> PageAudit:
-        """Fetch and audit a single page."""
+        """Fetch and audit a single page with retry on transient errors."""
         issues: list[str] = []
         recommendations: list[str] = []
 
-        try:
-            resp = await client.get(url)
-        except httpx.RequestError as e:
+        # Retry up to 3 times on transient network errors
+        last_error: Optional[Exception] = None
+        for attempt in range(3):
+            try:
+                resp = await client.get(url)
+                break
+            except httpx.RequestError as e:
+                last_error = e
+                if attempt < 2:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+                    continue
+        else:
+            # All retries exhausted
             return PageAudit(
                 url=url, status_code=None, title=None, title_length=None,
                 meta_description=None, meta_description_length=None,
                 h1=None, h1_count=0, canonical=None, robots_noindex=False,
                 has_json_ld=False, images_missing_alt=0, total_images=0,
                 internal_links=0, external_links=0,
-                issues=[f"Request failed: {e}"],
+                issues=[f"Request failed after 3 retries: {last_error}"],
                 recommendations=["Verify the URL is reachable and the server responds."],
             )
 

@@ -70,6 +70,7 @@ class CompetitorIntel:
             sources=[source] if source else [],
         )
         self.profiles[name.lower()] = profile
+        self._persist_competitors()
         return profile
 
     def record_observation(
@@ -87,6 +88,7 @@ class CompetitorIntel:
         profile.last_checked = datetime.now(timezone.utc).isoformat()
         if verified:
             profile.confidence = "medium"
+        self._persist_competitors()
         return profile
 
     def generate_report(self, product_id: str, product_name: str) -> CompetitorReport:
@@ -157,6 +159,25 @@ class CompetitorIntel:
             },
         )
 
+    def _persist_competitors(self) -> None:
+        write_json(
+            "vikara_competitors",
+            {
+                name: {
+                    "name": p.name,
+                    "product": p.product,
+                    "pricing": p.pricing,
+                    "positioning": p.positioning,
+                    "key_features": p.key_features,
+                    "weaknesses": p.weaknesses,
+                    "sources": p.sources,
+                    "last_checked": p.last_checked,
+                    "confidence": p.confidence,
+                }
+                for name, p in self.profiles.items()
+            },
+        )
+
     def _load(self) -> None:
         data = read_json("vikara_competitor_reports")
         if data:
@@ -179,4 +200,18 @@ class CompetitorIntel:
                     generated_at=d.get(
                         "generated_at", datetime.now(timezone.utc).isoformat()
                     ),
+                )
+        comp_data = read_json("vikara_competitors")
+        if comp_data:
+            for name, d in comp_data.items():
+                self.profiles[name] = CompetitorProfile(
+                    name=d["name"],
+                    product=d.get("product"),
+                    pricing=d.get("pricing"),
+                    positioning=d.get("positioning"),
+                    key_features=d.get("key_features", []),
+                    weaknesses=d.get("weaknesses", []),
+                    sources=d.get("sources", []),
+                    last_checked=d.get("last_checked"),
+                    confidence=d.get("confidence", "low"),
                 )
