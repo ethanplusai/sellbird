@@ -31,7 +31,7 @@ from sellbird.vikara.marketing_director import (
 )
 from sellbird.vikara.paid_ads import PaidAdsPlanner
 from sellbird.vikara.brevo_email import BrevoEmailPlanner
-from sellbird.vikara.seo_intel import SEOIntel
+from sellbird.vikara.seo_intel import SEOIntel, SEOAuditFramework
 from sellbird.vikara.competitor_intel import CompetitorIntel
 from sellbird.vikara.growth_analytics import GrowthAnalytics
 from sellbird.vikara.reporting import Reporting
@@ -47,6 +47,7 @@ class VikaraApp:
         self.ads = PaidAdsPlanner()
         self.email = BrevoEmailPlanner()
         self.seo = SEOIntel()
+        self.seo_framework = SEOAuditFramework()
         self.competitor = CompetitorIntel()
         self.growth = GrowthAnalytics()
         self.approvals = ApprovalWorkflow(state_manager)
@@ -289,6 +290,112 @@ class VikaraApp:
         print(f"\n  Research opportunities with: vikara propose --product {args.product} --department seo")
         return 0
 
+    def cmd_seo_report(self, args: argparse.Namespace) -> int:
+        product = self.registry.get(args.product)
+        if not product:
+            print(f"Unknown product: {args.product}")
+            return 1
+        crawl = self.seo.audit(args.product, product.name, product.website, max_pages=50)
+        report = self.seo_framework.build_report(args.product, product.name, product.website, crawl)
+        print(f"\nSEO Audit Report — {product.name}")
+        print(f"  Website: {report.website or 'not set'}")
+        print(f"  Generated: {report.generated_at}")
+        print(f"\n  Executive Summary: {report.executive_summary}")
+        if report.top_priority_issues:
+            print("\n  Top Priority Issues:")
+            for i in report.top_priority_issues:
+                print(f"    - {i}")
+        if report.quick_wins:
+            print("\n  Quick Wins:")
+            for w in report.quick_wins:
+                print(f"    - {w}")
+        if report.technical_findings:
+            print("\n  Technical Findings:")
+            for f in report.technical_findings:
+                print(f"    [{f.priority}] {f.issue} (impact: {f.impact})")
+                print(f"        Evidence: {f.evidence}")
+                print(f"        Fix: {f.fix}")
+        if report.on_page_findings:
+            print("\n  On-Page Findings:")
+            for f in report.on_page_findings:
+                print(f"    [{f.priority}] {f.issue} (impact: {f.impact})")
+                print(f"        Evidence: {f.evidence}")
+                print(f"        Fix: {f.fix}")
+        print("\n  Prioritized Action Plan:")
+        for step in report.prioritized_action_plan:
+            print(f"    - {step}")
+        print(f"\n  Schema limitation: {self.seo_framework.SCHEMA_LIMITATION_NOTE}")
+        return 0
+
+    def cmd_payback(self, args: argparse.Namespace) -> int:
+        product = self.registry.get(args.product)
+        if not product:
+            print(f"Unknown product: {args.product}")
+            return 1
+        analysis = self.ads.calculate_payback(
+            args.product, product.name,
+            ltv=args.ltv, cac=args.cac,
+            gross_margin=args.gross_margin,
+            monthly_revenue=args.monthly_revenue,
+            monthly_spend=args.monthly_spend,
+        )
+        print(f"\nPayback Analysis — {product.name}")
+        print(f"  LTV: {analysis.ltv or 'not set'}")
+        print(f"  CAC: {analysis.cac or 'not set'}")
+        print(f"  LTV:CAC: {analysis.ltv_cac_ratio or 'not calculable'}")
+        print(f"  Gross-margin payback: {analysis.gross_margin_payback_months or 'not calculable'} months")
+        print(f"  Cohort recovery target: {analysis.cohort_recovery_target}")
+        print(f"  Note: {analysis.note}")
+        return 0
+
+    def cmd_meta_decision(self, args: argparse.Namespace) -> int:
+        decision = self.ads.meta_decision(
+            args.campaign_id, args.tcpl, args.current_cpa,
+            args.ad_count, args.fatigue,
+        )
+        print(f"\nMeta Ads Decision — {decision.campaign_id}")
+        print(f"  TCPL: ${decision.tcpl or 'not set'}")
+        print(f"  Current CPA: ${decision.current_cpa or 'not set'}")
+        print(f"  Action: {decision.action.upper()}")
+        print(f"  Reason: {decision.reason}")
+        print(f"  Fatigue band: {decision.fatigue_band}")
+        print(f"  Ad count ceiling: {decision.ad_count_ceiling}")
+        print(f"  Rule: Never increase budget >20% at a time; wait 3-5 days between increases.")
+        return 0
+
+    def cmd_google_search(self, args: argparse.Namespace) -> int:
+        product = self.registry.get(args.product)
+        if not product:
+            print(f"Unknown product: {args.product}")
+            return 1
+        rec = self.ads.google_search_recommendations(product.name, product.target_audience or "")
+        print(f"\nGoogle Search Ads — {product.name}")
+        print(f"  Intent ladder:")
+        for item in rec.intent_ladder:
+            print(f"    - {item}")
+        print(f"  Match type gates:")
+        for mt, rule in rec.match_type_gates.items():
+            print(f"    {mt}: {rule}")
+        print(f"  Negative keywords: {', '.join(rec.negative_keywords)}")
+        print(f"  PMax guardrails:")
+        for g in rec.pmax_guardrails:
+            print(f"    - {g}")
+        print(f"  Structure: {rec.structure}")
+        return 0
+
+    def cmd_budget(self, args: argparse.Namespace) -> int:
+        plan = self.ads.budget_allocation_plan(args.total, args.phase)
+        print(f"\nBudget Allocation — {plan['phase']} phase")
+        print(f"  Total monthly budget: ${plan.get('total_budget', args.total):,.2f}")
+        if plan['phase'] == 'testing':
+            print(f"  Safe campaigns: ${plan['safe_campaigns']:,.2f} (70%)")
+            print(f"  Testing campaigns: ${plan['testing_campaigns']:,.2f} (30%)")
+        print(f"  Rule: {plan['rule']}")
+        if plan['phase'] == 'scaling':
+            print(f"  Max single increase: {plan['max_single_increase_pct']}%")
+            print(f"  Min days between increases: {plan['min_days_between_increases']}")
+        return 0
+
     def cmd_competitors(self, args: argparse.Namespace) -> int:
         product = self.registry.get(args.product)
         if not product:
@@ -389,6 +496,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_seo.add_argument("product", help="Product ID")
     p_seo.add_argument("--max-pages", type=int, default=50, help="Max pages to crawl (default: 50)")
 
+    p_seo_report = sub.add_parser("seo-report", help="Full structured SEO audit report (marketingskills format)")
+    p_seo_report.add_argument("product", help="Product ID")
+
+    p_payback = sub.add_parser("payback", help="Payback period / LTV:CAC analysis")
+    p_payback.add_argument("product", help="Product ID")
+    p_payback.add_argument("--ltv", default=None, help="Lifetime value (e.g. $500)")
+    p_payback.add_argument("--cac", default=None, help="Customer acquisition cost (e.g. $50)")
+    p_payback.add_argument("--gross-margin", type=float, default=None, help="Gross margin as decimal (e.g. 0.8)")
+    p_payback.add_argument("--monthly-revenue", type=float, default=None, help="Monthly revenue")
+    p_payback.add_argument("--monthly-spend", type=float, default=None, help="Monthly ad spend")
+
+    p_meta = sub.add_parser("meta-decision", help="Meta Ads kill/graduate/scale decision")
+    p_meta.add_argument("campaign_id", help="Campaign ID")
+    p_meta.add_argument("--tcpl", type=float, default=None, help="Target cost per lead/purchase")
+    p_meta.add_argument("--current-cpa", type=float, default=None, help="Current CPA")
+    p_meta.add_argument("--ad-count", type=int, default=0, help="Current ad count")
+    p_meta.add_argument("--fatigue", default="low", choices=["low", "medium", "high"], help="Creative fatigue level")
+
+    p_gs = sub.add_parser("google-search", help="Google Search Ads recommendations")
+    p_gs.add_argument("product", help="Product ID")
+
+    p_budget = sub.add_parser("budget", help="Budget allocation plan")
+    p_budget.add_argument("total", type=float, help="Total monthly budget")
+    p_budget.add_argument("--phase", default="testing", choices=["testing", "scaling"], help="Budget phase")
+
     sub.add_parser("alerts", help="Pending approvals and proposals")
 
     return parser
@@ -415,6 +547,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         "ads": app.cmd_ads,
         "email": app.cmd_email,
         "seo": app.cmd_seo,
+        "seo-report": app.cmd_seo_report,
+        "payback": app.cmd_payback,
+        "meta-decision": app.cmd_meta_decision,
+        "google-search": app.cmd_google_search,
+        "budget": app.cmd_budget,
         "competitors": app.cmd_competitors,
         "growth": app.cmd_growth,
         "alerts": app.cmd_alerts,
