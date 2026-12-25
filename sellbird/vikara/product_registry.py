@@ -55,25 +55,25 @@ class ProductRegistry:
         self._load_overrides()
 
     # ------------------------------------------------------------------ #
-    # Default products (from the Vikara Marketing OS specification)
+    # Default products
     # ------------------------------------------------------------------ #
     def _register_defaults(self) -> None:
         defaults = [
             Product(
-                id="ai-slop-checker",
-                name="AI Slop Checker",
-                description="Detects low-quality AI-generated content.",
+                id="promptforger",
+                name="Promptforger",
+                description="AI prompt engineering and optimization platform.",
                 conversion_goal="signup",
-                target_audience="Content teams, editors, publishers",
+                target_audience="Prompt engineers, AI teams, content creators",
                 acquisition_channels=["seo", "cold_outreach", "paid_search"],
             ),
             Product(
-                id="blueprint-ai",
-                name="Blueprint AI",
-                description="AI-powered blueprint generation for construction.",
-                conversion_goal="demo",
-                target_audience="Architects, engineers, contractors",
-                acquisition_channels=["cold_outreach", "paid_search", "linkedin"],
+                id="citable",
+                name="Citable",
+                description="AI-powered citation and research management tool.",
+                conversion_goal="signup",
+                target_audience="Researchers, academics, students, analysts",
+                acquisition_channels=["seo", "cold_outreach", "paid_search"],
             ),
             Product(
                 id="morphfolio",
@@ -82,6 +82,14 @@ class ProductRegistry:
                 conversion_goal="trial",
                 target_audience="Designers, photographers, agencies",
                 acquisition_channels=["seo", "cold_outreach", "paid_social"],
+            ),
+            Product(
+                id="ai-slop-checker",
+                name="AI Slop Checker",
+                description="Detects low-quality AI-generated content.",
+                conversion_goal="signup",
+                target_audience="Content teams, editors, publishers",
+                acquisition_channels=["seo", "cold_outreach", "paid_search"],
             ),
         ]
         for p in defaults:
@@ -123,7 +131,7 @@ class ProductRegistry:
     def _persist_overrides(self) -> None:
         """Persist only user-added products (not defaults) to disk."""
         overrides = {}
-        default_ids = {"ai-slop-checker", "blueprint-ai", "morphfolio"}
+        default_ids = {"promptforger", "citable", "morphfolio", "ai-slop-checker"}
         for pid, p in self._products.items():
             if pid not in default_ids:
                 overrides[pid] = p.to_dict()
