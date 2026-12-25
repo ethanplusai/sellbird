@@ -70,6 +70,7 @@
 | 6 | Fixed Sellbird CLI exit code propagation | `sellbird/cli.py` | `main()` now captures `rc = args.func(args)` and calls `sys.exit(rc)` if not None |
 | 7 | Added `--max-pages` to `seo-report` CLI command | `cli.py` | Consistent with `seo` command |
 | 8 | Moved `test_vikara.py` to `tests/test_vikara.py` | — | Proper test location |
+| 9 | Added input validation to `register-product` | `cli.py` | Rejects empty `--id` and `--name` with clear error message and exit code 1 |
 
 ### Error Handling & Guardrails
 
@@ -90,6 +91,20 @@ cd /tmp/sellbird && source .venv/bin/activate && python tests/test_vikara.py
 ```
 
 ### Test Results: 162/162 PASSED, 0 FAILURES
+
+Plus additional manual edge-case verification:
+
+| Edge Case | Result |
+|---|---|
+| Unknown product ID in propose | Exit 1, "Unknown product: nonexistent" |
+| Approve non-existent proposal | Exit 1, "Proposal appr-999999 not found" |
+| Reject non-existent proposal | Exit 1, "Proposal appr-999999 not found" |
+| SEO audit with no website | Graceful: "No website URL registered" + recommendation |
+| Empty id/name in register-product | Exit 1, field-specific error message |
+| Re-register same product id | Idempotent: overwrites, no corruption |
+| Re-run SEO audit twice | Idempotent: identical output, no corruption |
+| config-check with missing env vars | Exit 1, lists all missing vars |
+| config-check --fix flag | Works, same output as without --fix |
 
 | Test Group | Checks | Passed | Failed |
 |---|---|---|---|
