@@ -17,6 +17,12 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **Job titles and long-gone founders are no longer added as people.** A team
+  page listing "Research Fellow" under "Principal" became a contact with that
+  name, and a school's sixteenth-century founder became its "Founder". A name
+  made only of role words is now refused ("James Dean" is still a person), and
+  a founder is skipped when the page or schema.org dates the founding more
+  than 80 years back. ([#415](https://github.com/ethanplusai/sellbird/issues/415))
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All

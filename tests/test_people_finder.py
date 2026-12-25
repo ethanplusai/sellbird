@@ -43,6 +43,24 @@ def test_names_are_split_without_honorifics_initials_or_credentials(text, expect
     assert people.split_person_name(text) == expected
 
 
+@pytest.mark.parametrize("text", [
+    "Research Fellow", "Senior Lecturer", "Head Teacher", "Deputy Head",
+    "Admissions Officer", "Finance Officer", "Human Resources",
+])
+def test_a_job_title_is_not_a_person(text):
+    assert not people.is_person_name(text)
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("James Dean", ("James", "Dean")),
+    ("Ann Head", ("Ann", "Head")),
+    ("Dean Whitlock", ("Dean", "Whitlock")),
+    ("Owen Fellow", ("Owen", "Fellow")),
+])
+def test_a_role_word_as_part_of_a_real_name_is_kept(text, expected):
+    assert people.split_person_name(text) == expected
+
+
 # ── titles ──
 
 @pytest.mark.parametrize("title, targets, expected", [
@@ -416,3 +434,42 @@ def test_nested_testimonials_are_bounded():
 def test_whole_page_is_scanned_not_just_the_top():
     html = "<p>x</p>" * 30000 + '<a href="mailto:info@summitcrestroofingandsiding.test">Email</a>'
     assert people.emails_on_page(html) == ["info@summitcrestroofingandsiding.test"]
+
+
+# ── founders who are long gone ──
+
+@pytest.mark.parametrize("sentence", [
+    "The school was founded in 1552 by Edmund Marlwick.",
+    "Founded by Edmund Marlwick, a sixteenth-century merchant.",
+    "Established in 1884, the firm honours our founder, Edmund Marlwick.",
+])
+def test_a_founder_from_another_century_is_not_a_contact(sentence):
+    assert people.people_from_prose(f"<p>{sentence}</p>", "marlwickschool.test") == []
+
+
+def test_a_recent_founder_is_still_found():
+    found = people.people_from_prose("<p>Founded in 2009 by Owen Whitlock.</p>", "whitlock.test")
+    assert names(found) == [("Owen", "Whitlock")]
+
+
+def test_the_owner_of_an_old_business_is_still_found():
+    html = "<p>Serving the valley since 1910 with fourth-generation owner Dale Whitlock.</p>"
+    assert names(people.people_from_prose(html, "whitlock.test")) == [("Dale", "Whitlock")]
+
+
+def test_a_history_page_dates_its_founder_in_another_sentence():
+    html = "<p>The school was founded in 1552.</p><p>Edmund Marlwick, founder, gave the land.</p>"
+    assert people.people_from_prose(html, "marlwickschool.test",
+                                    url="https://marlwickschool.test/about/our-history") == []
+
+
+def test_a_year_about_something_else_does_not_hide_the_founder():
+    html = "<p>We work in a city founded in 1630.</p><p>Our founder, Owen Whitlock, still answers the phone.</p>"
+    assert names(people.people_from_prose(html, "whitlock.test")) == [("Owen", "Whitlock")]
+
+
+def test_schema_founding_date_hides_a_long_gone_founder_but_not_the_staff():
+    html = """<script type="application/ld+json">{"@type": "School", "name": "Marlwick School",
+    "foundingDate": "1552-06-26", "founder": {"@type": "Person", "name": "Edmund Marlwick"},
+    "employee": {"@type": "Person", "name": "Priya Marsh", "jobTitle": "Head Teacher"}}</script>"""
+    assert names(people.people_from_schema(html)) == [("Priya", "Marsh")]
