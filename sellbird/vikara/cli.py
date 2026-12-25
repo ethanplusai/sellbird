@@ -91,6 +91,12 @@ class VikaraApp:
         return 0
 
     def cmd_register_product(self, args: argparse.Namespace) -> int:
+        if not args.id or not args.id.strip():
+            print("Error: --id is required and cannot be empty.")
+            return 1
+        if not args.name or not args.name.strip():
+            print("Error: --name is required and cannot be empty.")
+            return 1
         product = Product(
             id=args.id,
             name=args.name,
