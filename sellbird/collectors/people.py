@@ -20,6 +20,7 @@ Each person comes back as a dict:
 import html as html_lib
 import json
 import re
+from datetime import date
 from urllib.parse import unquote, urljoin, urlparse
 
 from sellbird.collectors.profile import (
@@ -64,6 +65,20 @@ techniciens adjoint adjointe responsable gestionnaire conseiller conseillere
 annee annees experience clients clientele famille familiale familial depuis
 secteur secteurs francais anglais pourquoi choisir avis prix service services
 """.split())
+
+# Words job titles are built from that are also real names ("James Dean",
+# "Ann Head"), so one of them alone proves nothing. A "name" made only of
+# these is a job title: "Research Fellow", "Senior Lecturer", "Head Teacher".
+ROLE_WORDS = frozenset("""
+research fellow senior junior visiting teaching postdoctoral doctoral adjunct emeritus
+emerita head deputy assistant vice acting interim chief executive lecturer professor
+teacher tutor dean provost chancellor chaplain bursar registrar librarian warden
+academic faculty student admissions pastoral sixth form housemaster housemistress
+nurse nursing secretary treasurer trustee chair chairman chairwoman chairperson
+officer coordinator administrator supervisor operations facilities finance marketing
+human resources project programme program development business account sales support
+""".split())
+
 
 # Particles that sit lower-case inside a surname ("Van de Wal", "de la Cruz").
 _PARTICLES = frozenset("van von de der den del della di da la le du dos das st".split())
@@ -125,6 +140,8 @@ def split_person_name(text: str) -> tuple[str, str] | None:
     if not _word_ok(last_word):
         return None
     if first.isupper() or any(t.lower() not in _PARTICLES for t in surname[:-1]):
+        return None
+    if all(t.strip(".").lower() in ROLE_WORDS for t in folded):     # "Research Fellow"
         return None
     return tokens[0], " ".join(tokens[1 + start:])
 
@@ -210,6 +227,25 @@ _FORMER = re.compile(
     r"(?i)\b(?:former|formerly|past|retired|late|emerit(?:us|a)|deceased|in memory|memoriam|"
     r"ex-|one-time|onetime|ancien(?:ne)?s?|retraitee?s?|defunte?|emerite|en memoire)\b|"
     r"\b(?:1[89]|20)\d{2}\s*[-–—]\s*(?:1[89]|20)\d{2}\b")
+
+
+# Someone who founded a business this long ago isn't there to read an email.
+FOUNDER_MAX_YEARS = 80
+_FOUNDED_YEAR = re.compile(
+    r"(?i)\b(?:founded|established|started|opened|created|began|est\.?|since|"
+    r"fondee?s?|creee?s?|etablie?s?|depuis)\b[^.;]{0,30}?\b(1[0-9]\d{2}|20\d{2})\b")
+_EARLY_CENTURY = re.compile(r"(?i)\b(?:1[0-9]th|(?:elev|twelf|thirteen|fourteen|fifteen|sixteen|seventeen|"
+                            r"eighteen|nineteen)(?:en)?th)[- ]century\b")
+_HISTORY_PATH = re.compile(r"(?i)/[^/]*(?:history|heritage|histoire|patrimoine)")
+
+
+def founder_long_gone(text: str) -> bool:
+    """Does ``text`` (accent-folded) say the founding was too long ago for
+    the founder to still be there ("founded in 1552 by", "a 16th-century
+    merchant")?"""
+    oldest = date.today().year - FOUNDER_MAX_YEARS
+    return bool(_EARLY_CENTURY.search(text or "")
+                or any(int(y) < oldest for y in _FOUNDED_YEAR.findall(text or "")))
 
 
 def is_owner_title(title: str) -> bool:
@@ -552,9 +588,11 @@ def people_from_schema(html: str, url: str = "") -> list[dict]:
                                       "website", "imageobject", "breadcrumblist", "review")
                                 for t in types):
                 continue
+            founded = re.match(r"\s*(\d{4})", str(node.get("foundingDate") or ""))
+            founder_gone = bool(founded) and founder_long_gone(f"founded {founded.group(1)}")
             for key, default_title in _ORG_KEYS:
                 values = node.get(key)
-                if values is None:
+                if values is None or (default_title == "Founder" and founder_gone):
                     continue
                 for v in values if isinstance(values, list) else [values]:
                     if isinstance(v, dict) and set(v) <= {"@id"} and v.get("@id") in by_id:
@@ -715,8 +753,16 @@ def people_from_prose(html: str, domain: str, site_name: str = "", url: str = ""
     """Owners and founders named in a sentence on the business's own site."""
     html = drop_quoted(html)
     found, seen = [], set()
+    # A history page often gives the year in one sentence and the founder in
+    # the next, so there the whole page counts. Elsewhere only the sentence
+    # does: "in a city founded in 1630" says nothing about this business.
+    old_page = bool(_HISTORY_PATH.search(urlparse(url or "").path)) and any(
+        founder_long_gone(fold_accents(s)) for s in _sentences(html))
 
     def add(raw_name, title, sentence):
+        if re.search(r"(?i)found|fondat", fold_accents(title)) and (
+                old_page or founder_long_gone(fold_accents(sentence))):
+            return
         split = split_person_name(raw_name)
         if not split:
             # A third capitalised word may be the start of the next phrase
