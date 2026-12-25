@@ -26,6 +26,11 @@ import os
 import sys
 from typing import Optional
 
+from dotenv import load_dotenv
+
+# Load .env so keys stored there (e.g. BREVO_API_KEY) are available to all commands.
+load_dotenv()
+
 from sellbird.vikara.product_registry import ProductRegistry, Product
 from sellbird.vikara.marketing_director import (
     MarketingDirector, Department, ProposalStatus,
@@ -497,6 +502,13 @@ class VikaraApp:
             else:
                 print(f"  [INFO] {var} not set — {desc}")
 
+        # Platform connectivity checks
+        brevo_key = os.environ.get("BREVO_API_KEY")
+        if brevo_key:
+            print()
+            print("  Platform connectivity checks:")
+            self._check_brevo(brevo_key)
+
         # Check persistence directory
         from sellbird.vikara.persistence import _vikara_data_dir
         data_dir = _vikara_data_dir()
@@ -533,6 +545,68 @@ class VikaraApp:
         print("  All required environment variables are set.")
         print("  You can connect platform APIs for read-only data collection.")
         return 0
+
+    def _check_brevo(self, api_key: str) -> None:
+        """Test Brevo API connectivity and report actionable issues."""
+        import httpx
+        import asyncio
+
+        async def _probe():
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                # Try contacts endpoint — most likely to surface IP whitelist issues
+                try:
+                    r = await client.get(
+                        "https://api.brevo.com/v3/contacts?limit=1",
+                        headers={"api-key": api_key, "Accept": "application/json"},
+                    )
+                    if r.status_code == 401:
+                        body = r.json() if r.text else {}
+                        msg = body.get("message", "")
+                        if "unrecognised IP" in msg:
+                            import re
+                            ips = re.findall(r"\d+\.\d+\.\d+\.\d+", msg)
+                            ip = ips[0] if ips else "unknown"
+                            print(
+                                f"    [BLOCKED] Brevo — IP {ip} not whitelisted. "
+                                f"Add it in Brevo dashboard → Settings → API keys → IPs."
+                            )
+                        else:
+                            print(f"    [BLOCKED] Brevo — invalid API key (401).")
+                    elif r.status_code == 200:
+                        print("    [OK] Brevo — contacts endpoint reachable.")
+                    elif r.status_code == 403:
+                        print(
+                            "    [LIMITED] Brevo — key valid but lacks contacts permission. "
+                            "Edit key scopes in Brevo dashboard."
+                        )
+                    else:
+                        print(f"    [UNKNOWN] Brevo — HTTP {r.status_code}: {r.text[:80]}")
+                except Exception as e:
+                    print(f"    [ERROR] Brevo — connection failed: {e}")
+
+                # Try emailCampaigns to check campaign permission
+                try:
+                    r = await client.get(
+                        "https://api.brevo.com/v3/emailCampaigns?limit=1",
+                        headers={"api-key": api_key, "Accept": "application/json"},
+                    )
+                    if r.status_code == 200:
+                        print("    [OK] Brevo — emailCampaigns endpoint reachable.")
+                    elif r.status_code == 403:
+                        print(
+                            "    [LIMITED] Brevo — key lacks campaigns.email permission. "
+                            "Edit key scopes in Brevo dashboard."
+                        )
+                    elif r.status_code == 401:
+                        print("    [BLOCKED] Brevo — invalid API key (401 on campaigns).")
+                    else:
+                        print(
+                            f"    [UNKNOWN] Brevo — campaigns HTTP {r.status_code}: {r.text[:80]}"
+                        )
+                except Exception as e:
+                    print(f"    [ERROR] Brevo — campaigns check failed: {e}")
+
+        asyncio.run(_probe())
 
 
 def build_parser() -> argparse.ArgumentParser:
