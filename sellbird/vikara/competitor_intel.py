@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
 
+from sellbird.vikara.persistence import read_json, write_json
+
 
 @dataclass
 class CompetitorProfile:
@@ -31,6 +33,7 @@ class CompetitorProfile:
 
 @dataclass
 class CompetitorReport:
+    id: str
     product_id: str
     product_name: str
     executive_summary: str
@@ -52,6 +55,7 @@ class CompetitorIntel:
         self.profiles: dict[str, CompetitorProfile] = {}
         self.reports: dict[str, CompetitorReport] = {}
         self._counter = 0
+        self._load()
 
     def add_competitor(
         self, name: str, product: Optional[str] = None,
@@ -89,7 +93,9 @@ class CompetitorIntel:
         """Generate a competitor intelligence report for a product."""
         competitors = list(self.profiles.values())
         self._counter += 1
+        report_id = f"comp-{self._counter:06d}"
         report = CompetitorReport(
+            id=report_id,
             product_id=product_id,
             product_name=product_name,
             executive_summary=(
@@ -123,4 +129,54 @@ class CompetitorIntel:
             ],
         )
         self.reports[f"comp-{self._counter:06d}"] = report
+        self._persist()
         return report
+
+    # ------------------------------------------------------------------ #
+    # Persistence
+    # ------------------------------------------------------------------ #
+    def _persist(self) -> None:
+        write_json(
+            "vikara_competitor_reports",
+            {
+                rid: {
+                    "id": r.id,
+                    "product_id": r.product_id,
+                    "product_name": r.product_name,
+                    "executive_summary": r.executive_summary,
+                    "findings": r.findings,
+                    "supporting_sources": r.supporting_sources,
+                    "confidence_level": r.confidence_level,
+                    "competitive_implications": r.competitive_implications,
+                    "opportunities": r.opportunities,
+                    "risks": r.risks,
+                    "recommended_actions": r.recommended_actions,
+                    "generated_at": r.generated_at,
+                }
+                for rid, r in self.reports.items()
+            },
+        )
+
+    def _load(self) -> None:
+        data = read_json("vikara_competitor_reports")
+        if data:
+            self._counter = len(data)
+            for rid, d in data.items():
+                self.reports[rid] = CompetitorReport(
+                    id=d["id"],
+                    product_id=d["product_id"],
+                    product_name=d["product_name"],
+                    executive_summary=d["executive_summary"],
+                    findings=d.get("findings", []),
+                    supporting_sources=d.get("supporting_sources", []),
+                    confidence_level=d.get("confidence_level", "low"),
+                    competitive_implications=d.get(
+                        "competitive_implications", []
+                    ),
+                    opportunities=d.get("opportunities", []),
+                    risks=d.get("risks", []),
+                    recommended_actions=d.get("recommended_actions", []),
+                    generated_at=d.get(
+                        "generated_at", datetime.now(timezone.utc).isoformat()
+                    ),
+                )

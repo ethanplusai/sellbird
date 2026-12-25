@@ -15,6 +15,7 @@ and routine creative production are separate projects.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
@@ -159,55 +160,70 @@ class _SEOCrawler:
         self._sitemap_url: Optional[str] = None
 
     async def crawl(self) -> None:
-        """Run the crawl. Respects max_pages and same-domain only."""
+        """Run the crawl. Respects max_pages and same-domain only.
+
+        Fetches robots.txt, audits the homepage, extracts internal links,
+        then concurrently audits linked pages up to max_pages using a
+        semaphore to limit concurrency.
+        """
+        semaphore = asyncio.Semaphore(5)  # max 5 concurrent requests
+
         async with httpx.AsyncClient(
             headers={"User-Agent": self.DEFAULT_USER_AGENT},
             follow_redirects=True,
             timeout=self.timeout,
         ) as client:
-            # Discover sitemap
+            # Discover sitemap / robots
             if self.respect_robots:
                 await self._fetch_robots(client)
             if self._sitemap_url is None:
                 self._sitemap_url = f"{self.base_url}/sitemap.xml"
 
+            # Audit the homepage first
+            homepage = await self._audit_page_with_semaphore(
+                semaphore, client, self.base_url
+            )
+            self.results.append(homepage)
+
+            # Extract internal links from homepage to enqueue
+            if homepage.status_code == 200:
+                await self._enqueue_links(client, homepage.url)
+
+            # Concurrently audit queued pages
             while self.queue and len(self.visited) < self.max_pages:
-                url = self.queue.pop(0)
-                if url in self.visited:
-                    continue
-                if not self._is_same_domain(url):
-                    continue
-                self.visited.add(url)
+                batch = []
+                while self.queue and len(batch) < 5 and len(self.visited) < self.max_pages:
+                    url = self.queue.pop(0)
+                    if url in self.visited or not self._is_same_domain(url):
+                        continue
+                    self.visited.add(url)
+                    batch.append(url)
 
-                try:
-                    page = await self._audit_page(client, url)
-                except Exception as e:  # keep crawling on single-page failure
-                    page = PageAudit(
-                        url=url,
-                        status_code=None,
-                        title=None,
-                        title_length=None,
-                        meta_description=None,
-                        meta_description_length=None,
-                        h1=None,
-                        h1_count=0,
-                        canonical=None,
-                        robots_noindex=False,
-                        has_json_ld=False,
-                        images_missing_alt=0,
-                        total_images=0,
-                        internal_links=0,
-                        external_links=0,
-                        issues=[f"Failed to crawl: {e}"],
-                        recommendations=["Check the URL is reachable and returns HTTP 200."],
-                    )
-                self.results.append(page)
+                if not batch:
+                    break
 
-                # Enqueue internal links found on this page
-                if page.status_code == 200 and page.title is not None:
-                    # Re-fetch to extract links (could be optimized, but keeps
-                    # audit and link extraction separate for clarity).
-                    pass
+                tasks = [
+                    self._audit_page_with_semaphore(semaphore, client, url)
+                    for url in batch
+                ]
+                pages = await asyncio.gather(*tasks, return_exceptions=True)
+
+                for url, page in zip(batch, pages):
+                    if isinstance(page, Exception):
+                        page = PageAudit(
+                            url=url, status_code=None, title=None,
+                            title_length=None, meta_description=None,
+                            meta_description_length=None, h1=None,
+                            h1_count=0, canonical=None, robots_noindex=False,
+                            has_json_ld=False, images_missing_alt=0,
+                            total_images=0, internal_links=0,
+                            external_links=0,
+                            issues=[f"Failed to crawl: {page}"],
+                            recommendations=["Check the URL is reachable."],
+                        )
+                    self.results.append(page)
+                    if page.status_code == 200:
+                        await self._enqueue_links(client, page.url)
 
     async def _fetch_robots(self, client: httpx.AsyncClient) -> None:
         """Fetch robots.txt to check for site-wide noindex and sitemap."""
@@ -227,6 +243,35 @@ class _SEOCrawler:
                         break
         except Exception:
             pass  # robots.txt not found is not an error
+
+    async def _audit_page_with_semaphore(
+        self, semaphore: asyncio.Semaphore,
+        client: httpx.AsyncClient, url: str,
+    ) -> PageAudit:
+        async with semaphore:
+            return await self._audit_page(client, url)
+
+    async def _enqueue_links(
+        self, client: httpx.AsyncClient, page_url: str,
+    ) -> None:
+        """Fetch a page and enqueue its internal links for crawling."""
+        try:
+            resp = await client.get(page_url)
+            if resp.status_code >= 400:
+                return
+            soup = BeautifulSoup(resp.text, "html.parser")
+            for link in soup.find_all("a", href=True):
+                href = str(link.get("href") or "")
+                absolute = urljoin(page_url, href)
+                normalized = self._normalize_url(absolute)
+                if (
+                    self._is_same_domain(normalized)
+                    and normalized not in self.visited
+                    and normalized not in self.queue
+                ):
+                    self.queue.append(normalized)
+        except Exception:
+            pass
 
     def _is_same_domain(self, url: str) -> bool:
         return urlparse(url).netloc == self.domain

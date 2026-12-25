@@ -24,6 +24,8 @@ from urllib.parse import urlencode, urlparse, urlunparse, parse_qsl
 import re
 import html
 
+from sellbird.vikara.persistence import read_json, write_json
+
 
 @dataclass
 class EmailProfile:
@@ -36,6 +38,7 @@ class EmailProfile:
 
 @dataclass
 class EmailCampaignDraft:
+    id: str
     product_id: str
     product_name: str
     campaign_type: str                 # announcement / promotion / onboarding / retention / education
@@ -76,6 +79,7 @@ class BrevoEmailPlanner:
         self.profiles: dict[str, EmailProfile] = {}
         self.drafts: dict[str, EmailCampaignDraft] = {}
         self._counter = 0
+        self._load()
 
     # ------------------------------------------------------------------ #
     # Product profiles
@@ -185,30 +189,32 @@ class BrevoEmailPlanner:
         urls = self.extract_links(html_body)
         results: list[dict] = []
 
-        async def _check():
+        async def _check_one(client: httpx.AsyncClient, url: str) -> dict:
+            if not url.startswith(("http://", "https://")):
+                return {"url": url, "status_code": None, "broken": True,
+                        "reason": "non-http link"}
+            try:
+                resp = await client.head(url)
+                if resp.status_code >= 400:
+                    resp = await client.get(url)
+                return {
+                    "url": url,
+                    "status_code": resp.status_code,
+                    "broken": resp.status_code >= 400,
+                }
+            except Exception as e:
+                return {"url": url, "status_code": None, "broken": True,
+                        "reason": str(e)}
+
+        async def _check_all():
             async with httpx.AsyncClient(
                 follow_redirects=True, timeout=timeout,
                 headers={"User-Agent": "VikaraEmail/1.0 link-check"},
             ) as client:
-                for url in urls:
-                    if not url.startswith(("http://", "https://")):
-                        results.append({"url": url, "status_code": None, "broken": True,
-                                        "reason": "non-http link"})
-                        continue
-                    try:
-                        resp = await client.head(url)
-                        if resp.status_code >= 400:
-                            resp = await client.get(url)
-                        broken = resp.status_code >= 400
-                        results.append({
-                            "url": url,
-                            "status_code": resp.status_code,
-                            "broken": broken,
-                        })
-                    except Exception as e:
-                        results.append({"url": url, "status_code": None, "broken": True,
-                                        "reason": str(e)})
-        asyncio.run(_check())
+                tasks = [_check_one(client, url) for url in urls]
+                return await asyncio.gather(*tasks, return_exceptions=False)
+
+        results = asyncio.run(_check_all())
         return results
 
     # ------------------------------------------------------------------ #
@@ -230,6 +236,7 @@ class BrevoEmailPlanner:
         and optionally checks links for breakage.
         """
         self._counter += 1
+        draft_id = f"email-{self._counter:06d}"
         utm_source = product_id.replace("_", " ")
         utm_campaign = utm_campaign or f"{campaign_type}-{product_id}"
 
@@ -246,6 +253,7 @@ class BrevoEmailPlanner:
             links_checked = self.check_links(body_html)
 
         draft = EmailCampaignDraft(
+            id=draft_id,
             product_id=product_id,
             product_name=product_name,
             campaign_type=campaign_type,
@@ -262,6 +270,7 @@ class BrevoEmailPlanner:
             links_checked=links_checked,
         )
         self.drafts[f"email-{self._counter:06d}"] = draft
+        self._persist()
         return draft
 
     # ------------------------------------------------------------------ #
@@ -288,6 +297,7 @@ class BrevoEmailPlanner:
                 "Fix links before approving."
             )
         d.status = "approved"
+        self._persist()
         return d
 
     def reject_draft(self, draft_id: str, reason: str = "") -> EmailCampaignDraft:
@@ -295,6 +305,7 @@ class BrevoEmailPlanner:
         if not d:
             raise KeyError(f"Draft {draft_id} not found")
         d.status = "rejected"
+        self._persist()
         return d
 
     # ------------------------------------------------------------------ #
@@ -340,3 +351,58 @@ class BrevoEmailPlanner:
                 "then send the winner to the remaining 90%."
             ),
         }
+
+    # ------------------------------------------------------------------ #
+    # Persistence
+    # ------------------------------------------------------------------ #
+    def _persist(self) -> None:
+        write_json(
+            "vikara_email_drafts",
+            {did: {
+                "id": d.id,
+                "product_id": d.product_id,
+                "product_name": d.product_name,
+                "campaign_type": d.campaign_type,
+                "segment": d.segment,
+                "subject_line": d.subject_line,
+                "subject_line_b": d.subject_line_b,
+                "preview_text": d.preview_text,
+                "body_html": d.body_html,
+                "body_text": d.body_text,
+                "reply_to": d.reply_to,
+                "cta": d.cta,
+                "utm_source": d.utm_source,
+                "utm_medium": d.utm_medium,
+                "utm_campaign": d.utm_campaign,
+                "links_checked": d.links_checked,
+                "requires_approval": d.requires_approval,
+                "status": d.status,
+            } for did, d in self.drafts.items()},
+        )
+
+    def _load(self) -> None:
+        data = read_json("vikara_email_drafts")
+        if data:
+            self._counter = len(data)
+            for did, d in data.items():
+                self.drafts[did] = EmailCampaignDraft(
+                    id=did,
+                    product_id=d["product_id"],
+                    product_name=d["product_name"],
+                    campaign_type=d["campaign_type"],
+                    segment=d["segment"],
+                    subject_line=d["subject_line"],
+                    subject_line_b=d.get("subject_line_b"),
+                    preview_text=d.get("preview_text"),
+                    body_html=d["body_html"],
+                    body_text=d.get("body_text", ""),
+                    reply_to=d.get("reply_to"),
+                    cta=d.get("cta"),
+                    utm_source=d.get("utm_source", ""),
+                    utm_medium=d.get("utm_medium", "email"),
+                    utm_campaign=d.get("utm_campaign"),
+                    links_checked=d.get("links_checked", []),
+                    requires_approval=d.get("requires_approval", True),
+                    status=d.get("status", "draft"),
+                )
+

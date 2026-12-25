@@ -420,3 +420,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         "alerts": app.cmd_alerts,
     }
     return cmd_map[args.command](args)
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(main())
