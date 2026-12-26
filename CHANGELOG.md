@@ -34,9 +34,10 @@ minor versions can still change behaviour.
 - **A reply that hits an error is tried again instead of dropped.** An error
   while handling a reply (a locked database, say) marked it as processed, so an
   opt-out could be lost and its follow-up sent a cycle later. The reply is now
-  read again on the next cycle, with sending held. After three failures that
-  person's follow-ups are cancelled and the reply goes to you, so one message
-  can't hold sending for good.
+  read again on the next cycle, with sending held. After three failed tries
+  (a cycle that timed out on it counts) the follow-ups to that person and their
+  colleagues are cancelled and the reply goes to you, so one message can't hold
+  sending for good.
 - **Drafts held by an unread inbox no longer stop prospecting and writing.**
   While sending was held because replies couldn't be read, ready drafts still
   made `send_campaign` the cycle's job, which deployed nothing, so the Scout

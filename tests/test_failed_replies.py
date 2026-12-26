@@ -58,7 +58,8 @@ async def test_an_opt_out_that_hits_an_error_is_honoured_on_the_next_cycle(state
     assert (await state.get_prospect(pid)).status == "opted_out"
     assert await _approved(state) == []
     assert await state.is_reply_processed("in1")
-    assert not await state.get_setting("reply_failures:in1")
+    for key in ("reply_tries:in1", "reply_stored:in1"):
+        assert not await state.get_setting(key)
 
 
 @pytest.mark.asyncio
@@ -141,3 +142,131 @@ async def test_an_error_after_queueing_the_answer_does_not_queue_two(state):
     handler._queue_native_reply = works
     assert await handler.run() is True
     assert len(await state.get_outbox(status="pending_review")) == 1
+
+
+def _fails_once(works, *, after=False, error=RuntimeError("database is locked"), when=lambda *a: True):
+    """``works``, except that its first call (matching ``when``) raises."""
+    left = [1]
+
+    async def call(*a, **k):
+        fail = left[0] and when(*a)
+        if fail:
+            left[0] = 0
+            if after:
+                await works(*a, **k)
+            raise error
+        return await works(*a, **k)
+
+    return call
+
+
+async def _until_handled(handler):
+    for _ in range(6):
+        try:
+            if await handler.run():
+                return
+        except (asyncio.CancelledError, asyncio.TimeoutError):
+            pass
+    raise AssertionError("never handled")
+
+
+@pytest.mark.asyncio
+async def test_a_reply_that_always_times_out_does_not_block_the_ones_behind_it(state):
+    await _follow_up(state)
+    other = await seed_prospect(state, email="z@three.example", status="contacted")
+    handler = _handler(state)
+    handler.provider.inbound.append(InboundMessage(
+        provider_id="in2", from_email="z@three.example", subject="s", body="unsubscribe"))
+
+    async def cut_off(*_a, **_k):
+        raise asyncio.CancelledError  # what the cycle's time limit does
+
+    handler._classify_intent = cut_off
+    await _until_handled(handler)
+    assert (await state.get_prospect(other)).status == "opted_out"
+    [convo] = await _conversations(state)
+    assert convo.status == "needs_human"
+
+
+@pytest.mark.asyncio
+async def test_a_model_that_is_down_does_not_use_up_the_tries(state):
+    from sellbird.brain import BrainUnavailable
+    await _follow_up(state)
+    handler = _handler(state)
+    works = handler._classify_intent
+
+    async def down(*_a, **_k):
+        raise BrainUnavailable("usage limit")
+
+    handler._classify_intent = down
+    for _ in range(5):
+        assert await handler.run() is False
+    handler._classify_intent = works
+    assert await handler.run() is True
+    [convo] = await _conversations(state)
+    assert convo.status == "open"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [RuntimeError("locked"), asyncio.CancelledError()])
+async def test_a_retry_keeps_one_message_one_stage_step_and_one_event(state, error):
+    await _follow_up(state)
+    handler = _handler(state)
+    handler.provider.inbound.append(InboundMessage(
+        provider_id="in2", from_email="b@two.example", subject="s", body="And the setup?"))
+    handler._queue_native_reply = _fails_once(handler._queue_native_reply, error=error)
+    stages, events = [], []
+    real_stage, real_event = handler._determine_stage, state.record_event
+
+    def stage(intent, current, text):
+        stages.append(text)
+        return real_stage(intent, current, text)
+
+    async def event(kind, data):
+        events.append(data["text"])
+        return await real_event(kind, data)
+
+    handler._determine_stage, state.record_event = stage, event
+    await _until_handled(handler)
+    [convo] = await _conversations(state)
+    once_each = ["And the setup?", "How much is it?"]
+    assert sorted(m.content for m in convo.thread) == sorted(stages) == sorted(events) == once_each
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body, intent, status", [
+    ("Not for us", "not_interested", "lost"), ("unsubscribe", "question", "opted_out")])
+async def test_a_retry_after_the_conversation_closed_reuses_it(state, body, intent, status):
+    pid = await _follow_up(state)
+    handler = _handler(state, body)
+    handler.brain._intent = intent
+    state.update_prospect_status = _fails_once(
+        state.update_prospect_status, after=True, when=lambda _pid, s: s == status)
+    await _until_handled(handler)
+    assert (await state.get_prospect(pid)).status == status
+    [convo] = await state.get_conversations_by_status("closed")
+    assert [m.content for m in convo.thread] == [body]
+    assert await _conversations(state) == []
+
+
+@pytest.mark.asyncio
+async def test_giving_up_stops_the_follow_ups_to_colleagues_too(state):
+    await _follow_up(state)  # at Acme
+    colleague = await seed_prospect(state, email="c@two.example", status="contacted")
+    await state.add_outbox_item(
+        prospect_id=colleague, to_email="c@two.example", subject="s", body="b",
+        send_at=_now_iso(), status="approved", campaign_id="c1", step=2)
+    handler = _handler(state)
+    handler._process_reply = _broken
+    await _until_handled(handler)
+    assert await _approved(state) == []
+
+
+@pytest.mark.asyncio
+async def test_a_bounce_tried_again_counts_once(state):
+    await _follow_up(state)
+    handler = _handler(state, "no such user", from_email="mailer-daemon@example.org",
+                       in_reply_to="<sent@example.org>", is_bounce=True)
+    state.log_action = _fails_once(state.log_action)
+    await _until_handled(handler)
+    assert await state.get_setting("bounce_count") == "1"

@@ -56,7 +56,10 @@ INTENT_LABELS = {
 
 # A reply that fails this many times goes to you.
 MAX_REPLY_TRIES = 3
-REPLY_FAILURES_KEY = "reply_failures:"
+REPLY_TRIES_KEY = "reply_tries:"
+# The conversation a reply was stored in, kept until it is fully handled, so
+# trying it again doesn't store it twice.
+REPLY_STORED_KEY = "reply_stored:"
 
 # Intents that get an automated reply. Everything else is closed,
 # deferred, or escalated to a human.
@@ -435,12 +438,6 @@ class OurText:
         return "\n".join(kept)
 
 
-def _ends_with(convo: Conversation, text: str) -> bool:
-    """Whether their message ``text`` is already the last one in the thread."""
-    last = convo.thread[-1] if convo.thread else None
-    return bool(last and last.sender == "prospect" and last.content == text)
-
-
 def _opt_out_reason(their_text: str, own_words: str) -> dict | None:
     """Which opt-out rule their reply trips, and on what words, or None.
 
@@ -801,6 +798,7 @@ class Handler:
 
     async def _record_after_opt_out(
         self, prospect, reply_text: str, campaign_id: str = "", escalate: bool = False,
+        reply_key: str = "",
     ):
         """Keep a message from someone who opted out, and do nothing else.
 
@@ -817,16 +815,18 @@ class Handler:
             logger.debug(f"Handler: outbox cancel failed: {e}")
         await self._suppress(prospect.email, "opted_out", "reply")
         await self._stop_colleagues(prospect)
-        await self.state.add_conversation(Conversation(
-            id="",
-            prospect_id=prospect.id,
-            campaign_id=campaign_id,
-            channel="email",
-            thread=[Message(sender="prospect", content=reply_text)],
-            intent="escalate" if escalate else "unsubscribe",
-            stage="closed_lost",
-            status="needs_human" if escalate else "closed",
-        ))
+        if await self._stored_conversation(reply_key) is None:
+            convo_id = await self.state.add_conversation(Conversation(
+                id="",
+                prospect_id=prospect.id,
+                campaign_id=campaign_id,
+                channel="email",
+                thread=[Message(sender="prospect", content=reply_text)],
+                intent="escalate" if escalate else "unsubscribe",
+                stage="closed_lost",
+                status="needs_human" if escalate else "closed",
+            ))
+            await self._note_stored(reply_key, convo_id)
         if escalate:
             await self.state.log_action(
                 action_type="escalation",
@@ -848,6 +848,15 @@ class Handler:
             "Kept the message; no reply sent."
         )
 
+    async def _stored_conversation(self, reply_key: str) -> Conversation | None:
+        """The conversation an earlier try stored this reply in, if any."""
+        convo_id = await self.state.get_setting(REPLY_STORED_KEY + reply_key) if reply_key else ""
+        return await self.state.get_conversation(convo_id) if convo_id else None
+
+    async def _note_stored(self, reply_key: str, convo_id: str):
+        if reply_key:
+            await self.state.set_setting(REPLY_STORED_KEY + reply_key, convo_id)
+
     async def _process_reply(
         self,
         lead_email: str,
@@ -863,6 +872,8 @@ class Handler:
             logger.warning(f"Handler: No prospect found for {lead_email}")
             return
 
+        reply_key = (reply_meta or {}).get("reply_key", "")
+
         # Their words, without what we sent them. The keyword checks below
         # read every line they wrote, even under or between quoted lines;
         # the model, the stored thread and the answer read their reply
@@ -876,7 +887,7 @@ class Handler:
         escalate = _escalates(keyword_text)
 
         if prospect.status == "opted_out":
-            await self._record_after_opt_out(prospect, reply_text, campaign_id, escalate)
+            await self._record_after_opt_out(prospect, reply_text, campaign_id, escalate, reply_key)
             return
 
         # Update prospect status + stop-on-reply: a human answered, so every
@@ -916,7 +927,9 @@ class Handler:
         # hand, or it's a complaint. Later replies join it and nobody drafts.
         existing_convos = (await self.state.get_conversations_by_status("needs_human")
                            + await self.state.get_conversations_by_status("open"))
-        stored = next(
+        # An earlier try may have failed after storing the reply (step 2c).
+        earlier = await self._stored_conversation(reply_key)
+        stored = earlier or next(
             (c for c in existing_convos if c.prospect_id == prospect.id), None
         )
         handed_off = stored is not None and stored.status == "needs_human"
@@ -931,11 +944,9 @@ class Handler:
                 intent=intent,
                 status="open",
             )
-        # An earlier try may have failed after storing the message (step 2c).
-        recorded = bool((reply_meta or {}).get("retry")) and _ends_with(convo, reply_text)
         convo.intent = intent
         old_stage = convo.stage
-        if not recorded:
+        if earlier is None:
             convo.thread.append(Message(sender="prospect", content=reply_text))
             convo.stage = self._determine_stage(intent, convo.stage, reply_text)
 
@@ -966,7 +977,10 @@ class Handler:
                 thread_json=convo.thread_json(),
                 intent=intent,
                 stage=convo.stage,
+                # The earlier try may have closed it already.
+                **({"status": "open"} if stored.status == "closed" else {}),
             )
+        await self._note_stored(reply_key, convo.id)
         if (reply_meta or {}).get("mailbox_id") is not None:
             # With several inboxes: the one they wrote to answers them.
             await self.state.update_conversation(convo.id, mailbox_id=reply_meta["mailbox_id"])
@@ -974,7 +988,7 @@ class Handler:
             logger.info(f"Handler: Stage for {lead_email}: {old_stage} -> {convo.stage}")
         # Tell whoever is listening (sellbird.events). Never stops the reply.
         try:
-            if not recorded:
+            if earlier is None:
                 await self.state.record_event("reply.received", {
                     "person": await self.state.person_for_event(prospect.id),
                     "conversation_id": convo.id, "campaign_id": campaign_id or "",
@@ -1300,11 +1314,15 @@ class Handler:
             dedup_key = msg.provider_id or msg.message_id
             if not dedup_key or await self.state.is_reply_processed(dedup_key):
                 continue
-            failures_key = REPLY_FAILURES_KEY + dedup_key
-            failed_before = bool(await self.state.get_setting(failures_key))
+            tries_key = REPLY_TRIES_KEY + dedup_key
+            tries = 0
             # True once handled: a cycle cancelled part-way reads it again.
             consumed = False
             try:
+                # Counted before trying, so a cycle that times out counts too.
+                tries = await self.state.increment_setting(tries_key)
+                if tries > MAX_REPLY_TRIES:
+                    raise RuntimeError("it was still not handled when the cycle ended")
                 if msg.is_bounce:
                     await self._handle_bounce(msg)
                 elif is_form_notification(msg.from_email, self.config) \
@@ -1320,29 +1338,30 @@ class Handler:
                             "thread_ref": msg.thread_ref,
                             "message_id": msg.message_id,
                             "subject": msg.subject,
+                            "reply_key": dedup_key,
                             **({"mailbox_id": mailbox_id} if mailbox_id is not None else {}),
-                            **({"retry": True} if failed_before else {}),
                         },
                     )
                 handled += 1
                 consumed = True
             except BrainUnavailable as e:
                 complete = False
+                await self.state.set_setting(tries_key, str(tries - 1))  # not the reply's fault
                 logger.error(f"Handler: stopping; replies are left for later ({e}).")
                 break
             except Exception as e:
                 logger.error(f"Handler: error processing {msg.from_email}: {e}")
                 # Left unprocessed, it is read again next cycle, and sending
                 # waits: dropped, an opt-out's follow-ups would still go out.
-                consumed = await self._give_up_on_reply(msg, failures_key, e)
+                consumed = tries >= MAX_REPLY_TRIES and await self._give_up_on_reply(msg, dedup_key, e)
                 if not consumed:
                     self.last_read_problem = f"a reply from {msg.from_email} couldn't be handled ({e})"
                     complete = False
             finally:
                 if consumed:
                     await self.state.mark_reply_processed(dedup_key)
-                    if failed_before:
-                        await self.state.delete_setting(failures_key)
+                    await self.state.delete_setting(tries_key)
+                    await self.state.delete_setting(REPLY_STORED_KEY + dedup_key)
 
         where = f" in {label}" if label else ""
         if handled:
@@ -1356,13 +1375,11 @@ class Handler:
             provider.confirm_read()
         return complete
 
-    async def _give_up_on_reply(self, msg, failures_key: str, error: Exception) -> bool:
-        """After MAX_REPLY_TRIES failures, stop this person's follow-ups and
-        hand the message to you, so one bad message can't hold sending for
-        good. False while it should be tried again, or if this fails too."""
+    async def _give_up_on_reply(self, msg, reply_key: str, error: Exception) -> bool:
+        """After MAX_REPLY_TRIES tries, stop the follow-ups to this person and
+        their colleagues and hand the message to you, so one bad message can't
+        hold sending for good. False if this fails too: tried again."""
         try:
-            if await self.state.increment_setting(failures_key) < MAX_REPLY_TRIES:
-                return False
             if msg.is_bounce:
                 item = await self.state.find_outbox_by_message_id(msg.in_reply_to)
                 prospect = await self.state.get_prospect(item["prospect_id"]) if item else None
@@ -1375,7 +1392,8 @@ class Handler:
                     await self.state.cancel_pending_outbox_for_prospect(prospect.id)
                     if prospect.status != "opted_out":
                         await self.state.update_prospect_status(prospect.id, "replied")
-                    await self._hand_over(prospect, msg.body.strip())
+                    await self._stop_colleagues(prospect)
+                    await self._hand_over(prospect, msg.body.strip(), reply_key)
             await self.state.log_action(
                 action_type="escalation",
                 agent="handler",
@@ -1390,27 +1408,27 @@ class Handler:
                      f"{MAX_REPLY_TRIES} tries. Handed to you.")
         return True
 
-    async def _hand_over(self, prospect, body: str):
+    async def _hand_over(self, prospect, body: str, reply_key: str):
         """Put a reply Sellbird couldn't handle in their conversation, as
         yours to answer."""
-        text = strip_quoted_reply(body) or body
-        try:  # as _process_reply stores it, to recognise what it stored
-            text = (await self._our_text(prospect)).remove(text).strip() or text
-        except Exception as e:  # may be what keeps failing: hand over anyway
-            logger.debug(f"Handler: couldn't remove our text: {e}")
+        earlier = await self._stored_conversation(reply_key)
+        if earlier is not None:
+            await self.state.update_conversation(earlier.id, intent="escalate", status="needs_human")
+            return
+        message = Message(sender="prospect", content=strip_quoted_reply(body) or body)
         convos = (await self.state.get_conversations_by_status("needs_human")
                   + await self.state.get_conversations_by_status("open"))
         convo = next((c for c in convos if c.prospect_id == prospect.id), None)
         if convo is None:
-            await self.state.add_conversation(Conversation(
-                id="", prospect_id=prospect.id, channel="email",
-                thread=[Message(sender="prospect", content=text)],
+            convo_id = await self.state.add_conversation(Conversation(
+                id="", prospect_id=prospect.id, channel="email", thread=[message],
                 intent="escalate", status="needs_human"))
-            return
-        if not _ends_with(convo, text):
-            convo.thread.append(Message(sender="prospect", content=text))
-        await self.state.update_conversation(
-            convo.id, thread_json=convo.thread_json(), intent="escalate", status="needs_human")
+        else:
+            convo_id = convo.id
+            convo.thread.append(message)
+            await self.state.update_conversation(
+                convo_id, thread_json=convo.thread_json(), intent="escalate", status="needs_human")
+        await self._note_stored(reply_key, convo_id)
 
     async def _handle_bounce(self, msg):
         """A bounce is a data bug AND a reputation threat. Fix both."""
@@ -1437,7 +1455,7 @@ class Handler:
                 "match it to a sent email."
             )
 
-        bounces = await self.state.increment_setting(BOUNCE_COUNT_KEY)
+        bounces = int(await self.state.get_setting(BOUNCE_COUNT_KEY) or 0) + 1
         total_sent = await self.state.count_outbox_sent()
         await self.state.log_action(
             action_type="bounce",
@@ -1458,6 +1476,8 @@ class Handler:
             )
             await self.state.set_setting(KILL_SWITCH_KEY, reason)
             logger.error(f"Handler: KILL SWITCH ENGAGED — {reason}")
+        # Last, so a bounce that is tried again counts once.
+        await self.state.set_setting(BOUNCE_COUNT_KEY, str(bounces))
 
     async def _queue_native_reply(
         self, response: str, prospect, convo, reply_meta: dict, intent: str
