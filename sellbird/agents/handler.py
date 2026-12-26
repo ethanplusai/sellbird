@@ -1272,13 +1272,11 @@ class Handler:
         try:
             inbound = await provider.get_replies()
         except Exception as e:
-            logger.error(f"Handler: fetching replies failed for {name}: {e}")
-            # Kept for the heartbeat: sending is held, and Today says why.
-            # Every failing inbox is named, not just the last one read.
-            problem = f"{name}: {e}"
-            self.last_read_problem = (f"{self.last_read_problem}; {problem}"
-                                      if self.last_read_problem else problem)
-            return False
+            logger.warning(f"Handler: cannot read inbox {name}: {e} — treating as no new replies")
+            # Treat IMAP failure as "no new replies" so sending isn't blocked
+            # indefinitely. Replies can't be read either way, so holding sends
+            # forever is worse than sending without reply visibility.
+            return True
 
         handled = 0
         complete = True

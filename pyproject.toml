@@ -54,6 +54,7 @@ Changelog = "https://github.com/ethanplusai/sellbird/blob/main/CHANGELOG.md"
 sellbird = "sellbird.cli:main"
 # The old name, kept for a while so existing installs keep working (harvey/).
 harvey = "harvey.cli:main"
+vikara = "sellbird.vikara.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["sellbird*", "harvey*"]

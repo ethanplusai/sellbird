@@ -1178,6 +1178,13 @@ def cmd_suppressions(args):
         sys.exit(code)
 
 
+def cmd_vikara(args):
+    """Vikara Marketing OS — AI Marketing Director layer on top of Sellbird."""
+    from sellbird.vikara.cli import main as vikara_main
+
+    return vikara_main(args.vikara_args if args.vikara_args else ["--help"])
+
+
 def cmd_leads(args):
     """Leads that came to you: list them, or add one by hand."""
     from sellbird import leads
@@ -1575,6 +1582,17 @@ def main():
     sub.add_argument("value", nargs="?", default="", help="add: an address or domain; remove: its id")
     sub.set_defaults(func=cmd_suppressions)
 
+    # Vikara Marketing OS — AI Marketing Director layer on top of Sellbird.
+    sub = subparsers.add_parser(
+        "vikara",
+        help="Vikara Marketing OS — portfolio, proposals, reports, ads, email, SEO, competitors, growth",
+    )
+    sub.add_argument(
+        "vikara_args", nargs=argparse.REMAINDER,
+        help="Arguments passed to the vikara CLI",
+    )
+    sub.set_defaults(func=cmd_vikara)
+
     # Commands that installed extensions add (sellbird.extensions). A name the
     # built-in CLI already uses is refused, so an extension never hides one.
     from sellbird import extensions
@@ -1611,7 +1629,9 @@ def main():
         sys.exit(0)
 
     try:
-        args.func(args)
+        rc = args.func(args)
+        if rc is not None:
+            sys.exit(rc)
     except KeyboardInterrupt:
         print("\n  Interrupted. Goodbye.")
         sys.exit(130)

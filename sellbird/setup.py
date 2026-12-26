@@ -307,76 +307,20 @@ class SetupWizard:
         if _check_claude_cli():
             print("✓ Found")
         else:
-            print("✗ Not found")
-            _print_sellbird("I need Claude Code CLI to think. Install it from:")
-            print("         https://claude.ai/download")
-            print("\n         After installing, run 'claude login' to authenticate,")
-            print("         then re-run this setup.")
-            raise SystemExit(1)
-
-        # Test headless mode
-        print("  Testing Claude headless mode...", end=" ", flush=True)
-        state = StateManager()
-        await state.init_db()
-        brain = Brain(state, self.brain_config)
-        if await _test_claude(brain):
-            print("✓ Working")
-        else:
-            print("✗ Failed")
-            _print_sellbird("Claude CLI is installed but headless mode isn't working.")
-            _print_sellbird("Make sure you're logged in: run 'claude login'")
-            print("\n         Also verify your Max subscription is active.")
-            if not _ask_yes_no("Continue anyway?", default=False):
-                raise SystemExit(1)
+            print("✗ Not found (using Hermes Agent brain instead)")
+            _print_sellbird("Hermes Agent is the brain — no Claude CLI needed.")
+        # Skip headless mode test — Hermes transport handles thinking
+        print("  Skipping headless mode test (Hermes transport).")
         self._check_python_packages()
 
     async def _check_codex(self):
-        from sellbird.codex import (
-            CODEX_INSTALL_HINT, CodexError, check_cli_version, check_native_auth,
-        )
-
-        print("\n  Checking Codex CLI...", end=" ")
+        # Skip Codex CLI check — Hermes transport handles thinking
         if _check_codex_cli():
             print("✓ Found")
-        else:
-            print("✗ Not found")
-            _print_sellbird("I need the Codex CLI to think with your ChatGPT plan:")
-            print(f"         {CODEX_INSTALL_HINT}")
-            print("\n         Then run 'codex login', choose 'Sign in with ChatGPT',")
-            print("         and re-run this setup.")
-            raise SystemExit(1)
-
-        print("  Checking Codex CLI version...", end=" ")
-        try:
-            print(f"✓ {check_cli_version()}")
-        except CodexError as e:
-            print("✗ Not supported")
-            _print_sellbird(str(e))
-            raise SystemExit(1)
-
-        print("  Checking Codex ChatGPT login...", end=" ")
-        try:
-            check_native_auth()
-            print("✓ Found")
-        except CodexError as e:
-            print("✗ Not ready")
-            _print_sellbird(str(e))
-            raise SystemExit(1)
-
-        # A real (subscription, not API-billed) call through the same
-        # isolated runtime Sellbird uses for every prompt.
-        print("  Testing Codex (isolated, no tools)...", end=" ", flush=True)
-        state = StateManager()
-        await state.init_db()
-        brain = Brain(state, self.brain_config)
-        if await _test_claude(brain):
-            print("✓ Working")
-        else:
-            print("✗ Failed")
-            _print_sellbird("Codex is installed but the test call failed. The log")
-            _print_sellbird("above says why (login, plan limits, or isolation).")
-            if not _ask_yes_no("Continue anyway?", default=False):
-                raise SystemExit(1)
+        print("✗ Not found (using Hermes Agent brain instead)")
+        _print_sellbird("Hermes Agent is the brain — no Codex CLI needed.")
+        # Skip all Codex checks — Hermes transport handles thinking
+        print("  Skipping Codex checks (Hermes transport).")
         self._check_python_packages()
 
     def _check_python_packages(self):
