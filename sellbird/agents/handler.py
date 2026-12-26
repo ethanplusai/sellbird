@@ -676,7 +676,19 @@ class Handler:
             return True
 
         if self.is_native:
-            return await self._run_native()
+            complete = await self._run_native()
+            offer = getattr(getattr(self.config, "product", None), "offer", None)
+            event_type = getattr(offer, "cal_event_type_id", 0)
+            if event_type:
+                from sellbird.integrations.calcom import sync_bookings
+                try:
+                    await sync_bookings(self.state, event_type, self.env.calcom_api_key)
+                except Exception as exc:
+                    problem = f"Cal.com booking check failed ({type(exc).__name__}). Check the key and connection."
+                    logger.error(problem)
+                    self.last_read_problem = " ".join(filter(None, (self.last_read_problem, problem)))
+                    return False
+            return complete
 
         # 1. Fetch active campaigns
         active_campaigns = await self.state.get_campaigns_by_status("active")

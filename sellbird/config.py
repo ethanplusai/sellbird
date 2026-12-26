@@ -52,6 +52,7 @@ class OfferConfig(BaseModel):
     goal: str = "book_call"  # book_call, start_trial, get_reply
     booking_method: str = "calendar_link"  # calendar_link, suggest_times, ask_preference
     booking_url: str = ""
+    cal_event_type_id: int = Field(default=0, ge=0)
     meeting_duration: str = "15 minutes"
     meeting_owner: str = ""
 
@@ -947,6 +948,7 @@ class EnvConfig(BaseModel):
     smtp_port: int = 587
     smtp_username: str = ""
     smtp_password: str = ""
+    calcom_api_key: str = Field(default="", repr=False)
     imap_host: str = ""
     imap_port: int = 993
     imap_username: str = ""
@@ -1092,6 +1094,7 @@ def load_env() -> EnvConfig:
         smtp_port=int(os.getenv("SMTP_PORT", "587").strip() or 587),
         smtp_username=os.getenv("SMTP_USERNAME", "").strip(),
         smtp_password=os.getenv("SMTP_PASSWORD", "").strip(),
+        calcom_api_key=os.getenv("CALCOM_API_KEY", "").strip(),
         imap_host=os.getenv("IMAP_HOST", "").strip(),
         imap_port=int(os.getenv("IMAP_PORT", "993").strip() or 993),
         imap_username=os.getenv("IMAP_USERNAME", "").strip(),

@@ -24,6 +24,7 @@ product:
     goal: "book_call"              # Goal of outreach: book_call, start_trial, get_reply
     booking_method: "calendar_link" # calendar_link, suggest_times, ask_preference
     booking_url: ""                # Calendar link URL (if using calendar_link method)
+    cal_event_type_id: 0           # Optional Cal.com event type ID. Set CALCOM_API_KEY in .env to enable checks.
     meeting_duration: "15 minutes" # How long the call is
     meeting_owner: ""              # Who takes the meeting (name or role)
 
