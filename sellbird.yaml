@@ -24,6 +24,7 @@ product:
     goal: "book_call"              # Goal of outreach: book_call, start_trial, get_reply
     booking_method: "calendar_link" # calendar_link, suggest_times, ask_preference
     booking_url: ""                # Calendar link URL (if using calendar_link method)
+    cal_event_type_id: 0           # Optional Cal.com event type ID. Set CALCOM_API_KEY in .env to enable checks.
     meeting_duration: "15 minutes" # How long the call is
     meeting_owner: ""              # Who takes the meeting (name or role)
 
@@ -168,6 +169,8 @@ compliance:
 # See docs/inbound-leads.md.
 # inbound:
 #   form_senders: ["forms@example.com"]
+#   form_recipient: "hello@example.com"
+#   form_subject_prefix: "Site enquiry"
 
 # Brand mentions: where Sellbird looks for the terms you watch (add those
 # under Set up, Brand mentions). "web" uses your Serper or TinyFish key.

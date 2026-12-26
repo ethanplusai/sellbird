@@ -96,3 +96,28 @@ With approval on, Sellbird holds campaign deployment (including activation
 retries) and routes replies to a human. Choose Gmail, Microsoft 365, or SMTP
 for the approval queue. Turning autopilot off doesn't pause campaigns already
 running on Instantly; pause those in Instantly itself.
+
+## Check Cal.com before sending
+
+For Gmail, Microsoft 365 or SMTP, set `CALCOM_API_KEY` in your private `.env` file.
+In `sellbird.local.yaml`, update the existing `product.offer` section. Replace
+the sample URL and numeric event type ID with values for the same Cal.com event.
+
+```yaml
+product:
+  offer:
+    goal: book_call
+    booking_method: calendar_link
+    booking_url: "https://cal.com/example/demo"
+    cal_event_type_id: 123
+```
+
+During each native sending cycle, Sellbird checks accepted bookings for that
+event type, including meetings starting in the past 30 days. It matches
+attendee addresses to existing prospects. A match records the meeting and
+stops queued follow-ups, including sequences for colleagues at the same
+company. Cancelled bookings do not restart outreach.
+
+If the key is missing or the check fails, the cycle holds outgoing email.
+Fix the key or connection before the next cycle. Set `cal_event_type_id`
+to `0` to turn off booking checks while keeping your link.

@@ -96,7 +96,13 @@ def known_tool(sender: str, config) -> bool:
     return any(_matches(sender, e) for e in KNOWN_FORM_SENDERS)
 
 
-def is_form_notification(sender: str, config) -> bool:
+def is_form_notification(sender: str, config, *, message=None, provider="") -> bool:
+    inbound = getattr(config, "inbound", None)
+    recipient = getattr(inbound, "form_recipient", "").strip().lower()
+    if recipient and provider == "smtp" and message is not None and listed_sender(sender, config):
+        addresses = getaddresses([message.headers.get("to", "")])
+        return (any(address.lower() == recipient for _, address in addresses)
+                and message.subject.casefold().startswith(inbound.form_subject_prefix.casefold()))
     return listed_sender(sender, config) or known_tool(sender, config)
 
 
@@ -157,7 +163,10 @@ def parse(*, sender: str, subject: str, body: str, headers: dict | None = None,
     own = {str(a or "").strip().lower() for a in own_addresses if a}
     own.add(sender.strip().lower())
     text = plain_text(body)
-    fields = read_fields(text)
+    parts = re.split(r"(?im)^[ \t]*message[ \t]*$", text, maxsplit=1)
+    fields = read_fields(parts[0])
+    if len(parts) == 2 and parts[1].strip():
+        fields["Message"] = _clean(parts[1], MAX_MESSAGE)
 
     def usable(address: str) -> bool:
         return bool(address) and address not in own and not _NO_PERSON.match(address) \

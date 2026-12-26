@@ -18,9 +18,11 @@ import email
 import email.policy
 import imaplib
 import logging
+import re
 from dataclasses import asdict, dataclass, field
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
-from email.utils import formataddr, make_msgid, parseaddr
+from email.utils import format_datetime, formataddr, getaddresses, make_msgid, parseaddr
 
 import aiosmtplib
 
@@ -34,8 +36,8 @@ from sellbird.integrations.mail_provider import (
 )
 from sellbird.integrations.signature import SignatureError, load_signature, set_body
 
-_AUTO_REPLY_HEADERS = ("Auto-Submitted", "X-Autoreply", "X-Autorespond", "X-Autoresponse",
-                       "Precedence")
+_INBOUND_HEADERS = ("Auto-Submitted", "X-Autoreply", "X-Autorespond", "X-Autoresponse",
+                    "Precedence", "Reply-To", "To")
 logger = logging.getLogger("sellbird.smtp")
 
 
@@ -97,6 +99,7 @@ class SmtpImapProvider(MailProvider):
     def __init__(self, config, env, *, identity: MailIdentity | None = None,
                  smtp: SmtpSettings | None = None):
         self.config = config
+        self.form_inbox = getattr(config, "inbound", None) if smtp is None else None
         # Settable: a mailbox transport points it at the inbox it sends from.
         self.identity = identity or identity_from_config(config)
         if smtp is not None:  # another inbox: its own settings, not the .env's
@@ -182,8 +185,10 @@ class SmtpImapProvider(MailProvider):
             status, data = conn.search(None, "UNSEEN")
             if status != "OK":
                 raise ImapReadError(f"IMAP search for new mail failed ({status}).")
-            ids = data[0].split()[-limit:]
-            for msg_id in ids:
+            forms = self._fetch_forms(conn, limit)
+            out.extend(forms.values())
+            ids = [i for i in data[0].split() if i not in forms]
+            for msg_id in ids[-limit:]:
                 status, parts = conn.fetch(msg_id, "(RFC822)")
                 if status != "OK" or not parts or not isinstance(parts[0], tuple):
                     continue
@@ -197,8 +202,33 @@ class SmtpImapProvider(MailProvider):
                 pass
         return out
 
+    def _fetch_forms(self, conn, limit) -> dict[bytes, InboundMessage]:
+        recipient = getattr(self.form_inbox, "form_recipient", "").strip().lower()
+        if not recipient:
+            return {}
+        prefix = self.form_inbox.form_subject_prefix.casefold()
+        since = format_datetime(datetime.now(timezone.utc) - timedelta(days=7))[5:16].replace(" ", "-")
+        results = {}
+        for address in self.form_inbox.form_senders:
+            address = address.strip().lower()
+            if not all(re.fullmatch(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+", a)
+                       for a in (address, recipient)):
+                raise ImapReadError("Use exact sender and recipient addresses for the form inbox.")
+            status, data = conn.search(None, "SINCE", since, "FROM", address, "TO", recipient)
+            if status != "OK":
+                raise ImapReadError("IMAP search for form notifications failed.")
+            for msg_id in data[0].split()[-limit:]:
+                status, parts = conn.fetch(msg_id, "(BODY.PEEK[])")
+                if status != "OK" or not parts or not isinstance(parts[0], tuple):
+                    raise ImapReadError("Could not read a form notification.")
+                parsed = self._parse_rfc822(parts[0][1], form_recipient=recipient)
+                if (parsed and parsed.from_email == address
+                        and parsed.subject.casefold().startswith(prefix)):
+                    results[msg_id] = parsed
+        return results
+
     @staticmethod
-    def _parse_rfc822(raw: bytes) -> InboundMessage | None:
+    def _parse_rfc822(raw: bytes, *, form_recipient: str = "") -> InboundMessage | None:
         try:
             msg = email.message_from_bytes(raw, policy=email.policy.default)
         except Exception:
@@ -207,15 +237,22 @@ class SmtpImapProvider(MailProvider):
         if not from_email:
             return None
         subject = str(msg.get("Subject", ""))
+        if form_recipient and form_recipient not in {
+            a.lower() for _, a in getaddresses(msg.get_all("To", []))
+        }:
+            return None
 
         body = ""
         try:
-            part = msg.get_body(preferencelist=("plain", "html"))
+            part = msg.get_body(preferencelist=("html", "plain") if form_recipient else ("plain", "html"))
             if part is not None:
                 body = part.get_content()
                 if part.get_content_type() == "text/html":
-                    import re
-                    body = re.sub(r"<[^>]+>", " ", body)
+                    if form_recipient:
+                        from sellbird.form_mail import plain_text
+                        body = plain_text(body)
+                    else:
+                        body = re.sub(r"<[^>]+>", " ", body)
         except Exception:
             pass
 
@@ -231,7 +268,7 @@ class SmtpImapProvider(MailProvider):
             date=str(msg.get("Date", "")),
             is_bounce=looks_like_bounce(from_email, subject),
             # Hosted H7: what tells an automatic reply from a person's.
-            headers={name.lower(): str(msg.get(name, "")) for name in _AUTO_REPLY_HEADERS
+            headers={name.lower(): str(msg.get(name, "")) for name in _INBOUND_HEADERS
                      if msg.get(name)},
         )
 

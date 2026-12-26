@@ -9,6 +9,13 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **Cal.com booking checks.** Native email can now stop follow-ups when a
+  prospect books a meeting without replying. See [approval and sending](docs/approval-and-sending.md).
+
+- **IMAP form aliases.** Sellbird can capture form notifications even after
+  someone opens them. It preserves the visitor's Reply-To address and reads
+  messages below a separate Message heading. See [inbound leads](docs/inbound-leads.md).
+
 - **OpenStreetMap finds restaurants and cafes.** The free source had no
   food-and-drink categories, so an ICP of restaurants or cafes stopped with
   "OpenStreetMap has no category". `restaurant`, `cafe` and `coffee` now map
