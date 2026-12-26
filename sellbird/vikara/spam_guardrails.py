@@ -77,14 +77,15 @@ class SpamGuardrails:
     """
 
     # --- Thresholds ---
-    DAILY_SEND_LIMIT_WEEK_1 = 10      # first 7 days: max 10/day
-    DAILY_SEND_LIMIT_WEEK_2 = 25      # days 8-14: max 25/day
-    DAILY_SEND_LIMIT_WEEK_3_PLUS = 50 # day 15+: max 50/day
-    HOURLY_SEND_LIMIT = 10            # max 10 emails per hour per product
+    DAILY_SEND_LIMIT_WEEK_1 = 5       # personal email: max 5/day
+    DAILY_SEND_LIMIT_WEEK_2 = 5       # keep at 5 — personal email
+    DAILY_SEND_LIMIT_WEEK_3_PLUS = 5  # never exceed 5/day on personal email
+    HOURLY_SEND_LIMIT = 1             # max 1 email per hour — space them out
+    MINUTES_BETWEEN_SENDS = 60        # at least 60 minutes between sends
     MAX_COMPLAINT_RATE = 0.01         # 1% complaint rate triggers pause
     MAX_BOUNCE_RATE = 0.05            # 5% bounce rate triggers pause
-    MAX_LINKS_PER_EMAIL = 5           # more than 5 links is suspicious
-    MAX_SUBJECT_LINE_LENGTH = 70      # subject lines over 70 chars risk spam
+    MAX_LINKS_PER_EMAIL = 3           # personal email: keep links minimal
+    MAX_SUBJECT_LINE_LENGTH = 60      # shorter subject lines
     SPAMMY_KEYWORDS = [
         "guaranteed", "make money fast", "get rich", "act now", "limited time",
         "urgent", "click here", "free money", "earn $", "no cost", "risk free",
@@ -158,6 +159,20 @@ class SpamGuardrails:
                     f"{metrics.sends_this_hour}/{self.HOURLY_SEND_LIMIT}."
                 ),
             )
+
+        # Minimum time between sends (personal email: space them out)
+        if metrics.last_send_time:
+            last_send = datetime.fromisoformat(metrics.last_send_time)
+            minutes_since = (now - last_send).total_seconds() / 60
+            if minutes_since < self.MINUTES_BETWEEN_SENDS:
+                remaining = int(self.MINUTES_BETWEEN_SENDS - minutes_since)
+                return SpamGuardrailResult(
+                    allowed=False,
+                    blocked_reason=(
+                        f"Too soon since last send. Wait {remaining} more "
+                        f"minute(s) before sending again."
+                    ),
+                )
 
         # 3. Business hours check
         now_time = now.time()

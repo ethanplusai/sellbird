@@ -327,7 +327,7 @@ class BrevoEmailPlanner:
         draft_id: str,
         recipients: list[dict],
         sender_name: str = "Vikara Marketing",
-        sender_email: str = "campaigns@vikara.com",
+        sender_email: str = "victorikaraoha23@gmail.com",
     ) -> dict:
         """Send an email campaign to a list of recipients.
 
@@ -335,10 +335,16 @@ class BrevoEmailPlanner:
         guardrails before sending. Returns a dict with sent, skipped,
         and error counts plus per-recipient results.
 
+        WARNING: Sending cold email from a personal Gmail address is
+        high-risk. Gmail can suspend your account if you get spam
+        complaints or high bounce rates. Use only with explicit consent
+        and personalized messages.
+
         Requires BREVO_API_KEY in environment or .env.
         """
         import httpx
         import asyncio
+        import time as time_module
 
         api_key = __import__("os").environ.get("BREVO_API_KEY")
         if not api_key:
@@ -393,10 +399,6 @@ class BrevoEmailPlanner:
                     "reason": guard.blocked_reason,
                     "warnings": guard.warnings,
                 }
-
-            # Check warnings — log but don't block
-            if guard.warnings:
-                pass  # warnings are logged but don't block
 
             # Apply personalization tokens
             personalized_html = self.apply_tokens(
