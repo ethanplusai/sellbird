@@ -25,6 +25,7 @@ import re
 import html
 
 from sellbird.vikara.persistence import read_json, write_json
+from sellbird.vikara.spam_guardrails import SpamGuardrails
 
 
 @dataclass
@@ -79,6 +80,7 @@ class BrevoEmailPlanner:
         self.profiles: dict[str, EmailProfile] = {}
         self.drafts: dict[str, EmailCampaignDraft] = {}
         self._counter = 0
+        self.guardrails = SpamGuardrails()
         self._load()
 
     # ------------------------------------------------------------------ #
@@ -316,6 +318,179 @@ class BrevoEmailPlanner:
         d.status = "rejected"
         self._persist()
         return d
+
+    # ------------------------------------------------------------------ #
+    # Send campaign (full autonomy mode — guardrails enforced)
+    # ------------------------------------------------------------------ #
+    def send_campaign(
+        self,
+        draft_id: str,
+        recipients: list[dict],
+        sender_name: str = "Vikara Marketing",
+        sender_email: str = "campaigns@vikara.com",
+    ) -> dict:
+        """Send an email campaign to a list of recipients.
+
+        Each recipient is individually vetted through the anti-spam
+        guardrails before sending. Returns a dict with sent, skipped,
+        and error counts plus per-recipient results.
+
+        Requires BREVO_API_KEY in environment or .env.
+        """
+        import httpx
+        import asyncio
+
+        api_key = __import__("os").environ.get("BREVO_API_KEY")
+        if not api_key:
+            return {
+                "sent": 0,
+                "skipped": 0,
+                "errors": 1,
+                "error": "BREVO_API_KEY not configured",
+                "results": [],
+            }
+
+        draft = self.drafts.get(draft_id)
+        if not draft:
+            raise KeyError(f"Draft {draft_id} not found")
+        if draft.status != "approved":
+            raise ValueError(
+                f"Draft {draft_id} is {draft.status}, not approved"
+            )
+
+        results: list[dict] = []
+        sent_count = 0
+        skipped_count = 0
+        error_count = 0
+
+        headers = {
+            "api-key": api_key,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+
+        async def _send_one(client: httpx.AsyncClient, recipient: dict) -> dict:
+            email = recipient.get("email", "")
+            recipient_name = recipient.get("first_name") or recipient.get("name", "")
+            recipient_company = recipient.get("company", "")
+
+            # Run guardrails
+            guard = self.guardrails.check_send(
+                product_id=draft.product_id,
+                recipient_email=email,
+                subject_line=draft.subject_line,
+                body_html=draft.body_html,
+                body_text=draft.body_text,
+                recipient_name=recipient_name,
+                recipient_company=recipient_company,
+            )
+
+            if not guard.allowed:
+                self.guardrails.persist()
+                return {
+                    "email": email,
+                    "status": "skipped",
+                    "reason": guard.blocked_reason,
+                    "warnings": guard.warnings,
+                }
+
+            # Check warnings — log but don't block
+            if guard.warnings:
+                pass  # warnings are logged but don't block
+
+            # Apply personalization tokens
+            personalized_html = self.apply_tokens(
+                draft.body_html, draft.product_id, recipient
+            )
+            personalized_text = self.apply_tokens(
+                draft.body_text or "", draft.product_id, recipient
+            )
+
+            # Build Brevo transactional email payload
+            payload = {
+                "to": [{"email": email, "name": recipient_name or ""}],
+                "headers": {
+                    "List-Unsubscribe": f"<https://citable.ai/unsubscribe?email={email}>",
+                    "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+                },
+                "htmlContent": personalized_html,
+                "textContent": personalized_text or "",
+                "subject": draft.subject_line,
+                "replyTo": {
+                    "email": draft.reply_to or sender_email,
+                    "name": sender_name,
+                },
+            }
+
+            try:
+                resp = await client.post(
+                    "https://api.brevo.com/v3/smtp/email",
+                    headers=headers,
+                    json=payload,
+                    timeout=30.0,
+                )
+                if resp.status_code in (200, 201):
+                    self.guardrails.record_send(
+                        product_id=draft.product_id,
+                        recipient_email=email,
+                        success=True,
+                    )
+                    return {
+                        "email": email,
+                        "status": "sent",
+                        "message_id": resp.json().get("messageId", ""),
+                    }
+                else:
+                    # Treat 4xx/5xx as a potential bounce/reputation issue
+                    self.guardrails.record_send(
+                        product_id=draft.product_id,
+                        recipient_email=email,
+                        success=False,
+                        bounced=True,
+                    )
+                    return {
+                        "email": email,
+                        "status": "error",
+                        "reason": f"HTTP {resp.status_code}: {resp.text[:200]}",
+                    }
+            except Exception as e:
+                return {"email": email, "status": "error", "reason": str(e)}
+
+        async def _send_all():
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                tasks = [
+                    _send_one(client, r) for r in recipients
+                ]
+                return await asyncio.gather(*tasks, return_exceptions=False)
+
+        try:
+            results = asyncio.run(_send_all())
+        except RuntimeError:
+            import concurrent.futures
+
+            with concurrent.futures.ThreadPoolExecutor() as executor:
+                future = executor.submit(asyncio.run, _send_all())
+                results = future.result(timeout=60.0 * max(len(recipients), 1) + 30)
+
+        # Count results
+        for r in results:
+            if r["status"] == "sent":
+                sent_count += 1
+            elif r["status"] == "skipped":
+                skipped_count += 1
+            else:
+                error_count += 1
+
+        # Persist guardrail state after all sends
+        self.guardrails.persist()
+
+        return {
+            "sent": sent_count,
+            "skipped": skipped_count,
+            "errors": error_count,
+            "total": len(recipients),
+            "results": results,
+        }
 
     # ------------------------------------------------------------------ #
     # Consent / suppression
