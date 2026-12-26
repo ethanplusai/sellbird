@@ -863,6 +863,8 @@ class InboundConfig(BaseModel):
     # Addresses or domains whose mail is a form notification, for example
     # the address your own website's form plugin sends from.
     form_senders: list[str] = []
+    form_recipient: str = ""
+    form_subject_prefix: str = ""
     # Also recognise mail from the form tools Sellbird knows by their
     # sending domain (sellbird.form_mail.KNOWN_FORM_SENDERS).
     known_form_tools: bool = True

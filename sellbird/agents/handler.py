@@ -1290,7 +1290,7 @@ class Handler:
             try:
                 if msg.is_bounce:
                     await self._handle_bounce(msg)
-                elif is_form_notification(msg.from_email, self.config) \
+                elif is_form_notification(msg.from_email, self.config, message=msg, provider=provider.name) \
                         and await self.state.get_prospect_by_email(msg.from_email) is None \
                         and await self._take_form_lead(msg, mailbox_id):
                     pass

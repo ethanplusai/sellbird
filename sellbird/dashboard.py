@@ -520,7 +520,8 @@ async def get_suite():
             {"name": "Inbound", "parts": [
                 part("Leads from your forms", "Your form's emails become leads, each with a first answer drafted.",
                      "on" if form_senders or leads else "set", "leads",
-                     f"{leads} so far" if leads else "List your form's sender address"),
+                     f"{leads} so far" if leads else
+                     "Waiting for the first enquiry" if form_senders else "List your form's sender address"),
                 part("Texts", "Texts through your own Twilio number, only to people who said yes.",
                      "on" if text.get("enabled") and text.get("connected") else "set" if text.get("enabled") else "off",
                      "texting"),

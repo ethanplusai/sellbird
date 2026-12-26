@@ -79,9 +79,24 @@ All under `inbound:` in the config file Sellbird reads.
 | Setting | Default | What it does |
 |---|---|---|
 | `form_senders` | `[]` | Addresses or domains whose mail is a form notification |
+| `form_recipient` | `""` | Check read and unread mail sent to this alias in the primary IMAP inbox |
+| `form_subject_prefix` | `""` | Optional case-insensitive subject prefix for that alias |
 | `known_form_tools` | `true` | Also recognise the form tools Sellbird knows by sending domain |
 | `draft_answers` | `true` | Sellbird drafts a first answer on its next cycle |
 | `answers_wait_for_approval` | `true` | A first answer waits for you even on autopilot |
 | `max_drafts_per_day` | `50` | No more first answers than this are drafted in a day; later leads are still recorded |
 
 On Instantly, Sellbird reads no inbox, so form emails are not picked up and nothing can be sent natively. Leads can still be added by hand or by your agent.
+
+## Forms sent to an alias
+
+If someone reads incoming enquiries before Sellbird checks the inbox, configure the original To address in `sellbird.local.yaml`. Use exact email addresses for all senders when you enable this option.
+
+```yaml
+inbound:
+  form_senders: ["forms@example.org"]
+  form_recipient: "hello@example.org"
+  form_subject_prefix: "Site enquiry"
+```
+
+The main SMTP account checks its IMAP inbox for the last seven days of notifications, up to 50 recent messages per sender per check. Matching messages keep their read status. Forwarding must preserve the original To header. Sellbird uses the message ID to avoid drafting twice. Existing notifications in that window can become leads when you first enable the setting.

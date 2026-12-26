@@ -168,6 +168,8 @@ compliance:
 # See docs/inbound-leads.md.
 # inbound:
 #   form_senders: ["forms@example.com"]
+#   form_recipient: "hello@example.com"
+#   form_subject_prefix: "Site enquiry"
 
 # Brand mentions: where Sellbird looks for the terms you watch (add those
 # under Set up, Brand mentions). "web" uses your Serper or TinyFish key.
