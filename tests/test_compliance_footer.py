@@ -1073,3 +1073,127 @@ def test_an_italian_sign_off_is_not_an_opt_out_line(line):
     from pydantic import ValidationError
     with pytest.raises(ValidationError):
         ComplianceConfig(opt_out_line=line)
+
+
+# ── Footers mailing-list software adds ──
+
+GROUPS_FOOTER = (
+    "-- \n"
+    'You received this message because you are subscribed to the Google Groups "Events Team" group.\n'
+    "To unsubscribe from this group and stop receiving emails from it, send an email to "
+    "events+unsubscribe@example.com.\n"
+    "To view this discussion visit "
+    "https://groups.google.com/a/example.com/d/msgid/events/abc123%40mail.example.com.\n"
+)
+OLDER_GROUPS_FOOTER = (
+    GROUPS_FOOTER.replace("To view this discussion visit", "To view this discussion on the web visit")
+    + "For more options, visit https://groups.google.com/d/optout.\n"
+)
+GROUPS_TOPIC_FOOTER = (
+    "-- \n"
+    'You received this message because you are subscribed to a topic in the Google Groups "Events Team" group.\n'
+    "To unsubscribe from this topic, visit "
+    "https://groups.google.com/a/example.com/d/topic/events/abc123/unsubscribe.\n"
+    "To unsubscribe from this group and all its topics, send an email to events+unsubscribe@example.com.\n"
+)
+# An HTML-only message with its tags turned into spaces, as the inboxes read it.
+FLATTENED_GROUPS_FOOTER = (
+    "  --   You received this message because you are subscribed to the Google Groups "
+    "&quot;Events Team&quot; group.  To unsubscribe from this group and stop receiving emails from it, "
+    "send an email to  events+unsubscribe@example.com .  To view this discussion visit  "
+    "https://groups.google.com/a/example.com/d/msgid/events/abc123%40mail.example.com?utm_medium=email .  "
+)
+# Quoted twice, re-wrapped, and with the link repeated after the address.
+QUOTED_GROUPS_FOOTER = (
+    "On Tue Sam wrote:\n"
+    ">> -- \n"
+    ">> You received this message because you are subscribed to the Google\n"
+    '>> Groups "Events Team" group.\n'
+    ">> To unsubscribe from this group and stop receiving emails from it, send\n"
+    ">> an email to events+unsubscribe@example.com\n"
+    ">> <mailto:events+unsubscribe@example.com>.\n"
+)
+# Quoted by Google Groups' own web page, which shortens the address.
+WEB_QUOTED_GROUPS_FOOTER = (
+    "On Tuesday Sam wrote:\n"
+    '> You received this message because you are subscribed to the Google Groups "Events Team" group.\n'
+    "> To unsubscribe from this group and stop receiving emails from it, send an \n"
+    "> email to even...@example.com <javascript:>.\n"
+)
+MAILMAN_FOOTER = (
+    "_" * 47 + "\n"
+    "Events Team mailing list -- events@lists.example.com\n"
+    "To unsubscribe send an email to events-leave@lists.example.com\n"
+)
+LIST_FOOTERS = pytest.mark.parametrize("footer", [
+    GROUPS_FOOTER, OLDER_GROUPS_FOOTER, GROUPS_TOPIC_FOOTER, FLATTENED_GROUPS_FOOTER,
+    QUOTED_GROUPS_FOOTER, WEB_QUOTED_GROUPS_FOOTER, MAILMAN_FOOTER,
+], ids=["groups", "groups-older", "groups-topic", "groups-html", "groups-quoted", "groups-web", "mailman"])
+
+
+@pytest.mark.asyncio
+@LIST_FOOTERS
+async def test_a_mailing_list_footer_is_not_an_opt_out(state, footer):
+    reply = "Yes please.\n\n" + footer
+    assert _opt_out_reason(reply, strip_quoted_reply(reply)) is None
+    status, prompts = await _reply(state, reply)
+    assert status != "opted_out"
+    # The model reads their words, not the list's.
+    assert prompts and all("events+unsubscribe" not in p and "events-leave" not in p for p in prompts)
+    assert any("Yes please." in p for p in prompts)
+
+
+@pytest.mark.asyncio
+@LIST_FOOTERS
+@pytest.mark.parametrize("words", [
+    "Unsubscribe me", "unsubscribe", "STOP", "No thanks.", "Baja",
+    "Not for us.\n\n-- \nSam Example\nPlease take me off your list",
+], ids=["unsubscribe-me", "unsubscribe", "stop", "no-thanks", "spanish", "below-signature"])
+async def test_an_opt_out_above_a_mailing_list_footer_is_honoured(state, footer, words):
+    status, prompts = await _reply(state, words + "\n\n" + footer)
+    assert status == "opted_out" and prompts == []
+
+
+@pytest.mark.asyncio
+@LIST_FOOTERS
+async def test_an_opt_out_below_a_mailing_list_footer_is_honoured(state, footer):
+    status, prompts = await _reply(state, "Hello,\n\n" + footer + "\nPlease unsubscribe me")
+    assert status == "opted_out" and prompts == []
+
+
+@pytest.mark.asyncio
+async def test_an_opt_out_between_the_lines_of_a_quoted_footer_is_honoured(state):
+    lines = ["> " + line for line in GROUPS_FOOTER.splitlines()]
+    for at in range(1, len(lines)):
+        body = "\n".join([*lines[:at], "Unsubscribe me too, please.", *lines[at:]])
+        assert _opt_out_reason(body, strip_quoted_reply(body)), at
+    status, _ = await _reply(state, body)
+    assert status == "opted_out"
+
+
+@pytest.mark.parametrize("text", [
+    "To unsubscribe from this group, what do I do?",
+    "I want to unsubscribe from this group and stop receiving emails from it",
+    "You received this message because you are subscribed to our list. Unsubscribe here.",
+    "Events Team mailing list -- events@lists.example.com\nTo unsubscribe reply to this email",
+])
+def test_wording_that_is_not_a_known_list_footer_still_opts_out(text):
+    assert _opt_out_reason(text, text)
+
+
+@pytest.mark.asyncio
+async def test_a_group_name_never_escalates_but_a_threat_above_the_footer_does(state):
+    footer = GROUPS_FOOTER.replace("Events Team", "Attorney Events")
+    status, prompts = await _reply(state, "Yes please.\n\n" + footer)
+    assert status != "opted_out" and prompts
+    _, prompts = await _reply(state, "My attorney will be in touch.\n\n" + footer)
+    assert prompts == []
+
+
+def test_long_text_that_only_starts_like_a_list_footer_is_quick():
+    import time
+    started = time.monotonic()
+    for text in ("_" * 100_000, "-- >" * 25_000, "You received this message because " * 3_000,
+                 GROUPS_FOOTER.split("To view")[0] + " >" * 50_000):
+        _opt_out_reason(text, text)
+    assert time.monotonic() - started < 2

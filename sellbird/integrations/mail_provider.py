@@ -176,6 +176,41 @@ def strip_quoted_reply(body: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", kept)
 
 
+# Footers mailing-list software adds under every message: "To unsubscribe from
+# this group, ..." is the list talking, not the person. Only the software's own
+# sentences match, word for word and in one run, so whatever a person writes
+# above, below or between them is still theirs. A space below also matches
+# line wraps and ">" marks, since mail clients re-wrap and re-quote footers.
+_LINK_COPY = r"(?:[\s>]*<[^<>\s]*[@:/][^<>\s]*>)?"   # "a@b.c <mailto:a@b.c>"
+_LIST_ADDRESS = r"[^\s<>@]+@[^\s<>]+" + _LINK_COPY   # Groups' web page shortens it: "even...@"
+_GROUPS_LINK = r"https?://groups\.google\.com/[^\s<>]+" + _LINK_COPY
+_QUOTE = r"(?:[\"\u201c\u201d]|&quot;|&#34;)"
+_GOOGLE_GROUPS_FOOTER = (
+    r"(?:(?<![^\s>])-- )?"
+    r"You received this message because you are subscribed to (?:a topic in )?"
+    r"the Google Groups " + _QUOTE + r"(?:(?!" + _QUOTE + r")[\s\S]){1,100}" + _QUOTE + r" group\."
+    r"(?:[\s>]*(?:"
+    r"To unsubscribe from this (?:topic|group(?: and (?:stop receiving emails from it|all its topics))?), "
+    r"(?:send (?:an )?email to " + _LIST_ADDRESS + r"|visit " + _GROUPS_LINK + r")"
+    r"|To post to this group, send (?:an )?email to " + _LIST_ADDRESS +
+    r"|To view this discussion (?:on the web )?visit " + _GROUPS_LINK +
+    r"|(?:For more options, visit|Visit this group at) " + _GROUPS_LINK +
+    r")(?:[\s>]*\.)?)*"
+)
+_MAILMAN_FOOTER = (
+    r"(?<!_)_{40,} [^\n]{1,100}? mailing list -- " + _LIST_ADDRESS +
+    r" To unsubscribe send an email to [^\s<>@]+-leave@[^\s<>]+" + _LINK_COPY
+)
+_LIST_FOOTER_RE = re.compile(
+    "|".join(f.replace(" ", r"[\s>]+") for f in (_GOOGLE_GROUPS_FOOTER, _MAILMAN_FOOTER)),
+    re.IGNORECASE)
+
+
+def strip_list_footer(text: str) -> str:
+    """The message without the footer Google Groups or Mailman 3 added to it."""
+    return _LIST_FOOTER_RE.sub("\n", text or "")
+
+
 def looks_like_bounce(from_email: str, subject: str) -> bool:
     f = (from_email or "").lower()
     s = (subject or "").lower()
