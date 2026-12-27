@@ -17,6 +17,15 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **A reply sent through a Google Group is no longer an opt-out.** Google
+  Groups adds "To unsubscribe from this group and stop receiving emails from
+  it, ..." under every message, and the opt-out check read it as the person's
+  words, so "Yes please" from a group address opted them out. The footers
+  Google Groups (in English) and Mailman 3 add are now set aside before the
+  opt-out and complaint checks, and the model doesn't see them. Only that exact
+  wording is: an opt-out written above, below or between its lines still
+  counts, and so does any footer Sellbird doesn't recognise.
+
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All

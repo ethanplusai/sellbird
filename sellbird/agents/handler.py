@@ -26,7 +26,7 @@ from sellbird.email_style import style_problems, tidy
 from sellbird.humanize import humanize, humanizer_enabled
 from sellbird.integrations.instantly import InstantlyClient
 from sellbird.integrations.mail_provider import (
-    NATIVE_PROVIDERS, get_mail_provider, strip_quoted_reply,
+    NATIVE_PROVIDERS, get_mail_provider, strip_list_footer, strip_quoted_reply,
 )
 from sellbird.models.conversation import Conversation, Message
 from sellbird.send_window import recipient_zone
@@ -436,8 +436,11 @@ def _opt_out_reason(their_text: str, own_words: str) -> dict | None:
 
     their_text: everything they wrote, our text removed. own_words: their
     reply without the quote. Longer phrases match across a line wrap; "no
-    thanks" only within a line. The result is kept with the opt-out so a
-    human can see why Sellbird stopped, and undo it if it was wrong."""
+    thanks" only within a line. A mailing list's own footer ("To unsubscribe
+    from this group, ...") isn't their words. The result is kept with the
+    opt-out so a human can see why Sellbird stopped, and undo it if it was
+    wrong."""
+    their_text, own_words = strip_list_footer(their_text), strip_list_footer(own_words)
     flat = _flat(their_text)
     for p in OPT_OUT_PATTERNS:
         if p in flat:
@@ -857,7 +860,9 @@ class Handler:
         # read every line they wrote, even under or between quoted lines;
         # the model, the stored thread and the answer read their reply
         # without the quoted email. Either way, a line repeating what we
-        # sent (our footer says "no thanks") is ours, not theirs.
+        # sent (our footer says "no thanks") is ours, not theirs, and so is
+        # the footer a mailing list adds ("To unsubscribe from this group").
+        reply_text = strip_list_footer(reply_text).strip() or reply_text
         ours = await self._our_text(prospect)
         their_text = ours.remove(reply_text)
         keyword_text = _flat(their_text)
