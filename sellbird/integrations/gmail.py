@@ -652,7 +652,17 @@ def run_auth_flow(client_id: str, client_secret: str, *,
     thread.start()
 
     print(f"\n  Opening browser for Google sign-in...\n  {auth_url}\n")
-    webbrowser.open(auth_url)
+    opened = False
+    try:
+        opened = bool(webbrowser.open(auth_url))
+    except Exception:
+        opened = False
+    if not opened:
+        # webbrowser finds no browser on some WSL / headless setups: print the
+        # URL so the user can open it manually (Windows browser works with WSL2
+        # localhost forwarding).
+        print("  (No browser launched automatically — open the URL above in your")
+        print("  browser. On WSL, use your Windows browser.)")
     if not done.wait(timeout=300):
         server.shutdown()
         print("  Timed out waiting for the browser round-trip.")

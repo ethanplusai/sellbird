@@ -487,12 +487,46 @@ def cmd_export(args):
     asyncio.run(_export())
 
 
+def _print_gmail_status(env):
+    """Print a pre-flight checklist for the Gmail connection.
+
+    Shows the email provider, whether the OAuth client id/secret are set, and
+    whether a sign-in is saved, plus platform info so Windows/WSL setup
+    problems are obvious at a glance.
+    """
+    from sellbird.config import load_config
+    from sellbird.integrations.gmail import _load_token
+    import platform as _platform
+
+    signed_in = _load_token() is not None
+
+    try:
+        provider = load_config().channels.email.provider
+    except Exception:
+        provider = "unknown (the config file didn't load)"
+
+    print("\n  Gmail connection status:")
+    print(f"    platform:      {_platform.system()} {_platform.release()}")
+    print(f"    provider:      {provider}")
+    print(f"    client id:     {'set' if env.gmail_client_id else 'MISSING (GMAIL_CLIENT_ID)'}")
+    print(f"    client secret: {'set' if env.gmail_client_secret else 'MISSING (GMAIL_CLIENT_SECRET)'}")
+    print(f"    authorized:    {'yes (saved sign-in found)' if signed_in else 'no — run `sellbird gmail auth`'}")
+    print()
+
+
 def cmd_gmail(args):
     """Gmail provider utilities (auth / test)."""
     from sellbird.config import load_env
 
     env = load_env()
+    _print_gmail_status(env)
+
     if args.gmail_action == "auth":
+        if not env.gmail_client_id or not env.gmail_client_secret:
+            print("  Blocked: GMAIL_CLIENT_ID and GMAIL_CLIENT_SECRET must be set in .env first.")
+            print("  Get them from Google Cloud Console → APIs & Services → Credentials →")
+            print("  OAuth client ID (Desktop app), then re-run `sellbird gmail auth`.\n")
+            sys.exit(1)
         from sellbird.integrations.gmail import run_auth_flow
         ok = run_auth_flow(env.gmail_client_id, env.gmail_client_secret)
         sys.exit(0 if ok else 1)

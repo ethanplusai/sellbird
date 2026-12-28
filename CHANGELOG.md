@@ -17,6 +17,10 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **`sellbird gmail` says what is missing.** It lists the mail provider,
+  whether the OAuth client id and secret are set and whether a sign-in is
+  saved. `sellbird gmail auth` stops early without the client, and says to
+  open the URL by hand when no browser launches, as on many WSL setups.
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All

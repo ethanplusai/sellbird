@@ -71,6 +71,7 @@ sellbird retry-writes          # retry prospects the Writer gave up on
 sellbird gmail auth            # one-time Gmail OAuth
 sellbird microsoft auth|test  # one-time Microsoft 365 sign-in (docs/microsoft365.md)
 ```
+On Windows + WSL, if `sellbird gmail auth` doesn't launch a browser, open the URL it prints in a Windows browser; the sign-in still completes through Sellbird's local redirect. Then `sellbird gmail test` confirms the connection.
 
 Prospect CSV exports exclude opted-out contacts, including when using
 `--status` or `--email-status` filters. `sellbird export --all` is an unfiltered
