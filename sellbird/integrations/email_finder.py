@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
 
+import dns.exception
 import dns.resolver
 import aiosmtplib
 import httpx
@@ -146,8 +147,26 @@ def classify_mx(mx_host: str) -> str:
     return "other"
 
 
+def _resolve_mx(domain: str):
+    """MX records. A failed lookup is retried once with the system's current
+    DNS settings: dnspython reads them once, so a laptop that changed network
+    would otherwise keep asking a server it can no longer reach."""
+    try:
+        return dns.resolver.resolve(domain, "MX")
+    except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+        raise
+    except dns.exception.DNSException:
+        dns.resolver.reset_default_resolver()
+        return dns.resolver.resolve(domain, "MX")
+
+
 async def get_mx_host(domain: str) -> Optional[str]:
-    """Primary MX host for a domain (cached; None on failure)."""
+    """Primary MX host for a domain.
+
+    None when DNS says the domain takes no mail (cached), "" when the lookup
+    itself failed (offline, timeout): that says nothing about the domain, so
+    it isn't cached and must not make an address invalid.
+    """
     domain = _clean_domain(domain)
     if not domain:
         return None
@@ -155,17 +174,17 @@ async def get_mx_host(domain: str) -> Optional[str]:
         return _mx_cache[domain]
     try:
         loop = asyncio.get_event_loop()
-        answers = await loop.run_in_executor(
-            None, lambda: dns.resolver.resolve(domain, "MX")
-        )
+        answers = await loop.run_in_executor(None, _resolve_mx, domain)
         records = sorted(answers, key=lambda x: x.preference)
         mx_host = str(records[0].exchange).rstrip(".") if records else None
         _mx_cache[domain] = mx_host or None
         return _mx_cache[domain]
-    except Exception as e:
-        logger.debug(f"MX lookup failed for {domain}: {e}")
+    except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
         _mx_cache[domain] = None
         return None
+    except Exception as e:
+        logger.warning(f"MX lookup failed for {domain}: {type(e).__name__}")
+        return ""
 
 
 # ── Pattern derivation ──
@@ -742,7 +761,7 @@ async def verify_published_address(email: str, env=None) -> str:
     if not domain:
         return "invalid"
     mx_host = await get_mx_host(domain)
-    if not mx_host:
+    if mx_host is None:
         return "invalid"
     status, _ = await _verify_candidate(email, classify_mx(mx_host), env)
     return status or "guess"
@@ -792,7 +811,7 @@ async def find_email(
         return EmailResult(email="", status="invalid")
 
     mx_host = await get_mx_host(domain)
-    if not mx_host:
+    if mx_host is None:
         # No MX → cannot receive mail at all.
         guess = build_email(DEFAULT_PATTERN, first_name, last_name, domain)
         return EmailResult(email=guess, status="invalid", mx_type="none")

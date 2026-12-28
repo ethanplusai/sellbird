@@ -1,5 +1,6 @@
 """Tests for the pattern-first email pipeline."""
 
+import asyncio
 import os
 import tempfile
 
@@ -254,3 +255,29 @@ async def test_derive_pattern_spends_and_respects_hunter_budget(state, monkeypat
     _, source, _ = await derive_pattern("second-co.com", state=state)
     assert source == "default"
     assert calls == ["first-co.com"]
+
+
+def test_failed_mx_lookup_is_not_an_invalid_address(monkeypatch):
+    """Offline is not "takes no mail": retried, not cached, never invalid."""
+    calls = []
+
+    def resolve(domain, rtype):
+        calls.append(domain)
+        if domain == "gone.example.com":
+            raise ef.dns.resolver.NXDOMAIN
+        raise ef.dns.exception.Timeout
+
+    async def undecided(email, mx_type, env):
+        return None, False
+
+    monkeypatch.setattr(ef, "_mx_cache", {})
+    monkeypatch.setattr(ef.dns.resolver, "resolve", resolve)
+    monkeypatch.setattr(ef.dns.resolver, "reset_default_resolver", lambda: None)
+    monkeypatch.setattr(ef, "_verify_candidate", undecided)
+
+    assert asyncio.run(ef.verify_published_address("info@acme.example.com")) == "guess"
+    assert calls == ["acme.example.com"] * 2
+    assert "acme.example.com" not in ef._mx_cache
+    found = asyncio.run(ef.find_email("Jane", "Doe", "acme.example.com"))
+    assert found.status == "guess"
+    assert asyncio.run(ef.verify_published_address("info@gone.example.com")) == "invalid"

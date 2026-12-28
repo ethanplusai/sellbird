@@ -651,6 +651,7 @@ class Handler:
         self._inbox_providers: dict = {}   # extra inboxes' providers, kept across cycles
         self.skills = ""
         self.last_read_problem = ""   # why the last mailbox read failed, for the heartbeat
+        self.defer_model = False   # over the usage limit: see run_without_model
         self._own_addresses: set[str] = set()   # every inbox Sellbird reads, for form emails
 
     @property
@@ -720,6 +721,21 @@ class Handler:
         else:
             logger.info("Handler: No new replies.")
         return complete
+
+    async def run_without_model(self) -> bool:
+        """Over the usage limit: read the native inboxes with no model call,
+        so approved email can still go out safely.
+
+        Bounces, form leads, opt-outs and complaints (keyword checks) are
+        handled as usual. Any other reply stops the queued emails to that
+        person and their colleagues, and is left unprocessed for the next
+        cycle with a model. Same return value as run().
+        """
+        self.defer_model = True
+        try:
+            return await self.run()
+        finally:
+            self.defer_model = False
 
     async def _handle_reply(self, reply: dict, campaign) -> bool:
         """Process a single reply. Returns True if a new reply was handled."""
@@ -1227,7 +1243,7 @@ class Handler:
         from sellbird import leads
 
         inbound = getattr(self.config, "inbound", None)
-        if inbound is None or not inbound.draft_answers:
+        if self.defer_model or inbound is None or not inbound.draft_answers:
             return 0
         waiting = await self.state.leads_waiting_for_a_draft(leads.MAX_DRAFT_TRIES)
         if not waiting:
@@ -1281,6 +1297,7 @@ class Handler:
             return False
 
         handled = 0
+        deferred = 0
         complete = True
         for msg in inbound:
             dedup_key = msg.provider_id or msg.message_id
@@ -1309,6 +1326,16 @@ class Handler:
                 handled += 1
             except BrainUnavailable as e:
                 consumed = False
+                if self.defer_model:
+                    # Their own emails are cancelled already. What they said
+                    # is unknown, so colleagues' emails stop too.
+                    try:
+                        prospect = await self.state.get_prospect_by_email(msg.from_email)
+                        await self.state.stop_company(prospect.id)
+                        deferred += 1
+                        continue
+                    except Exception as err:
+                        e = err
                 complete = False
                 logger.error(f"Handler: stopping; replies are left for later ({e}).")
                 break
@@ -1325,7 +1352,10 @@ class Handler:
             logger.info(f"Handler: processed {handled} inbound message(s){where}.")
         else:
             logger.info(f"Handler: no new replies{where}.")
-        if complete:
+        if deferred:
+            logger.info(f"Handler: {deferred} reply(ies){where} wait for the usage limit to "
+                        "reset; emails queued to them and their colleagues are cancelled.")
+        if complete and not deferred:
             # Every reply read was handled: the provider may start its next
             # read after these (Gmail's history marker). Not otherwise, so
             # what wasn't handled is read again.
@@ -1431,6 +1461,8 @@ class Handler:
 
     async def _classify_intent(self, reply_text: str, prospect) -> str:
         """Ask the brain to classify the reply's intent."""
+        if self.defer_model:
+            raise BrainUnavailable("usage limit reached")
         offer = str(getattr(getattr(getattr(self.config, "product", None), "offer", None), "entry", "") or "").strip()
         accepted = (f'- "accepted_offer" — says yes to the offer in our email ("{offer}"): "sure, send it",\n'
                     '  "yes please", "go ahead". A yes to the offer itself, not general interest.\n') if offer else ""

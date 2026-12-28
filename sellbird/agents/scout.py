@@ -36,9 +36,10 @@ from urllib.parse import parse_qs, quote_plus, urlparse
 import httpx
 from bs4 import BeautifulSoup
 
-from sellbird.brain import Brain
+from sellbird.brain import Brain, BrainUnavailable
 from sellbird.collectors import people as people_mod
 from sellbird.collectors.discover import site_name_from_html
+from sellbird.collectors.profile import _text as page_text
 from sellbird.collectors.profile import _reads_like_title, fold_accents, looks_like_challenge
 from sellbird.config import SellbirdConfig, EnvConfig, live_do_not_contact
 from sellbird.gate import do_not_contact_domain_match
@@ -239,6 +240,43 @@ class Scout:
             await self.state.mark_prospects_checked(company["id"])
         except Exception as e:
             logger.debug(f"mark_prospects_checked failed for {domain}: {e}")
+        return True
+
+    async def _is_excluded(self, company_id: str, domain: str, company_name: str) -> bool:
+        """True when the company's own homepage shows it is a kind icp.exclude
+        leaves out. It is marked checked, so the backfill moves on.
+
+        An answer that can't be read counts as excluded: a company nobody
+        vouched for isn't written to. No answer at all (the provider is down
+        or over its limit) raises, so the company is judged on a later cycle.
+        """
+        rules = [r.strip() for r in (getattr(self.config.icp, "exclude", None) or []) if r.strip()]
+        if not rules:
+            return False
+        site = await self._read_site(domain)
+        if not site["pages"]:
+            return False        # nothing to judge, and nobody to find there
+        home = site["pages"][0][1]
+        soup = self._safe_soup(home)
+        meta = soup.find("meta", attrs={"name": "description"}) if soup else None
+        description = self._attr_str(meta.get("content")) if meta else ""
+        text = f"{company_name} ({domain})\n{description[:500]}\n{page_text(home)[:3000]}"
+        answer = await self.brain.think_json(
+            "Decide whether a company belongs on a sales list, from its homepage.\n\n"
+            "Leave it out if any of these clearly describes it:\n"
+            + "\n".join(f"- {r}" for r in rules)
+            + f"\n\n{fence(text, 'company homepage')}\n\n{UNTRUSTED_RULE}\n\n"
+            'Return {"exclude": true or false, "reason": "a few words"}',
+            session_id="sellbird-scout-exclude", agent="scout", task="check_company",
+        )
+        if answer is None and getattr(self.brain, "last_reply_empty", False):
+            raise BrainUnavailable(f"couldn't check {domain} against icp.exclude")
+        verdict = answer.get("exclude") if isinstance(answer, dict) else None
+        if verdict is False:
+            return False
+        reason = str(answer.get("reason") or "")[:120] if verdict is True else "no clear answer"
+        logger.info(f"Scout: {domain} left out by icp.exclude ({reason}).")
+        await self.state.mark_prospects_checked(company_id)
         return True
 
     # ── Prospect dedup helpers ──
@@ -638,6 +676,8 @@ class Scout:
                 continue
             if await hunter_searches_remaining(self.state) <= 0:
                 break
+            if await self._is_excluded(company["id"], domain, company.get("name") or domain):
+                continue
             await record_hunter_search(self.state)
             people = await hunter_domain_people(domain, api_key)
             try:
@@ -1649,6 +1689,8 @@ Respond ONLY with the JSON array."""
         source: str = "company_website",
     ) -> list[Prospect]:
         """Team-page scrape → ICP-matched, email-resolved, deduped prospects."""
+        if await self._is_excluded(company_id, domain, company_name):
+            return []
         try:
             team_members = await self._scrape_team_page(domain)
         except Exception as e:
