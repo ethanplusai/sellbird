@@ -23,6 +23,10 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **A dropped connection no longer marks good addresses invalid.** When the
+  lookup of a domain's mail server failed, Sellbird remembered it as "takes no
+  mail" until the next restart. The lookup is now retried with the system's
+  current DNS settings, and a failed one leaves the address to the verifier.
 - **Reaching the usage limit no longer holds approved email.** Over the
   limit, the whole cycle slept, so emails already written and approved waited
   until the quota reset (days, for a weekly limit). With Gmail, Microsoft 365
