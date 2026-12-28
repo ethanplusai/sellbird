@@ -667,6 +667,129 @@ async def test_scavio_errors_surface_the_message_not_just_the_code(cls):
                               D.DiscoveryQuery(term="roofer", coordinate="39.7,-104.9,40"))
 
 
+def test_crawlora_maps_estimate_is_one_search_per_phrase():
+    q = [D.DiscoveryQuery(term="roofer", location="Denver", limit=1000)] * 3
+    # 5 credits a search at the Starter plan's $0.00045 a credit; the API
+    # returns one page of up to 20, so a bigger limit costs no more.
+    assert D.estimate_cost("crawlora_maps", q) == pytest.approx(3 * 5 * 0.00045)
+
+
+@pytest.mark.asyncio
+async def test_crawlora_maps_adapter():
+    provider = D.CrawloraMaps()
+    seen = []
+    payload = {"code": 200, "msg": "OK", "data": [
+        {"url": "https://www.google.com/maps/place/?q=place_id:ChIJfixture1",
+         "name": "Summit Ridge Roofing", "place_id": "ChIJfixture1",
+         "category": ["roofing_contractor", "siding_contractor"],
+         "address": "12 Example Ave, Denver, CO 80203",
+         "website": "https://www.summitridge.example/?utm_source=gbp",
+         "phone": "+13035550199", "rating": 4.9, "review_count": 409},
+        {"name": "No Site Roofing", "place_id": "ChIJfixture2",
+         "category": ["roofing_contractor"], "rating": None, "review_count": None},
+        {"name": "", "place_id": "ChIJfixture3"},
+    ]}
+
+    def handler(request):
+        seen.append((str(request.url), request.headers.get("x-api-key"),
+                     json.loads(request.content)))
+        return httpx.Response(200, json=payload)
+
+    async with _client(handler) as client:
+        out = await provider.fetch(client, {"crawlora_api_key": "k"}, D.DiscoveryQuery(
+            term="roofing contractor", location="Denver, CO"))
+
+    url, key, body = seen[0]
+    assert url == "https://api.crawlora.net/api/v1/google/map/search"
+    assert key == "k"
+    assert body == {"keyword": "roofing contractor Denver, CO",
+                    "language": "en", "country": "us"}
+    assert len(seen) == 1
+    assert provider.last_cost == pytest.approx(5 * 0.00045)
+
+    summit, nosite = out          # the nameless row is dropped
+    assert summit.domain == "summitridge.example"
+    assert summit.phone == "+13035550199"
+    assert summit.category == "Roofing contractor"
+    assert summit.rating == 4.9 and summit.review_count == 409
+    # Same id space as Scavio Maps, so both providers resolve to one company.
+    assert summit.external_id == "gmaps:ChIJfixture1"
+    assert summit.rank is None and summit.is_claimed is None
+    assert summit.provider == "crawlora_maps"
+    assert nosite.domain == "" and nosite.has_website is False
+    assert nosite.rating is None and nosite.review_count is None
+    assert nosite.identity() == "gmaps:ChIJfixture2"
+    assert nosite.source_url == "https://www.google.com/maps/place/?q=place_id:ChIJfixture2"
+
+
+@pytest.mark.asyncio
+async def test_crawlora_maps_uses_the_configured_country():
+    bodies = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={"code": 200, "data": []})
+
+    async with _client(handler) as client:
+        out = await D.CrawloraMaps().fetch(
+            client, {"crawlora_api_key": "k", "crawlora_country": " GB "},
+            D.DiscoveryQuery(term="plumber", location="Leeds"))
+    assert out == []
+    assert bodies[0]["country"] == "gb"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status,message", [
+    (401, "invalid API key"), (402, "not enough credits"),
+    (403, "access refused"), (429, "rate limit reached"),
+])
+async def test_crawlora_maps_account_errors_stop_the_run(status, message):
+    """An expired key or an empty balance raises: an empty list would read as
+    a market with nobody in it."""
+    with pytest.raises(D.ProviderExhausted, match=f"Crawlora {status}: {message}"):
+        async with _client(lambda r: httpx.Response(status, json={"code": status})) as client:
+            await D.CrawloraMaps().fetch(client, {"crawlora_api_key": "k"},
+                                         D.DiscoveryQuery(term="roofer", location="Denver"))
+
+
+@pytest.mark.asyncio
+async def test_crawlora_maps_error_in_the_body_is_not_an_empty_market():
+    provider = D.CrawloraMaps()
+    with pytest.raises(D.ProviderExhausted, match="Crawlora 402"):
+        async with _client(lambda r: httpx.Response(
+                200, json={"code": 402, "msg": "insufficient credits"})) as client:
+            await provider.fetch(client, {"crawlora_api_key": "k"},
+                                 D.DiscoveryQuery(term="roofer", location="Denver"))
+    with pytest.raises(RuntimeError, match="Crawlora 500: search failed"):
+        async with _client(lambda r: httpx.Response(200, json={"code": 500})) as client:
+            await provider.fetch(client, {"crawlora_api_key": "k"},
+                                 D.DiscoveryQuery(term="roofer", location="Denver"))
+    assert provider.last_cost == 0.0
+
+
+@pytest.mark.asyncio
+async def test_crawlora_maps_stops_before_overspending():
+    provider = D.CrawloraMaps()
+    provider.remaining_budget = 0.001
+    calls = []
+    with pytest.raises(D.ProviderExhausted, match="budget"):
+        async with _client(lambda r: calls.append(r) or httpx.Response(200)) as client:
+            await provider.fetch(client, {"crawlora_api_key": "k"},
+                                 D.DiscoveryQuery(term="roofer", location="Denver"))
+    assert calls == []
+
+
+def test_crawlora_maps_reads_its_key_from_env(monkeypatch):
+    from sellbird.config import load_env
+    monkeypatch.setenv("CRAWLORA_API_KEY", "  crawl-123  ")
+    monkeypatch.setenv("CRAWLORA_COUNTRY", "ca")
+    env = load_env()
+    assert env.crawlora_api_key == "crawl-123" and env.crawlora_country == "ca"
+    assert D.PROVIDERS["crawlora_maps"].configured(env.model_dump())
+    assert D.PROVIDERS["crawlora_maps"].missing_keys({"crawlora_api_key": "your_api_key_here"}) \
+        == ["crawlora_api_key"]
+
+
 @pytest.mark.asyncio
 async def test_tinyfish_adapter():
     provider = D.TinyFish()

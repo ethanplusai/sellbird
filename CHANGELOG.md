@@ -9,6 +9,12 @@ minor versions can still change behaviour.
 
 ### Added
 
+- **Crawlora discovery provider** (`crawlora_maps`). Google Maps listings for
+  each phrase and city, with phone, website, category, rating and review
+  count, including businesses with no website. One search is 5 credits for up
+  to 20 businesses; 2,000 credits a month are free. Set `CRAWLORA_API_KEY`
+  (and optionally `CRAWLORA_COUNTRY`). Places share the `gmaps:` id with Scavio
+  Maps, so a business both find is stored once.
 - **OpenStreetMap finds restaurants and cafes.** The free source had no
   food-and-drink categories, so an ICP of restaurants or cafes stopped with
   "OpenStreetMap has no category". `restaurant`, `cafe` and `coffee` now map

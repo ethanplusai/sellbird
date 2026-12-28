@@ -1486,6 +1486,143 @@ class ScavioSearch(ScavioProvider):
         return out
 
 
+class CrawloraMaps(DiscoveryProvider):
+    """Google Maps listings through Crawlora's Google Maps search.
+
+    One request per phrase returns up to 20 places, each with its place id,
+    phone, website, categories, rating and review count. Businesses with no
+    website are kept by place id, under the same ``gmaps:`` id Scavio Maps
+    uses, so a business both providers find is stored once.
+    """
+
+    key = "crawlora_maps"
+    label = "Crawlora Google Maps"
+    kind = "listings"
+    blurb = ("Google Maps results for '<service> <city>': phone, website, "
+             "category, rating and review count for up to 20 places a search, "
+             "including businesses with no website.")
+    cost_note = ("5 credits per search (up to 20 businesses); estimates use "
+                 "$0.00045 per credit")
+    free_tier = "2,000 credits a month free (400 searches)"
+    signup_url = "https://crawlora.net"
+    env_keys = ("crawlora_api_key",)
+    caveat = ("At most 20 businesses per phrase, with no further pages: use "
+              "narrower phrases or more cities for a bigger list. Google Maps "
+              "does not say whether a listing is claimed.")
+
+    ENDPOINT = "https://api.crawlora.net/api/v1/google/map/search"
+    CREDITS_PER_SEARCH = 5
+    # The Starter plan's price per credit ($9 for 20,000); larger plans and
+    # the free allowance cost less, so estimates err high.
+    CREDIT_PRICE = 0.00045
+    SEARCH_COST = CREDITS_PER_SEARCH * CREDIT_PRICE
+    MIN_INTERVAL = 1.0   # one search a second keeps a run well inside rate limits
+
+    def __init__(self):
+        self._last_call = 0.0
+
+    def estimate(self, queries):
+        return self.SEARCH_COST * len(queries)
+
+    @staticmethod
+    def category_label(categories) -> str:
+        """["roofing_contractor", ...] -> "Roofing contractor"."""
+        if not isinstance(categories, list):
+            return ""
+        first = next((c for c in categories if isinstance(c, str) and c.strip()), "")
+        label = first.strip().replace("_", " ")
+        return label[:1].upper() + label[1:]
+
+    async def fetch(self, client, env, query):
+        self.last_cost = 0.0
+        self.last_error = self.stop_reason = ""
+        self.complete = True
+        if self.SEARCH_COST > self.remaining_budget + 1e-12:
+            raise ProviderExhausted("Crawlora: budget reached before the next search")
+        wait = self._last_call + self.MIN_INTERVAL - time.monotonic()
+        if self._last_call and wait > 0:
+            await asyncio.sleep(wait)
+        self._last_call = time.monotonic()
+        body = {"keyword": query.keyword(), "language": "en",
+                "country": (env.get("crawlora_country") or "us").strip().lower() or "us"}
+        try:
+            r = await client.post(
+                self.ENDPOINT,
+                headers={"x-api-key": env["crawlora_api_key"],
+                         "Content-Type": "application/json"},
+                json=body,
+            )
+        except httpx.HTTPError:
+            raise RuntimeError("Crawlora: request failed; try again later") from None
+        # Never put response bodies in logs: upstream errors may echo secrets.
+        if r.status_code in (401, 402, 403, 429):
+            reasons = {401: "invalid API key", 402: "not enough credits",
+                       403: "access refused", 429: "rate limit reached"}
+            raise ProviderExhausted(f"Crawlora {r.status_code}: {reasons[r.status_code]}")
+        if r.status_code >= 400:
+            raise RuntimeError(f"Crawlora {r.status_code}: request failed")
+        try:
+            data = r.json()
+        except ValueError:
+            raise RuntimeError("Crawlora: invalid JSON response") from None
+        if not isinstance(data, dict):
+            raise RuntimeError("Crawlora: invalid response")
+        # The API repeats the status in the body; a 200 can carry an error code.
+        code = data.get("code", 200)
+        if code in (401, 402, 403, 429):
+            reasons = {401: "invalid API key", 402: "not enough credits",
+                       403: "access refused", 429: "rate limit reached"}
+            raise ProviderExhausted(f"Crawlora {code}: {reasons[code]}")
+        if code != 200:
+            raise RuntimeError(f"Crawlora {code}: search failed")
+        self.last_cost = self.SEARCH_COST
+        items = data.get("data")
+        if items is None:
+            items = []
+        if not isinstance(items, list):
+            raise RuntimeError("Crawlora: invalid results list")
+
+        keyword = query.keyword()
+        out = []
+        for item in items[:max(1, query.limit)]:
+            if not isinstance(item, dict):
+                continue
+            name = item.get("name") if isinstance(item.get("name"), str) else ""
+            if not name:
+                continue
+            site = item.get("website") if isinstance(item.get("website"), str) else ""
+            place_id = item.get("place_id") if isinstance(item.get("place_id"), str) else ""
+            rating = item.get("rating")
+            if isinstance(rating, bool) or not isinstance(rating, (int, float)) \
+                    or not math.isfinite(rating):
+                rating = None
+            reviews = item.get("review_count")
+            if isinstance(reviews, bool) or not isinstance(reviews, int) or reviews < 0:
+                reviews = None
+            url = item.get("url") if isinstance(item.get("url"), str) else ""
+            out.append(Business(
+                name=name,
+                raw_title=name,
+                domain=normalize_domain(site),
+                website=site,
+                phone=item.get("phone") if isinstance(item.get("phone"), str) else "",
+                address=item.get("address") if isinstance(item.get("address"), str) else "",
+                location=query.location,
+                category=self.category_label(item.get("category")),
+                rating=rating,
+                review_count=reviews,
+                has_website=bool(site),
+                # A Maps list position is not an organic rank: rank stays None.
+                external_id=f"gmaps:{place_id}" if place_id else "",
+                source_url=url or (
+                    f"https://www.google.com/maps/place/?q=place_id:{place_id}"
+                    if place_id else site),
+                provider=self.key,
+                keyword=keyword,
+            ))
+        return out
+
+
 PROVIDERS: dict[str, DiscoveryProvider] = {
     p.key: p for p in (
         OpenStreetMap(),
@@ -1496,6 +1633,7 @@ PROVIDERS: dict[str, DiscoveryProvider] = {
         Serper(),
         ScavioMaps(),
         ScavioSearch(),
+        CrawloraMaps(),
     )
 }
 
