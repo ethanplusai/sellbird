@@ -1,0 +1,54 @@
+services:
+  sellbird:
+    build:
+      context: .
+      dockerfile: .docker/Dockerfile
+      args:
+        SELLBIRD_UID: ${SELLBIRD_UID:-1000}
+        SELLBIRD_GID: ${SELLBIRD_GID:-1000}
+
+    container_name: sellbird
+    command: ["dashboard"]
+
+    environment:
+      SELLBIRD_DASHBOARD_HOST: "0.0.0.0"
+      SELLBIRD_ALLOWED_HOSTS: "${SELLBIRD_DOMAIN:?set SELLBIRD_DOMAIN in .env next to this file}"
+      SELLBIRD_PUBLIC_URL: "https://${SELLBIRD_DOMAIN:?set SELLBIRD_DOMAIN in .env next to this file}"
+
+    volumes:
+      # Settings, keys, trained skills and prompts. Survives rebuilds.
+      - sellbird_home:/srv/sellbird
+      # The database volume this server already uses, unchanged.
+      - sellbird_data:/srv/sellbird/data
+
+    restart: unless-stopped
+    init: true
+    # Lets the engine finish what it is doing before the container stops.
+    stop_grace_period: 60s
+
+    networks:
+      - proxy
+
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=proxy"
+      - "traefik.http.routers.sellbird.rule=Host(`${SELLBIRD_DOMAIN:?set SELLBIRD_DOMAIN in .env next to this file}`)"
+      - "traefik.http.routers.sellbird.entrypoints=websecure"
+      - "traefik.http.routers.sellbird.tls=true"
+      - "traefik.http.routers.sellbird.tls.certresolver=le"
+      - "traefik.http.services.sellbird.loadbalancer.server.port=5555"
+      - "traefik.http.routers.sellbird.middlewares=secure-headers@docker"
+
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  sellbird_home:
+  sellbird_data:
+
+networks:
+  proxy:
+    external: true
