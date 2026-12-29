@@ -3087,9 +3087,9 @@ class StateManager:
             await db.commit()
             return cursor.rowcount
 
-    async def delete_setting(self, key: str):
+    async def delete_setting(self, *keys: str):
         async with self._connect() as db:
-            await db.execute("DELETE FROM settings WHERE key = ?", (key,))
+            await db.executemany("DELETE FROM settings WHERE key = ?", [(key,) for key in keys])
             await db.commit()
 
     async def set_setting(self, key: str, value: str):
