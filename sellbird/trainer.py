@@ -259,10 +259,48 @@ class FallbackCrawler:
         print()  # newline after progress
         return pages
 
+    @staticmethod
+    def _html_to_text(raw_html: str) -> str:
+        """Extract visible non-boilerplate text lines from HTML."""
+        soup = BeautifulSoup(raw_html, "html.parser")
+        for tag in soup(["script", "style", "nav", "footer", "noscript", "iframe"]):
+            tag.decompose()
+        text = soup.get_text(separator="\n", strip=True)
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        return "\n".join(lines)
+
+    @staticmethod
+    def _is_title_only_shell(raw_html: str, text: str) -> bool:
+        """Return True when extracted text is effectively only the <title>."""
+        soup = BeautifulSoup(raw_html, "html.parser")
+        title_text = soup.title.get_text(strip=True) if soup.title else ""
+        remaining = text.strip()
+        if title_text and remaining.startswith(title_text):
+            remaining = remaining[len(title_text):].strip()
+        return len(remaining) < 40 and bool(soup.find("script"))
+
+    async def _render_with_playwright(self, url: str) -> tuple[str, str]:
+        """Render a JS-driven page with Playwright and return (html, text)."""
+        try:
+            from playwright.async_api import async_playwright
+
+            async with async_playwright() as p:
+                browser = await p.chromium.launch(headless=True)
+                try:
+                    page = await browser.new_page()
+                    await page.goto(url, wait_until="networkidle", timeout=20000)
+                    rendered_html = await page.content()
+                finally:
+                    await browser.close()
+            return rendered_html, self._html_to_text(rendered_html)
+        except Exception as e:
+            logger.debug(f"Playwright render failed for {url}: {e}")
+            return "", ""
+
     async def _fetch_page(
         self, client: httpx.AsyncClient, url: str
     ) -> tuple[str, str]:
-        """Fetch a page. Returns (raw_html, clean_text)."""
+        """Fetch a page, falling back to Playwright for JS-rendered shells."""
         try:
             resp = await client.get(url)
             if resp.status_code != 200:
@@ -273,15 +311,18 @@ class FallbackCrawler:
                 return "", ""
 
             raw_html = resp.text
-            soup = BeautifulSoup(raw_html, "html.parser")
+            text = self._html_to_text(raw_html)
 
-            # Remove noise elements
-            for tag in soup(["script", "style", "nav", "footer", "noscript", "iframe"]):
-                tag.decompose()
+            if self._is_title_only_shell(raw_html, text):
+                rendered_html, rendered_text = await self._render_with_playwright(url)
+                if len(rendered_text) > len(text):
+                    return rendered_html, rendered_text
+                logger.warning(
+                    f"Page {url} appears client-rendered (title-only) and "
+                    "Playwright did not yield additional text."
+                )
 
-            text = soup.get_text(separator="\n", strip=True)
-            lines = [line.strip() for line in text.splitlines() if line.strip()]
-            return raw_html, "\n".join(lines)
+            return raw_html, text
 
         except UnsafeURLError:
             self.blocked = True
