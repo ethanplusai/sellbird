@@ -278,3 +278,19 @@ def test_today_says_the_writer_is_stopped(monkeypatch):
             items = c.get("/api/today").json()["items"]
     card = next(i for i in items if i["key"] == "email-rules")
     assert "email_rules.md doesn't exist" in card["detail"]
+
+
+@pytest.mark.asyncio
+async def test_rewrite_to_rules_keeps_signoff_when_email_rules_set(state):
+    brain = RecordingBrain({"subject": "Quick question", "body": "Body line.\n\nBest,\nAlex"})
+    w = Writer(brain, state, config())
+    draft = {"subject": "Quick question", "body": "Body line!\n\nBest,\nAlex"}
+
+    await w._rewrite_to_rules(draft, ["has an exclamation mark"], step=1, shape=False)
+    prompt_with_rules = brain.prompts[-1]
+    assert "keep any closing lines and sign-off from the draft as written." in prompt_with_rules
+    assert "no sign-off" not in prompt_with_rules
+
+    await w._rewrite_to_rules(draft, ["has an exclamation mark"], step=1, shape=True)
+    prompt_without_rules = brain.prompts[-1]
+    assert "no sign-off" in prompt_without_rules
