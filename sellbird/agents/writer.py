@@ -833,14 +833,18 @@ Return ONLY a JSON array of {length} item{"" if length == 1 else "s"} (no markdo
                 body = body[: -len(first) - 2].rstrip()
         payload = {"subject": draft["subject"], "body": body}
         problems = "\n".join(f"- It {p}." for p in found)
+        signoff_rule = (
+            "no sign-off\nand no name at the end."
+            if shape
+            else "keep any closing lines and sign-off from the draft as written."
+        )
         prompt = f"""This cold email (email {step} of a sequence) breaks Sellbird's writing rules:
 {problems}
 
 Rewrite it so it breaks none of them. Keep its facts, its one question and every
 merge variable such as {{{{first_name}}}} exactly as written; add no fact, name or claim.
 Make it shorter, never longer: cut words instead of adding them. Plain text, no
-dash between words (use a period or a comma), no exclamation marks, no sign-off
-and no name at the end.
+dash between words (use a period or a comma), no exclamation marks, {signoff_rule}
 
 Draft:
 {fence(json.dumps(payload, ensure_ascii=False, indent=2), "draft")}
