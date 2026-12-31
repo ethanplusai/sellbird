@@ -401,7 +401,7 @@ def test_the_waiting_card_speaks_plainly():
         {"waiting": []}, {"pending": []})
     titles = [i["title"] for i in needs["items"]]
     assert titles[0] == "Pat Example needs a reply from you"
-    assert needs["items"][0]["detail"].startswith("Sellbird handed it to you: it needs a person to answer.")
+    assert needs["items"][0]["detail"].startswith("Fluxleads handed it to you: it needs a person to answer.")
     assert "(" not in needs["items"][1]["detail"] and "something_new" not in json.dumps(needs)   # no raw codes
     assert titles[2:] == ["New lead from your site form", "New lead from Quote request", "New lead: +15550100"]
     assert needs["only_you"] is True and not any(i.get("decision") for i in needs["items"])    # once, on the header

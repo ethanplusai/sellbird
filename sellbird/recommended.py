@@ -39,7 +39,7 @@ SERVICES = {
 FREE = {
     "businesses": "OpenStreetMap, built in: no account, no cost. Thin for trades that work from a van "
                   "(roofers, plumbers), because it maps premises.",
-    "people": "Built in: Sellbird reads each company's own site for the owner and the address pattern. "
+    "people": "Built in: Fluxleads reads each company's own site for the owner and the address pattern. "
               "No account, no cost.",
 }
 
@@ -48,7 +48,7 @@ JOBS = {
     "warmup": {
         "label": "Warm up your mailbox",
         "service": "trulyinbox",
-        "why": "It warms a new mailbox before cold email and keeps it out of spam after, and Sellbird "
+        "why": "It warms a new mailbox before cold email and keeps it out of spam after, and Fluxleads "
                "reads its inbox rate to tell you when you are ready.",
     },
     "verify": {
@@ -72,7 +72,7 @@ JOBS = {
     "people": {
         "label": "Find the right person at each one",
         "service": "hunter",
-        "why": "Its domain search learns a company's address pattern in one lookup, so Sellbird checks "
+        "why": "Its domain search learns a company's address pattern in one lookup, so Fluxleads checks "
                "one address instead of guessing. 25 searches a month free.",
     },
 }

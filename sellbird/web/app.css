@@ -201,7 +201,7 @@ svg.icon { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: no
 }
 /* The real signature file, drawn as a mask so it takes the text colour. */
 .logo {
-  display: block; height: 22px; aspect-ratio: 136.161 / 32; background: currentColor;
+  display: block; height: 22px; aspect-ratio: 172.357 / 32; background: currentColor;
   -webkit-mask: url('/static/sellbird-signature.svg') center / contain no-repeat;
           mask: url('/static/sellbird-signature.svg') center / contain no-repeat;
 }

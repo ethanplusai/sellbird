@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sellbird</title>
+<title>Fluxleads</title>
 <!--
   One small page for every Sellbird card in an agent's chat (the MCP Apps
   standard). The host sends the tool's result; the card shows it and links
@@ -135,7 +135,7 @@ button:disabled { opacity: .55; cursor: default; }
 </style>
 </head>
 <body>
-<div class="card" id="card" aria-live="polite"><p class="empty">Loading Sellbird...</p></div>
+<div class="card" id="card" aria-live="polite"><p class="empty">Loading Fluxleads...</p></div>
 <script>
 (function () {
   'use strict';
@@ -178,7 +178,7 @@ button:disabled { opacity: .55; cursor: default; }
   }
   // The Sellbird mark (sellbird-mark.svg), in the accent colour.
   function mark() {
-    return svg('0 0 1040 640', 'mark', [['path', {fill: 'currentColor', d: 'M83 0C246 47 417 91 562 157C676 209 759 258 744 314C813 257 896 239 954 301L1034 324L944 359C837 473 731 548 563 524C506 516 464 513 427 519L0 631L407 406L224 213L555 300L420 428L663 315L630 281C407 229 264 237 83 0Z'}]]);
+    return svg('0 0 1040 640', 'mark', [['path', {fill: 'currentColor', d: 'M340 20L880 20L825 180L445 180L410 280L725 280L670 430L357 430L290 620L110 620Z'}]]);
   }
   var STROKE = {fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round'};
   function lock() {
@@ -276,7 +276,7 @@ button:disabled { opacity: .55; cursor: default; }
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function open(page, button, where) {
     if (button) button.disabled = true;
-    var reached = true, tools = true;    // the click reached Sellbird; the app passes tool calls on
+    var reached = true, tools = true;    // the click reached Fluxleads; the app passes tool calls on
     var navigate = function () {
       return call('dashboard_navigate', page).then(function (s) { if (!s.reached) reached = tools = false; return !!s.delivered; });
     };
@@ -305,8 +305,8 @@ button:disabled { opacity: .55; cursor: default; }
     function finish(how) {
       if (button) button.disabled = false;
       var old = where.querySelector('.fb'); if (old) old.remove();
-      if (how === 'tab') status(where, 'Opened in your Sellbird tab.');
-      else if (how === 'opened') status(where, 'Opened Sellbird in a new tab.');
+      if (how === 'tab') status(where, 'Opened in your Fluxleads tab.');
+      else if (how === 'opened') status(where, 'Opened Fluxleads in a new tab.');
       else if (!reached) unpassed(where, page);
       else fallback(where);
       resized();
@@ -330,14 +330,14 @@ button:disabled { opacity: .55; cursor: default; }
   }
   // No Sellbird tab is open, and the host didn't open one: one quiet line.
   function fallback(where) {
-    quiet(where, 'Open Sellbird in your side panel first, then click again.', 'Open Sellbird in your browser pane.');
+    quiet(where, 'Open Fluxleads in your side panel first, then click again.', 'Open Fluxleads in your browser pane.');
   }
   // The host never passed the click to Sellbird, so no tab could hear it.
   // Asking the agent works: its own call to dashboard_navigate goes through.
   function unpassed(where, page) {
     var app = host.name || 'This app';
-    quiet(where, app + ' doesn’t pass card clicks to Sellbird yet. Ask your agent instead.',
-          'Show ' + (page || 'today') + ' in my Sellbird tab.');
+    quiet(where, app + ' doesn’t pass card clicks to Fluxleads yet. Ask your agent instead.',
+          'Show ' + (page || 'today') + ' in my Fluxleads tab.');
   }
   function quiet(where, text, prompt) {
     var box = el('div', 'fb quiet');
@@ -413,7 +413,7 @@ button:disabled { opacity: .55; cursor: default; }
     if (firstRender) { card.classList.add('in'); firstRender = false; }
     var hd = el('div', 'hd');
     hd.appendChild(mark());
-    hd.appendChild(el('h1', '', data.title || 'Sellbird'));
+    hd.appendChild(el('h1', '', data.title || 'Fluxleads'));
     if (data.count) hd.appendChild(el('span', 'count', data.count));
     if (data.only_you) {   // every row here is a decision only the person makes
       var you = el('span', 'you hd-you');

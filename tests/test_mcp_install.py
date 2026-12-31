@@ -438,7 +438,7 @@ def test_foreign_codex_entry_is_refused(tmp_path):
     change = mi.plan_codex(env=codex_env(tmp_path), home=tmp_path)
     assert change.action == "refuse"
     assert change.reason == (
-        "~/.codex/config.toml already has a Sellbird server that this command didn't "
+        "~/.codex/config.toml already has a Fluxleads server that this command didn't "
         "add. Edit it yourself, or remove it and run this again.")
     mi.apply_change(change, now=NOW)
     assert mi.plan_uninstall_codex(env=codex_env(tmp_path), home=tmp_path).action == "refuse"
@@ -568,7 +568,7 @@ def test_no_client_install_never_touches_codex(tmp_path):
     assert code == 0
     assert codex.read_bytes() == CODEX_ORIGINAL.encode("utf-8")
     assert runner.calls == []
-    assert "Codex found. To add Sellbird to it too, run: sellbird mcp install codex" in text
+    assert "Codex found. To add Fluxleads to it too, run: sellbird mcp install codex" in text
     code, text = run(tmp_path, "uninstall", "--yes", runner=runner,
                      which=lambda name: "/bin/codex" if name == "codex" else None)
     assert code == 0

@@ -62,7 +62,7 @@ def _resolve_config_file() -> Path:
 
 # No /docs, /redoc or /openapi.json: the API is for this UI only, and every
 # route except the static shell needs the token (see dashboard_auth).
-app = FastAPI(title="Sellbird Dashboard", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="Fluxleads Dashboard", docs_url=None, redoc_url=None, openapi_url=None)
 token_store = auth.TokenStore(TOKEN_FILE)
 agent_token_store = auth.TokenStore(AGENT_TOKEN_FILE)
 # Sign-in codes for the agent's browser pane, and the sessions they open.
@@ -269,7 +269,7 @@ async def get_setup_status():
 
     # 1. Venv
     checks.append({
-        "id": "venv", "label": "Install Sellbird",
+        "id": "venv", "label": "Install Fluxleads",
         # An installed app (pipx) has no checkout venv to make.
         "done": (not is_checkout(PACKAGE_ROOT)) or (PACKAGE_ROOT / ".venv").is_dir(),
         "required": True,
@@ -341,19 +341,19 @@ async def get_setup_status():
         except Exception:
             pass
     checks.append({
-        "id": "config", "label": "Tell Sellbird about your company",
+        "id": "config", "label": "Tell Fluxleads about your company",
         "done": config_valid,
         "required": True,
-        "help": "What you sell and who you sell to. Fill in Your company, or ask your agent to train Sellbird on your website.",
+        "help": "What you sell and who you sell to. Fill in Your company, or ask your agent to train Fluxleads on your website.",
     })
 
     # 6. Product trained
     product_trained = (PROJECT_ROOT / "skills" / "product_knowledge.md").exists()
     checks.append({
-        "id": "product_trained", "label": "Teach Sellbird your product",
+        "id": "product_trained", "label": "Teach Fluxleads your product",
         "done": product_trained,
         "required": True,
-        "help": "Sellbird reads your website to learn what you sell. Ask your agent: \"Train Sellbird on my website.\"",
+        "help": "Fluxleads reads your website to learn what you sell. Ask your agent: \"Train Fluxleads on my website.\"",
     })
 
     # 7. LinkedIn (optional)
@@ -395,7 +395,7 @@ async def get_setup_status():
         "required": provider != "instantly",
         "help": ("A new mailbox needs 2-4 weeks of warmup before cold email, and warmup "
                  "keeps it out of spam after that. We recommend TrulyInbox: connect it and "
-                 "Sellbird shows whether your mailbox is warmed."),
+                 "Fluxleads shows whether your mailbox is warmed."),
         "link": ti.AFFILIATE_URL,
     })
 
@@ -412,7 +412,7 @@ async def get_setup_status():
         "done": bool(finding) or paid_finding,
         "required": False,
         "shown": True,
-        "help": ("Sellbird finds both for free: businesses from OpenStreetMap, people from each "
+        "help": ("Fluxleads finds both for free: businesses from OpenStreetMap, people from each "
                  "company's own site. When the free list runs thin, these are the ones we recommend."),
         "recommend": [recommended.job("businesses"), recommended.job("people")],
         "disclosure": recommended.DISCLOSURE,
@@ -528,7 +528,7 @@ async def get_suite():
                      "on" if watches else "off", "mentionsetup", f"{watches} watched" if watches else ""),
                 part("Phone line", "Answers calls and books visits. Needs an address the internet can reach.",
                      "hosted", ""),
-                part("Hosted forms", "A form Sellbird hosts on your own address.", "hosted", ""),
+                part("Hosted forms", "A form Fluxleads hosts on your own address.", "hosted", ""),
             ]},
             {"name": "Meetings and pipeline", "parts": [
                 part("Your booking link", "Replies offer your own booking link, and a booking stops follow-ups.",
@@ -536,7 +536,7 @@ async def get_suite():
                 part("Stages and deals", "Everyone by stage, with deal value, next step and history.", "on", "prospects"),
                 part("Events and webhooks", "Send every reply, lead, booking and stage change to your other tools.",
                      "on" if hooks else "off", "events"),
-                part("Your agent", "Your coding agent reads Sellbird and drafts for you. Never sends on its own.",
+                part("Your agent", "Your coding agent reads Fluxleads and drafts for you. Never sends on its own.",
                      "off" if agent_off else "on", "agent"),
             ]},
         ]
@@ -830,10 +830,10 @@ async def suggest_offer():
         ideas = await suggest_offers(brain, config)
     except Exception as e:
         logger.warning(f"Offer suggestions failed: {e}")
-        return JSONResponse({"error": "Sellbird couldn't come up with offers just now. Try again."},
+        return JSONResponse({"error": "Fluxleads couldn't come up with offers just now. Try again."},
                             status_code=502)
     if not ideas:
-        return JSONResponse({"error": "Sellbird couldn't come up with offers just now. Try again."},
+        return JSONResponse({"error": "Fluxleads couldn't come up with offers just now. Try again."},
                             status_code=502)
     return {"ideas": ideas}
 
@@ -1120,11 +1120,11 @@ async def start_sellbird():
     global _sellbird_process, _sellbird_started_at
 
     if _check_sellbird_pid():
-        return {"success": False, "message": "Sellbird is already running."}
+        return {"success": False, "message": "Fluxleads is already running."}
     from sellbird.main import _needs_setup
     if _needs_setup():
         return {"success": False,
-                "message": "Sellbird isn't set up yet. Run `sellbird setup` in a terminal first."}
+                "message": "Fluxleads isn't set up yet. Run `sellbird setup` in a terminal first."}
 
     # Ensure data dir exists
     (PROJECT_ROOT / "data").mkdir(parents=True, exist_ok=True)
@@ -1152,8 +1152,8 @@ async def start_sellbird():
             # Child holds its own copies of the fds; don't leak ours.
             log_handle.close()
     except Exception as e:
-        logger.warning("Failed to start Sellbird: %s", e)
-        return {"success": False, "message": f"Failed to start Sellbird: {e}"}
+        logger.warning("Failed to start Fluxleads: %s", e)
+        return {"success": False, "message": f"Failed to start Fluxleads: {e}"}
     _sellbird_started_at = datetime.now()
     # The loop writes its own PID file once it holds the loop lock. Writing
     # the child's PID here would overwrite a running loop's record if this
@@ -1168,7 +1168,7 @@ async def stop_sellbird():
 
     pid = _check_sellbird_pid()
     if not pid:
-        return {"success": False, "message": "Sellbird is not running."}
+        return {"success": False, "message": "Fluxleads is not running."}
 
     own = _sellbird_process if _sellbird_process and _sellbird_process.pid == pid else None
 
@@ -1195,12 +1195,12 @@ async def stop_sellbird():
                 pass
             await asyncio.sleep(0.5)
     except OSError as e:
-        logger.warning("Couldn't signal Sellbird (pid %s): %s", pid, e)
+        logger.warning("Couldn't signal Fluxleads (pid %s): %s", pid, e)
 
     if alive():
         # Started by another user, or from an elevated terminal on Windows.
         return {"success": False,
-                "message": f"Couldn't stop Sellbird (pid {pid}). Stop it where it was started."}
+                "message": f"Couldn't stop Fluxleads (pid {pid}). Stop it where it was started."}
 
     _sellbird_process = None
     _sellbird_started_at = None
@@ -1948,7 +1948,7 @@ async def send_test_event():
     payload = {"id": "evt_test_" + uuid.uuid4().hex[:12], "type": events.TEST_EVENT,
                "created_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
                "api_version": events.API_VERSION,
-               "data": {"message": "A test event from your Sellbird dashboard."}}
+               "data": {"message": "A test event from your Fluxleads dashboard."}}
     results = []
     async with httpx.AsyncClient(timeout=events.TIMEOUT_SECONDS, follow_redirects=False) as client:
         for ep, shown in zip(endpoints, events.describe_endpoints(config)):
@@ -2837,7 +2837,7 @@ async def set_sending_mode(request: Request):
     if refused:
         return refused
     if mode == "autopilot" and body.get("confirm") != "autopilot":
-        return _refuse('Type "autopilot" to confirm: Sellbird will send email without asking you.', 400)
+        return _refuse('Type "autopilot" to confirm: Fluxleads will send email without asking you.', 400)
     path = _resolve_config_file()
     try:
         set_require_approval(mode == "approval", path)
@@ -3102,7 +3102,7 @@ async def mark_prospect_sent(prospect_id: str, request: Request):
             await state.set_setting(key, current)
             if prospect_id in await _sellbird_committed_ids():
                 await state.delete_setting(key)
-                return _refuse("Sellbird has already approved or sent an email to this person. "
+                return _refuse("Fluxleads has already approved or sent an email to this person. "
                                "Check the Outbox.")
             await state.update_prospect_status(prospect_id, "contacted")
             # Anything Sellbird had queued for them must not go out as well.
@@ -4075,7 +4075,7 @@ async def get_live_status():
 
     next_tab = ""   # where the next step is done, when it's done in the dashboard
     if reading or finding:
-        next_up = "Wait. Sellbird is working. This page updates by itself."
+        next_up = "Wait. Fluxleads is working. This page updates by itself."
     elif finding_emails:
         next_up = "Wait. Emails are being found."
     elif stopped:
@@ -4165,12 +4165,12 @@ async def get_today():
         # Ordered by how much it blocks Sellbird from doing anything at all.
         brain = await _brain_status()
         if brain.get("status") == "paused":
-            who = "Codex" if brain.get("provider") == "codex" else "Sellbird's model"
+            who = "Codex" if brain.get("provider") == "codex" else "Fluxleads' model"
             items.append({
                 "key": "brain-paused", "tone": "bad",
-                "title": f"{who} is paused, so Sellbird is waiting",
+                "title": f"{who} is paused, so Fluxleads is waiting",
                 "detail": (str(brain.get("reason") or "It can't be used right now.")[:300] +
-                           " Replies and queued emails are untouched; Sellbird resumes "
+                           " Replies and queued emails are untouched; Fluxleads resumes "
                            "once it's fixed. sellbird status --check says what's wrong."),
                 "action": "Open the log", "tab": "controls",
             })
@@ -4180,9 +4180,9 @@ async def get_today():
         if rules_problem:
             items.append({
                 "key": "email-rules", "tone": "bad",
-                "title": "Sellbird isn't writing emails: your email rules can't be used",
+                "title": "Fluxleads isn't writing emails: your email rules can't be used",
                 "detail": (f"{rules_problem}. Fix the file, or clear writer.email_rules "
-                           "to use Sellbird's built-in rules."),
+                           "to use Fluxleads' built-in rules."),
                 "action": "Open the log", "tab": "controls",
             })
 
@@ -4227,7 +4227,7 @@ async def get_today():
                        if c.get("required") and not c.get("done")]
             items.append({
                 "key": "setup", "tone": "warn",
-                "title": "Finish setting Sellbird up",
+                "title": "Finish setting Fluxleads up",
                 # "Add your keys, connect your email": one sentence, not three titles.
                 "detail": ", ".join(m if i == 0 else m[:1].lower() + m[1:] for i, m in enumerate(missing[:3]))
                           or "Some required steps are incomplete.",
@@ -4240,7 +4240,7 @@ async def get_today():
                 "title": (f"{len(proposed)} signal waiting for your confirmation"
                           if len(proposed) == 1
                           else f"{len(proposed)} signals waiting for your confirmation"),
-                "detail": ("Sellbird won't collect anything you haven't approved. "
+                "detail": ("Fluxleads won't collect anything you haven't approved. "
                            "Confirm which signals define a good prospect for you."),
                 "action": "Review signals", "tab": "signals",
             })
@@ -4279,7 +4279,7 @@ async def get_today():
                 "key": "leads", "tone": "warn",
                 "title": ("1 new lead has no answer yet" if leads_waiting == 1
                           else f"{leads_waiting} new leads have no answer yet"),
-                "detail": ("Someone reached out. Sellbird drafts a first answer on its next cycle, "
+                "detail": ("Someone reached out. Fluxleads drafts a first answer on its next cycle, "
                            "or your agent can. A drafted answer waits in the Outbox."),
                 "action": "Open leads", "tab": "leads",
             })
@@ -4291,7 +4291,7 @@ async def get_today():
                 "key": "social", "tone": "warn",
                 "title": ("1 social post drafted" if posts_waiting == 1
                           else f"{posts_waiting} social posts drafted"),
-                "detail": "Each waits for your approval. Nothing is posted until you say so, and Sellbird never posts itself.",
+                "detail": "Each waits for your approval. Nothing is posted until you say so, and Fluxleads never posts itself.",
                 "action": "Review", "tab": "social",
             })
 
@@ -4311,7 +4311,7 @@ async def get_today():
                 "key": "needs-human", "tone": "bad",
                 "title": (f"{needs_human} conversation needs you" if needs_human == 1
                           else f"{needs_human} conversations need you"),
-                "detail": ("Sellbird stopped and handed these over: an escalation, or a "
+                "detail": ("Fluxleads stopped and handed these over: an escalation, or a "
                            "reply it had no safe answer for. Reply yourself, then close "
                            "it or hand it back."),
                 "action": "Read them", "tab": "conversations",
@@ -4334,7 +4334,7 @@ async def get_today():
                 "key": "replies", "tone": "good",
                 "title": (f"{open_convos} live conversation" if open_convos == 1
                           else f"{open_convos} live conversations"),
-                "detail": "People replied. Check how Sellbird is handling them.",
+                "detail": "People replied. Check how Fluxleads is handling them.",
                 "action": "Read conversations", "tab": "conversations",
             })
 
@@ -4353,7 +4353,7 @@ async def get_today():
 CATEGORY_META = {
     "discovery": {
         "label": "Discovery: who exists",
-        "blurb": "How Sellbird finds businesses at all, and how visible they are. "
+        "blurb": "How Fluxleads finds businesses at all, and how visible they are. "
                  "This is the only stage that costs money.",
     },
     "profile": {
@@ -4765,7 +4765,7 @@ def start_dashboard(host: str = "127.0.0.1", port: int = 5555):
     except (DashboardSetupError, auth.TokenError) as e:
         raise DashboardSetupError(str(e)) from e
 
-    print(f"\n  Sellbird Dashboard running. Open this link to unlock it:\n\n    {url}\n")
+    print(f"\n  Fluxleads Dashboard running. Open this link to unlock it:\n\n    {url}\n")
     print(f"  The token is stored in {token_store.path} (owner-only). Keep the link")
     print("  private; anyone with it can use the dashboard. Press Ctrl+C to stop.\n")
     if os.name == "nt":

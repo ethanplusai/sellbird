@@ -121,7 +121,7 @@ MOVED_BACK_PREFIXES = (RECHECK_PREFIX, UNKNOWN_HOLD_PREFIX)
 # dashboard never offers a second one by hand.
 MAYBE_SENT_PREFIX = "may have gone out: "
 STALE_SENDING_ERROR = (
-    MAYBE_SENT_PREFIX + "Sellbird stopped in the middle of sending it; check "
+    MAYBE_SENT_PREFIX + "Fluxleads stopped in the middle of sending it; check "
     "your Sent folder before emailing them again"
 )
 # A claimed email still not finished after this long was cut off mid-send (a

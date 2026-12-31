@@ -103,7 +103,7 @@ def test_install_bootstraps_with_absolute_launchctl(tmp_path):
     path = tmp_path / "home" / "Library" / "LaunchAgents" / f"{LABEL}.plist"
     assert result.path == path and path.is_file()
     assert result.changed is True
-    assert result.message == "Sellbird starts at login, and is starting now."
+    assert result.message == "Fluxleads starts at login, and is starting now."
     assert [c["argv"] for c in runner.calls] == [
         ["/bin/launchctl", "bootout", f"gui/{uid}/{LABEL}"],
         ["/bin/launchctl", "bootstrap", f"gui/{uid}", str(path)],
@@ -139,7 +139,7 @@ def test_bootstrap_retry_after_bootout_race(tmp_path):
     waits = []
     result, _ = _mac_install(tmp_path, runner=runner, sleep=waits.append)
     assert waits == [li.BOOTSTRAP_RETRY_WAIT]
-    assert result.message == "Sellbird starts at login, and is starting now."
+    assert result.message == "Fluxleads starts at login, and is starting now."
 
 
 def test_install_twice_is_a_no_op(tmp_path):
@@ -175,7 +175,7 @@ def test_foreign_plist_is_refused_and_untouched(tmp_path):
     runner = FakeRunner()
     with pytest.raises(ForeignLoginItem) as err:
         _mac_install(tmp_path, runner=runner)
-    assert str(err.value) == f"{path} exists and wasn't created by Sellbird. Nothing was changed."
+    assert str(err.value) == f"{path} exists and wasn't created by Fluxleads. Nothing was changed."
     assert path.read_bytes() == original
     assert runner.calls == []
 
@@ -399,7 +399,7 @@ def _cli(tmp_path, action, runner, port=None):
 def test_cli_install_status_uninstall(tmp_path, capsys):
     runner = FakeRunner()
     _cli(tmp_path, "install", runner, port=5596)
-    assert "Sellbird starts at login, and is starting now." in capsys.readouterr().out
+    assert "Fluxleads starts at login, and is starting now." in capsys.readouterr().out
     _cli(tmp_path, "status", runner)
     out = capsys.readouterr().out
     assert "on" in out.lower() and f"{LABEL}.plist" in out
@@ -413,7 +413,7 @@ def test_cli_foreign_file_exits_1(tmp_path, capsys):
     with pytest.raises(SystemExit) as err:
         _cli(tmp_path, "install", FakeRunner())
     assert err.value.code == 1
-    assert "wasn't created by Sellbird. Nothing was changed." in capsys.readouterr().err
+    assert "wasn't created by Fluxleads. Nothing was changed." in capsys.readouterr().err
 
 
 def test_cli_registers_autostart_parser():

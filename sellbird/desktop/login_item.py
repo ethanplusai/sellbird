@@ -50,7 +50,7 @@ class UnsupportedPlatform(Exception):
 class ForeignLoginItem(Exception):
     def __init__(self, path: Path):
         self.path = path
-        super().__init__(f"{path} exists and wasn't created by Sellbird. Nothing was changed.")
+        super().__init__(f"{path} exists and wasn't created by Fluxleads. Nothing was changed.")
 
 
 class LoginItemFailed(Exception):
@@ -196,7 +196,7 @@ def _install_mac(path: Path, runner, env: Mapping[str, str], port: int | None,
         reason = (boot.stderr or "").strip() or f"exit {boot.returncode}"
         return LoginItemResult(True, path, f"Saved, but macOS didn't load it ({reason}). "
                                            "It will start at your next login.")
-    return LoginItemResult(True, path, "Sellbird starts at login, and is starting now.")
+    return LoginItemResult(True, path, "Fluxleads starts at login, and is starting now.")
 
 
 def _uninstall_mac(path: Path, runner) -> LoginItemResult:
@@ -321,7 +321,7 @@ def _install_windows(path: Path, runner, env: Mapping[str, str], home: Path | No
     if proc.returncode != 0:
         reason = (proc.stderr or "").strip() or f"exit {proc.returncode}"
         raise LoginItemFailed(f"Windows couldn't create the Startup shortcut ({reason}).")
-    return LoginItemResult(True, path, "Sellbird starts at login.")
+    return LoginItemResult(True, path, "Fluxleads starts at login.")
 
 
 def _uninstall_windows(path: Path, runner, env: Mapping[str, str]) -> LoginItemResult:

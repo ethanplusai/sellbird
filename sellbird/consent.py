@@ -124,7 +124,7 @@ async def check(state, config, *, channel: str, phone: str, prospect_id: str = "
     arrived a second ago counts."""
     from sellbird.config import operator_timezone
     if channel not in CHANNELS:
-        return Decision(False, "bad_channel", f"{channel!r} is not a channel Sellbird knows")
+        return Decision(False, "bad_channel", f"{channel!r} is not a channel Fluxleads knows")
     country = getattr(getattr(config, "texting", None), "default_country_code", "1")
     number = normalise_phone(phone, country)
     if not number:
@@ -147,7 +147,7 @@ async def check(state, config, *, channel: str, phone: str, prospect_id: str = "
         what = "text" if channel == "sms" else "call"
         if consent is None:
             return Decision(False, NO_CONSENT, f"there is no stored yes to {what}s from this number, "
-                                               f"and Sellbird never sends a first {what} without one")
+                                               f"and Fluxleads never sends a first {what} without one")
         return Decision(False, NO_CONSENT, f"they took back their yes to {what}s")
 
     moment = now or datetime.now(timezone.utc)

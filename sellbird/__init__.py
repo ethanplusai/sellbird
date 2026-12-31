@@ -7,7 +7,7 @@ import sys
 # the single most likely first-run problem.
 if sys.version_info < (3, 11):  # pragma: no cover - version guard
     raise RuntimeError(
-        f"Sellbird needs Python 3.11+, but this is "
+        f"Fluxleads needs Python 3.11+, but this is "
         f"{sys.version_info.major}.{sys.version_info.minor} "
         f"({sys.executable}). On macOS `python3` is the system 3.9 — rebuild "
         f"the venv from a newer Python:\n"

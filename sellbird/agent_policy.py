@@ -140,7 +140,7 @@ ROUTE_WORDS: tuple[tuple[str, str], ...] = (
     (r"/api/suppressions", "Read who is never emailed"),
     (r"/api/limits", "Read limits and rules"),
     (r"/api/recommended", "Read the recommended services"),
-    (r"/api/suite", "Read everything Sellbird does, and what is on"),
+    (r"/api/suite", "Read everything Fluxleads does, and what is on"),
     (r"/api/campaigns/[^/]+/report", "Read one campaign's numbers"),
     (r"/api/pane/code", "Make a one-use link to open the dashboard in its browser pane"),
     (r"/api/navigate", "Show a page in the dashboard tab you have open"),
@@ -174,7 +174,7 @@ def describe(path: str) -> str:
 
 USER_ONLY = {
     "error": "user_only",
-    "message": "Only the user can do this, in the Sellbird dashboard.",
+    "message": "Only the user can do this, in the Fluxleads dashboard.",
 }
 
 
@@ -192,7 +192,7 @@ def agent_may(method: str, path: str, extra=()) -> bool:
 
 AGENT_OFF = {
     "error": "agent_off",
-    "message": "The user has switched agent access off in the Sellbird dashboard "
+    "message": "The user has switched agent access off in the Fluxleads dashboard "
                "(Set up, Your agent). Only they can switch it back on.",
 }
 

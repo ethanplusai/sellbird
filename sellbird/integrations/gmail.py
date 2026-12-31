@@ -151,7 +151,7 @@ class GmailProvider(MailProvider):
             return None
         # Why there's no token, for whoever asked (get_replies says it).
         unreachable = ("couldn't reach Google to refresh the Gmail sign-in{}; "
-                       "Sellbird tries again next cycle.")
+                       "Fluxleads tries again next cycle.")
         try:
             async with self._client() as client:
                 resp = await client.post(TOKEN_URL, data={
@@ -641,7 +641,7 @@ def run_auth_flow(client_id: str, client_secret: str, *,
             self.send_header("Content-Type", "text/html")
             self.end_headers()
             self.wfile.write(
-                b"<h2>Sellbird is connected to Gmail.</h2>You can close this tab.")
+                b"<h2>Fluxleads is connected to Gmail.</h2>You can close this tab.")
             done.set()
 
         def log_message(self, *args):
@@ -675,7 +675,7 @@ def run_auth_flow(client_id: str, client_secret: str, *,
         return False
     data = resp.json()
     if not data.get("refresh_token"):
-        print("  Google returned no refresh token. Remove Sellbird from your"
+        print("  Google returned no refresh token. Remove Fluxleads from your"
               " account's third-party access list and retry.")
         return False
     record = {

@@ -565,7 +565,7 @@ def run_auth_flow(client_id: str, tenant: str = "", *,
             self.send_header("Content-Type", "text/html")
             self.end_headers()
             self.wfile.write(
-                b"<h2>Sellbird is connected to Microsoft 365.</h2>You can close this tab.")
+                b"<h2>Fluxleads is connected to Microsoft 365.</h2>You can close this tab.")
             done.set()
 
         def log_message(self, *args):

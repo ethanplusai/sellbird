@@ -1,3 +1,5 @@
+> **Fluxleads** is a modified copy of [Sellbird](https://github.com/ethanplusai/sellbird), under the same AGPL-3.0 license. The app shows the name Fluxleads; its commands and files are still called `sellbird`. The original README follows.
+
 <p align="center">
   <a href="https://sellbird.ai">
     <picture>

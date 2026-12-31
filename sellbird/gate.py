@@ -430,7 +430,7 @@ def _instruction_runs(root) -> dict[tuple, str]:
         sources = [(p.name, _QUOTED_RE.sub(" | ", "\n".join(
             line for line in p.read_text(encoding="utf-8", errors="replace").splitlines()
             if not _SCRIPT_LINE_RE.match(line)))) for p in files]
-        sources.append(("Sellbird's prompt rules", UNTRUSTED_RULE))
+        sources.append(("Fluxleads' prompt rules", UNTRUSTED_RULE))
         for name, text in sources:
             words = _words(text)
             for i in range(len(words) - LEAK_RUN_WORDS + 1):
@@ -524,6 +524,6 @@ def autopilot_review(subject: str, body: str, config, root=None, recipient: str 
     for i in range(len(words) - LEAK_RUN_WORDS + 1):
         source = runs.get(tuple(words[i:i + LEAK_RUN_WORDS]))
         if source:
-            reasons.append(f"quotes Sellbird's instructions ({source})")
+            reasons.append(f"quotes Fluxleads' instructions ({source})")
             break
     return reasons

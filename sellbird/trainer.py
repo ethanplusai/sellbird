@@ -486,9 +486,9 @@ class Trainer:
             return None
         base_url = f"{parsed.scheme}://{domain}"
 
-        logger.info(f"Training Sellbird on {base_url}...")
+        logger.info(f"Training Fluxleads on {base_url}...")
         print(f"\n{'='*60}")
-        print(f"  Sellbird Training Mode")
+        print(f"  Fluxleads Training Mode")
         print(f"  Learning from: {base_url}")
         print(f"{'='*60}\n")
 
@@ -510,7 +510,7 @@ class Trainer:
 
         if not self.scraped_pages:
             if getattr(crawler, "blocked", False):
-                print(f"\nERROR: {base_url} points to a local or private address. Sellbird only")
+                print(f"\nERROR: {base_url} points to a local or private address. Fluxleads only")
                 print("learns from public websites, so it never reaches into your own network.")
                 print("Train on the live public site instead.")
             else:
@@ -1036,7 +1036,7 @@ def main():
         print("  CLOUDFLARE_ACCOUNT_ID=your_account_id")
         print("  CLOUDFLARE_API_TOKEN=your_api_token")
         print("")
-        print("Without Cloudflare credentials, Sellbird will use basic HTTP")
+        print("Without Cloudflare credentials, Fluxleads will use basic HTTP")
         print("scraping (no JavaScript rendering, limited page discovery).")
         sys.exit(1)
 
