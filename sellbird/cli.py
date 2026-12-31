@@ -322,6 +322,15 @@ def cmd_status(args):
                 else:
                     print(f"  Brain:                {label} CLI isolation flags present "
                           "(login not checked: Claude is checked by its first call)")
+                if brain.provider == "claude":
+                    from sellbird.claude_runtime import api_key_notice
+                    from dotenv import load_dotenv
+                    load_dotenv()  # a key in .env reaches Claude calls too
+                    notice = api_key_notice(brain_config.api_billing)
+                    if notice:
+                        print(textwrap.fill(notice, width=72,
+                                            initial_indent="                        ",
+                                            subsequent_indent="                        "))
         elif brain_status.get("status") == "paused":
             label = {"claude": "Claude", "codex": "Codex"}.get(brain_status.get("provider"), "Brain")
             print(f"  Brain:                {label} PAUSED since {brain_status.get('since', '?')}")

@@ -9,6 +9,7 @@ from datetime import datetime, time, timedelta
 import pytz
 
 from sellbird.brain import Brain
+from sellbird import claude_runtime
 from sellbird.extensions import run_tick_steps
 from sellbird.sending_mode import sync_sending_mode
 from sellbird.config import (
@@ -300,6 +301,10 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
         + (f" ({brain.model})" if brain.model else "")
         + ". Change brain.provider in sellbird.yaml to switch."
     )
+    if getattr(brain, "provider", "") == "claude":
+        notice = claude_runtime.api_key_notice(config.brain.api_billing)
+        if notice:
+            logger.warning(notice)
     for notice in (sending_notice(config), compliance_notice(config)):
         if notice:
             logger.warning("=" * 60)

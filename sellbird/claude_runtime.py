@@ -21,8 +21,12 @@ and MCP servers, and saves a transcript of the prompt under
 - the prompt on stdin, never in argv, where other local users can read it
   (``ps``) and where Windows ``.cmd`` shims would re-parse it;
 - a few inherited variables that load extra instructions or tie the call to
-  an enclosing Claude Code session removed. Login, proxy and provider
-  variables are left exactly as they are.
+  an enclosing Claude Code session removed;
+- ``ANTHROPIC_API_KEY`` and ``ANTHROPIC_AUTH_TOKEN`` removed, because a
+  ``-p`` call uses them ahead of the plan login and bills per token. They are
+  passed on with ``brain.api_billing: true``, or when ``ANTHROPIC_BASE_URL``
+  names another host (a gateway, which needs its own credential). Other
+  login, proxy and provider variables are left exactly as they are.
 
 Before any prompt is sent the CLI's ``--help`` must list every one of those
 flags; if any is missing Sellbird refuses to call it (there is no fallback to
@@ -43,6 +47,7 @@ import threading
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 REQUIRED_FLAGS = (
     "--safe-mode",
@@ -67,6 +72,9 @@ STRIPPED_ENV = (
     "CLAUDECODE",
     "OLDPWD",
 )
+
+# Credentials that move a call from the plan login to per-token billing.
+API_KEY_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 
 HELP_TIMEOUT_SECONDS = 30
 
@@ -146,11 +154,46 @@ def find_claude(env: dict | None = None) -> str | None:
         f"re-parses the flags that keep each call isolated. {INSTALL_HINT}")
 
 
-def runtime_env(cwd: str, base: dict | None = None) -> dict:
-    """The child's environment: the operator's, minus instruction sources."""
+def _uses_gateway(env) -> bool:
+    """Whether ANTHROPIC_BASE_URL sends calls somewhere other than Anthropic."""
+    url = (env.get("ANTHROPIC_BASE_URL") or "").strip()
+    if not url:
+        return False
+    try:
+        host = urlsplit(url if "//" in url else f"//{url}").hostname or ""
+    except ValueError:
+        return False
+    return bool(host) and host.rstrip(".") != "api.anthropic.com"
+
+
+def api_key_notice(api_billing: bool = False, env: dict | None = None) -> str:
+    """What happens to an API key found in the environment ("" without one).
+    Names the variables, never their values."""
+    env = os.environ if env is None else env
+    names = " and ".join(key for key in API_KEY_ENV if env.get(key))
+    if not names:
+        return ""
+    if api_billing:
+        return (f"{names} set and brain.api_billing is true: passed to Claude, "
+                "which may bill each call per token.")
+    if _uses_gateway(env):
+        return (f"{names} set: passed to the gateway in ANTHROPIC_BASE_URL, "
+                "which may bill each call.")
+    return (f"{names} set but not passed to Claude, so it can't bill your calls. "
+            "To pay per token with it, set 'api_billing: true' under 'brain:' "
+            "in your config file.")
+
+
+def runtime_env(cwd: str, base: dict | None = None,
+                api_billing: bool = False) -> dict:
+    """The child's environment: the operator's, minus instruction sources and,
+    unless API billing is chosen or a gateway is set, API credentials."""
     env = dict(os.environ if base is None else base)
     for key in STRIPPED_ENV:
         env.pop(key, None)
+    if not (api_billing or _uses_gateway(env)):
+        for key in API_KEY_ENV:
+            env.pop(key, None)
     env["PWD"] = cwd
     env["CLAUDE_CODE_SAFE_MODE"] = "1"
     return env

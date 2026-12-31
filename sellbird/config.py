@@ -716,6 +716,14 @@ class BrainConfig(BaseModel):
     provider: str = "claude"
     model: str = ""  # empty = the provider's own default
     reasoning_effort: str = ""  # codex only; empty = model default
+    # claude only: pass ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN to the CLI,
+    # which then bills per token instead of using the plan.
+    api_billing: bool = False
+
+    @field_validator("api_billing", mode="before")
+    @classmethod
+    def _blank_api_billing(cls, v):
+        return False if v is None or v == "" else v
 
     @field_validator("provider", mode="before")
     @classmethod

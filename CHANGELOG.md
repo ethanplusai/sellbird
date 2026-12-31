@@ -17,6 +17,12 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **An API key in your shell no longer bills Claude calls.** Claude Code
+  uses `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` ahead of your plan and
+  bills per token. Sellbird now keeps both out of its calls, unless
+  `ANTHROPIC_BASE_URL` points to a gateway, and says so at startup and in
+  `sellbird status --check`. **If you relied on a key to run Sellbird**, set
+  `api_billing: true` under `brain:` in your config file.
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All

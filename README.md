@@ -97,7 +97,7 @@ Cycle complete. Sleeping for 15 minutes.
 
 ## No model API bill
 
-Sellbird thinks through the Claude Code CLI on your Claude Pro or Max plan, or through Codex on a ChatGPT plan. There's no API key and no per-token billing, and Sellbird throttles itself to leave room for your own work.
+Sellbird thinks through the Claude Code CLI on your Claude Pro or Max plan, or through Codex on a ChatGPT plan. There's no API key and no per-token billing, and Sellbird throttles itself to leave room for your own work. An `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` in your shell or `.env` is kept out of Claude calls, so it can't bill them. If you want to pay per token with it, set `api_billing: true` under `brain:` in your config file. A gateway set in `ANTHROPIC_BASE_URL` still receives it.
 
 | | |
 |---|---|
