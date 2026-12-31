@@ -837,7 +837,7 @@ def hold_message(hold: dict) -> dict:
             "tone": "warn", "url": url or GET_KEY_URL, "url_label": "Get a free key",
             "title": "Precleared's free checks for today are used up",
             "detail": (f"{emails}. Without a key, Precleared allows 10 checks a day. "
-                       "A free key gives Sellbird its own allowance: 100 a day for the first 14 days, "
+                       "A free key gives Fluxleads its own allowance: 100 a day for the first 14 days, "
                        "then 25. Run `sellbird precleared-key` to get one with just your email "
                        f"address, or get one at {url or GET_KEY_URL} and put it in .env as "
                        "PRECLEARED_API_KEY. Otherwise the waiting emails go out after the "
@@ -864,14 +864,14 @@ def hold_message(hold: dict) -> dict:
     if kind == "rate_limited":
         return {
             "tone": "warn", "url": "", "url_label": "",
-            "title": "Precleared is limiting how fast Sellbird can check",
+            "title": "Precleared is limiting how fast Fluxleads can check",
             "detail": (f"{emails}. Precleared allows a set number of checks a minute, "
-                       f"and Sellbird asks again next cycle. {replies}"),
+                       f"and Fluxleads asks again next cycle. {replies}"),
         }
     reason = _text(_clean(_text(hold.get("reason")))) or "no answer"
     return {
         "tone": "warn", "url": "", "url_label": "",
         "title": "Precleared can't be reached right now",
-        "detail": (f"{emails} until it answers ({reason}). Sellbird asks again every "
+        "detail": (f"{emails} until it answers ({reason}). Fluxleads asks again every "
                    f"cycle. {replies}"),
     }

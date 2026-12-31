@@ -252,7 +252,7 @@ def _connect_problem(kind: str, env) -> str:
     if kind == "gmail":
         client_id = (getattr(env, "gmail_client_id", "") or "").strip()
         if not client_id or not (getattr(env, "gmail_client_secret", "") or "").strip():
-            return ("Google sign-in isn't set up yet. Sellbird signs in to Gmail through "
+            return ("Google sign-in isn't set up yet. Fluxleads signs in to Gmail through "
                     "your own Google OAuth client, so it needs its Client ID and secret first.")
         if not _GOOGLE_CLIENT_ID.match(client_id):
             return ("The Google Client ID in Settings isn't a real one. It looks like "
@@ -261,7 +261,7 @@ def _connect_problem(kind: str, env) -> str:
     if kind == "microsoft":
         client_id = (getattr(env, "m365_client_id", "") or "").strip()
         if not client_id:
-            return ("Microsoft sign-in isn't set up yet. Sellbird signs in through your own "
+            return ("Microsoft sign-in isn't set up yet. Fluxleads signs in through your own "
                     "Microsoft app registration, so it needs its Application (client) ID first.")
         if not _GUID.match(client_id):
             return ("The Microsoft Application (client) ID in Settings isn't a real one. It "

@@ -25,7 +25,7 @@ def _check_python_version():
 
     have = f"{sys.version_info.major}.{sys.version_info.minor}"
     want = f"{MIN_PYTHON[0]}.{MIN_PYTHON[1]}"
-    print(f"\n  Sellbird needs Python {want} or newer. This is Python {have}.")
+    print(f"\n  Fluxleads needs Python {want} or newer. This is Python {have}.")
     print(f"  ({sys.executable})\n")
     print("  On macOS, `python3` is usually the system 3.9, so a venv built")
     print("  with it is 3.9 too. Build the venv from a newer Python instead:\n")
@@ -39,7 +39,7 @@ def _check_python_version():
 def cmd_install(args):
     """Install all dependencies including Playwright browsers."""
     _check_python_version()
-    print("\n  Installing Sellbird dependencies...\n")
+    print("\n  Installing Fluxleads dependencies...\n")
 
     # An installed app (pipx, pip) already has its packages; only a checkout
     # installs them, from the checkout (not the home folder).
@@ -80,7 +80,7 @@ def cmd_install(args):
 
     if checkout:
         _ensure_importable(str(PACKAGE_ROOT))
-    print("  Sellbird is installed. Run 'sellbird setup' next.\n")
+    print("  Fluxleads is installed. Run 'sellbird setup' next.\n")
 
 
 def _ensure_importable(project_root: str):
@@ -226,7 +226,7 @@ def cmd_status(args):
         await state.init_db()
         summary = await state.get_state_summary()
 
-        print("\n  Sellbird Pipeline Status")
+        print("\n  Fluxleads Pipeline Status")
         print("  " + "=" * 40)
         by_status = summary.get("prospects") or {}
         total = sum(by_status.values())
@@ -480,7 +480,7 @@ def cmd_export(args):
         print(f"\n  Exported {count} prospect(s) to {args.out}  ({scope})")
         if count == 0 and not args.all:
             print("  Tip: no deliverable emails yet? Add a REOON_API_KEY to .env so")
-            print("  Sellbird can verify addresses, or use --all for the raw list.\n")
+            print("  Fluxleads can verify addresses, or use --all for the raw list.\n")
         else:
             print("  The CSV imports directly into Instantly, Smartlead, or any sequencer.\n")
 
@@ -544,7 +544,7 @@ def cmd_outbox(args):
             print(f"\n  Approved {n} email(s). They'll send on schedule.")
             held = await state.count_held_for_review()
             if held:
-                print(f"  {held} email(s) Sellbird held for review were left out: read each one,")
+                print(f"  {held} email(s) Fluxleads held for review were left out: read each one,")
                 print("  then approve it with --approve <id>.")
             print()
             return
@@ -902,7 +902,7 @@ def cmd_warmup(args):
     print("      it shows Gmail's spam rate and domain reputation once you send volume.")
     print("    - Inbox placement: send one email to a seed test (mail-tester.com is free)")
     print("      and aim for 9/10+. TrulyInbox shows the warmup inbox rate, and with it")
-    print("      connected (sellbird trulyinbox connect) Sellbird reads it into this report.")
+    print("      connected (sellbird trulyinbox connect) Fluxleads reads it into this report.")
     print("      Wait for ~95%+ inbox for a week before relying on cold sends.\n")
     if failed or unknown:
         raise SystemExit(1)
@@ -949,7 +949,7 @@ def cmd_trulyinbox(args):
         await state.init_db()
         if args.trulyinbox_action == "other":
             await ti.set_choice(state, "other")
-            print("\n  Noted: you use another warmup service. Sellbird won't ask about "
+            print("\n  Noted: you use another warmup service. Fluxleads won't ask about "
                   "TrulyInbox again.\n")
             return 0
         if args.trulyinbox_action == "connect":
@@ -979,7 +979,7 @@ def cmd_trulyinbox(args):
             try:
                 _write_env_file(updates)
             except OSError as e:
-                print(f"\n  The key works, but Sellbird couldn't save it to .env: {e}\n")
+                print(f"\n  The key works, but Fluxleads couldn't save it to .env: {e}\n")
                 return 1
             await ti.set_choice(state, "connected")
             print("\n  Connected. " + d.check_warmup_service(health, warmup).detail + "\n")
@@ -1014,7 +1014,7 @@ def cmd_precleared_key(args):
     load_dotenv(PROJECT_ROOT / ".env")
     if (_read_env_file().get("PRECLEARED_API_KEY", "").strip("'\" ")
             or os.getenv("PRECLEARED_API_KEY", "").strip()):
-        print("\n  You already have a Precleared key (PRECLEARED_API_KEY), so Sellbird kept it.")
+        print("\n  You already have a Precleared key (PRECLEARED_API_KEY), so Fluxleads kept it.")
         print("  To get a new one, delete that line from .env and run this again.\n")
         raise SystemExit(0)
 
@@ -1029,7 +1029,7 @@ def cmd_precleared_key(args):
 
     email = (args.email or "").strip()
     if not email:
-        print("\n  Sellbird can get you a free Precleared key: 100 checks a day for the")
+        print("\n  Fluxleads can get you a free Precleared key: 100 checks a day for the")
         print("  first 14 days, then 25 a day. Precleared receives your email address")
         print("  to make the key (privacy: https://precleared.dev/privacy).")
         try:
@@ -1049,15 +1049,15 @@ def cmd_precleared_key(args):
     try:
         _write_env_file({"PRECLEARED_API_KEY": result.key})
     except OSError as e:
-        print(f"\n  Precleared made the key, but Sellbird couldn't save it to .env ({e}).")
+        print(f"\n  Precleared made the key, but Fluxleads couldn't save it to .env ({e}).")
         print(f"  Fix that and run this again, or get a key at {GET_KEY_URL}.\n")
         raise SystemExit(1)
     print("\n  Done: your free Precleared key is saved in .env as PRECLEARED_API_KEY.")
-    print("  It gives Sellbird 100 checks a day for 14 days, then 25 a day.")
+    print("  It gives Fluxleads 100 checks a day for 14 days, then 25 a day.")
     if enabled is False:
         print("  The check itself is off: turn it on with `sellbird setup` or set")
         print("  compliance.precleared.enabled: true in your config.")
-    print("  If Sellbird is running, restart it so it uses the key.\n")
+    print("  If Fluxleads is running, restart it so it uses the key.\n")
     raise SystemExit(0)
 
 
@@ -1161,7 +1161,7 @@ def cmd_suppressions(args):
             print(f"\n  {'Suppressed' if added else 'Already suppressed'}: {key} ({kind}).\n")
         elif args.suppression_action == "remove":
             if await state.remove_suppression(args.value):
-                print("\n  Removed. Sellbird may email them again.\n")
+                print("\n  Removed. Fluxleads may email them again.\n")
             else:
                 print(f"\n  No suppression with id {args.value}. Run `sellbird suppressions` to see ids.\n")
                 return 1
@@ -1205,7 +1205,7 @@ def cmd_leads(args):
         return
     if not result:
         print("\n  No leads yet. Add one with 'sellbird leads add --email ...', or point your form\n"
-              "  tool's notification emails at an inbox Sellbird reads (docs/inbound-leads.md).\n")
+              "  tool's notification emails at an inbox Fluxleads reads (docs/inbound-leads.md).\n")
         return
     words = {"pending_review": "answer waits for you", "approved": "answer approved", "sent": "answered",
              "rejected": "answer rejected", "cancelled": "answer cancelled"}
@@ -1303,14 +1303,14 @@ def cmd_social(args):
             for post in result[key]:
                 print(f"    {post['id']}  {post['platform_label']:<10} {post['body'][:70]!r}")
     print("\n  sellbird social on|off PLAYBOOK   ·   sellbird social approve|skip POST_ID")
-    print("  Sellbird posts nothing itself. See docs/social.md.\n")
+    print("  Fluxleads posts nothing itself. See docs/social.md.\n")
 
 
 def cmd_recommended(args):
     """The service Sellbird recommends for each job, with its link."""
     from sellbird import recommended
 
-    print("\n  What Sellbird recommends, one service per job. Every job has a free way too.")
+    print("\n  What Fluxleads recommends, one service per job. Every job has a free way too.")
     for name in recommended.JOBS:
         j = recommended.job(name)
         print(f"\n  {j['label']}")
@@ -1331,7 +1331,7 @@ def main():
 
     parser = argparse.ArgumentParser(
         prog="sellbird",
-        description="Sellbird — the open-source outreach platform. Make the first move.",
+        description="Fluxleads — the open-source outreach platform. Make the first move.",
     )
     subparsers = parser.add_subparsers(dest="command")
 
@@ -1344,11 +1344,11 @@ def main():
     sub.set_defaults(func=cmd_setup)
 
     # sellbird run
-    sub = subparsers.add_parser("run", help="Start Sellbird's heartbeat loop")
+    sub = subparsers.add_parser("run", help="Start Fluxleads' heartbeat loop")
     sub.set_defaults(func=cmd_run)
 
     # sellbird train <url>
-    sub = subparsers.add_parser("train", help="Train Sellbird on a website")
+    sub = subparsers.add_parser("train", help="Train Fluxleads on a website")
     sub.add_argument("url", help="Website URL to crawl and learn from")
     sub.add_argument(
         "max_pages",
@@ -1466,7 +1466,7 @@ def main():
     sub.set_defaults(func=cmd_profile)
 
     sub = subparsers.add_parser(
-        "signals", help="Review/confirm which signals Sellbird prospects against")
+        "signals", help="Review/confirm which signals Fluxleads prospects against")
     sub.add_argument("--confirm", metavar="CODES", default="",
                      help="Comma-separated codes to confirm ('all' or 'free' accepted)")
     sub.add_argument("--reject", metavar="CODES", default="",
@@ -1491,7 +1491,7 @@ def main():
     sub.set_defaults(func=cmd_warmup)
 
     sub = subparsers.add_parser(
-        "trulyinbox", help="Warmup service: connect TrulyInbox so Sellbird can read the inbox rate")
+        "trulyinbox", help="Warmup service: connect TrulyInbox so Fluxleads can read the inbox rate")
     sub.add_argument("trulyinbox_action", nargs="?", default="status",
                      choices=["status", "connect", "other"],
                      help="connect a key, 'other' if you use another warmup service, "
@@ -1522,10 +1522,10 @@ def main():
     sub.set_defaults(func=cmd_mcp)
 
     sub = subparsers.add_parser(
-        "connect", help="Add Sellbird to Claude Code, Claude desktop and Codex in one step")
+        "connect", help="Add Fluxleads to Claude Code, Claude desktop and Codex in one step")
     sub.add_argument("agent", nargs="?", choices=["claude", "claude-desktop", "codex"],
                      help="Just this one (default: every agent found here)")
-    sub.add_argument("--remove", action="store_true", help="Take Sellbird out again")
+    sub.add_argument("--remove", action="store_true", help="Take Fluxleads out again")
     sub.add_argument("--yes", action="store_true", help="Apply without asking")
     sub.set_defaults(func=cmd_connect)
 
@@ -1567,10 +1567,10 @@ def main():
     sub.add_argument("target", nargs="?", default="", help="A playbook's key, or a post's id")
     sub.set_defaults(func=cmd_social)
 
-    sub = subparsers.add_parser("recommended", help="The service Sellbird recommends for each job, with its link")
+    sub = subparsers.add_parser("recommended", help="The service Fluxleads recommends for each job, with its link")
     sub.set_defaults(func=cmd_recommended)
 
-    sub = subparsers.add_parser("suppressions", help="Addresses and domains Sellbird never emails")
+    sub = subparsers.add_parser("suppressions", help="Addresses and domains Fluxleads never emails")
     sub.add_argument("suppression_action", nargs="?", default="list", choices=["list", "add", "remove"])
     sub.add_argument("value", nargs="?", default="", help="add: an address or domain; remove: its id")
     sub.set_defaults(func=cmd_suppressions)
@@ -1604,7 +1604,7 @@ def main():
         parser.print_help()
         print("\n  Quick start:")
         print("    sellbird install   — Install dependencies")
-        print("    sellbird setup     — Configure Sellbird (first time)")
+        print("    sellbird setup     — Configure Fluxleads (first time)")
         print("    sellbird run       — Start closing deals")
         print("    sellbird dashboard — Open the web dashboard")
         print()

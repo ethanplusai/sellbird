@@ -134,7 +134,7 @@ def test_desktop_remove_takes_only_ours(tmp_path):
     path = make_desktop(tmp_path, {"mcpServers": {"other": other, "sellbird": mi.server_entry()}})
     change = mi.plan_uninstall_claude_desktop(env={}, home=tmp_path, platform="darwin")
     assert change.action == "remove"
-    assert "Removed Sellbird from Claude desktop." in mi.apply_change(change, now=NOW)
+    assert "Removed Fluxleads from Claude desktop." in mi.apply_change(change, now=NOW)
     assert json.loads(path.read_text(encoding="utf-8")) == {"mcpServers": {"other": other}}
 
 
@@ -179,7 +179,7 @@ def test_mcp_install_claude_desktop_shares_the_code(tmp_path):
                           env=env, which=no_cli,
                           runner=never_run, out=lines.append, now=NOW)
     assert code == 0
-    assert "Added Sellbird to Claude desktop." in "\n".join(lines)
+    assert "Added Fluxleads to Claude desktop." in "\n".join(lines)
 
 
 # ── sellbird connect ──
@@ -216,8 +216,8 @@ def test_connect_adds_all_on_one_yes(tmp_path):
                                out=lines.append, now=NOW)
     text = "\n".join(lines)
     assert code == 0
-    assert asked == ["Add Sellbird to these? [y/N] "]
-    assert "Connect Sellbird to: Claude Code, Claude desktop, Codex" in text
+    assert asked == ["Add Fluxleads to these? [y/N] "]
+    assert "Connect Fluxleads to: Claude Code, Claude desktop, Codex" in text
     assert "no key or token goes into any config" in text
     claude = json.loads((tmp_path / ".claude.json").read_text(encoding="utf-8"))
     assert claude["mcpServers"] == {"x": {"command": "x"}, "sellbird": mi.server_entry()}
@@ -273,7 +273,7 @@ def test_one_agent_by_name(tmp_path):
     desktop = make_desktop(tmp_path, {})
     code, text = run(tmp_path, target="claude-desktop", yes=True)
     assert code == 0
-    assert "Connect Sellbird to: Claude desktop" in text
+    assert "Connect Fluxleads to: Claude desktop" in text
     assert json.loads((tmp_path / ".claude.json").read_text(encoding="utf-8")) == {}
     assert "sellbird" in json.loads(desktop.read_text(encoding="utf-8"))["mcpServers"]
 
@@ -284,7 +284,7 @@ def test_remove_takes_it_out_everywhere(tmp_path):
     run(tmp_path, yes=True)
     code, text = run(tmp_path, remove=True, yes=True)
     assert code == 0
-    assert "Remove Sellbird from: Claude desktop, Codex" in text
+    assert "Remove Fluxleads from: Claude desktop, Codex" in text
     assert json.loads(desktop.read_text(encoding="utf-8")) == \
         {"mcpServers": {"other": {"command": "o"}}}
     codex = tomllib.loads((tmp_path / ".codex" / "config.toml").read_text(encoding="utf-8"))
@@ -307,7 +307,7 @@ def test_setup_offer_shows_the_change_and_asks(tmp_path):
                          runner=never_run, platform="darwin", isatty=lambda: True,
                          ask=lambda q: asked.append(q) or "n", now=NOW)
     assert code == 1
-    assert asked == ["Add Sellbird to Claude desktop? [y/N] "]
+    assert asked == ["Add Fluxleads to Claude desktop? [y/N] "]
     assert "+ " in "\n".join(lines)
     assert "Later: sellbird connect" in lines
     assert json.loads(desktop.read_text(encoding="utf-8")) == {}
@@ -318,7 +318,7 @@ def test_replacing_a_sellbird_with_another_folder_says_so(tmp_path):
     path = make_desktop(tmp_path, {"mcpServers": {"sellbird": theirs}})
     code, text = run(tmp_path, answer="n")
     assert code == 1
-    assert f"uses a Sellbird with another folder ({tmp_path / 'real-home'})" in text
+    assert f"uses a Fluxleads with another folder ({tmp_path / 'real-home'})" in text
     assert json.loads(path.read_text(encoding="utf-8"))["mcpServers"]["sellbird"] == theirs
 
 
@@ -329,7 +329,7 @@ def test_remove_everywhere_leaves_another_install_alone(tmp_path):
     desktop = make_desktop(tmp_path, {"mcpServers": {"sellbird": mi.server_entry()}})
     code, text = run(tmp_path, remove=True, yes=True)
     assert code == 0
-    assert "Claude Code: left alone: it uses a Sellbird with another folder" in text
+    assert "Claude Code: left alone: it uses a Fluxleads with another folder" in text
     assert json.loads((tmp_path / ".claude.json").read_text(encoding="utf-8")) == \
         {"mcpServers": {"sellbird": theirs}}
     assert json.loads(desktop.read_text(encoding="utf-8")) == {"mcpServers": {}}

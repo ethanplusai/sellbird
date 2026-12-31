@@ -103,16 +103,16 @@ def test_the_menu_follows_the_loop_and_sending(setup):
     status = c.status()
     assert (status.dashboard, status.loop) == ("running", "stopped")
     labels = [r.label for r in tray.menu_items(status, False)]
-    assert "Start Sellbird" in labels and "Pause sending" in labels
+    assert "Start Fluxleads" in labels and "Pause sending" in labels
 
-    assert c.start_loop() == "Sellbird started."
+    assert c.start_loop() == "Fluxleads started."
     assert c.pause_sending() == "Sending is paused."
     status = c.status()
     assert tray.state_label(status) == "running, sending paused"
     assert tray.icon_state(status) == "paused"
     labels = [r.label for r in tray.menu_items(status, True)]
-    assert "Stop Sellbird" in labels and "Resume sending" in labels
-    assert c.resume_sending() == "Sending resumed." and c.stop_loop() == "Sellbird stopped."
+    assert "Stop Fluxleads" in labels and "Resume sending" in labels
+    assert c.resume_sending() == "Sending resumed." and c.stop_loop() == "Fluxleads stopped."
     posts = [r for r in fake.requests if r.method == "POST"]
     assert all(r.headers["authorization"] == f"Bearer {fake.token}" for r in posts)
 
@@ -158,10 +158,10 @@ def test_actions_run_off_the_menu_thread_and_refresh(setup):
                        ui=lambda fn: None)
     app.refresh()
     items = app.menu_items()
-    start = next(i for i in items if i.label == "Start Sellbird")
+    start = next(i for i in items if i.label == "Start Fluxleads")
     start.action(None, start)
     assert fake.running and ran
-    assert any(i.label == "Stop Sellbird" for i in app.menu_items())
+    assert any(i.label == "Stop Fluxleads" for i in app.menu_items())
 
 
 def test_no_tray_without_pystray(tmp_path, monkeypatch):
@@ -183,7 +183,7 @@ def test_status_prints_no_link_or_token(setup, capsys):
     cmd_tray(argparse.Namespace(status=True, port=5600), data_dir=data,
              transport=httpx.MockTransport(fake.handler))
     out = capsys.readouterr().out
-    assert "Sellbird: stopped" in out and fake.token not in out and "http" not in out
+    assert "Fluxleads: stopped" in out and fake.token not in out and "http" not in out
 
 
 @pytest.mark.skipif(__import__("sys").platform == "win32", reason="POSIX modes")

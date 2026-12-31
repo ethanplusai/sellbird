@@ -215,10 +215,10 @@ class TrayController:
         return body.get("message") or UNREACHABLE
 
     def start_loop(self) -> str:
-        return self._post("/api/sellbird/start", "Sellbird started.")
+        return self._post("/api/sellbird/start", "Fluxleads started.")
 
     def stop_loop(self) -> str:
-        return self._post("/api/sellbird/stop", "Sellbird stopped.")
+        return self._post("/api/sellbird/stop", "Fluxleads stopped.")
 
     def pause_sending(self) -> str:
         return self._post("/api/sending/pause", "Sending is paused.")
@@ -258,12 +258,12 @@ def icon_state(status: TrayStatus) -> str:
 
 def menu_items(status: TrayStatus, autostart_on: bool) -> list[MenuRow]:
     up = status.dashboard == "running" and not status.error
-    rows = [MenuRow(f"Sellbird: {state_label(status)}", None, False),
+    rows = [MenuRow(f"Fluxleads: {state_label(status)}", None, False),
             MenuRow("Open dashboard", "open", status.dashboard == "running")]
     if status.loop == "running":
-        rows.append(MenuRow("Stop Sellbird", "stop_loop", up))
+        rows.append(MenuRow("Stop Fluxleads", "stop_loop", up))
     else:
-        rows.append(MenuRow("Start Sellbird", "start_loop", up))
+        rows.append(MenuRow("Start Fluxleads", "start_loop", up))
     if status.sending_paused:
         rows.append(MenuRow("Resume sending", "resume_sending", up))
     else:
@@ -271,14 +271,13 @@ def menu_items(status: TrayStatus, autostart_on: bool) -> list[MenuRow]:
     if status.dashboard == "stopped":
         rows.append(MenuRow("Start the dashboard", "start_dashboard", True))
     rows.append(MenuRow("Start at login", "toggle_autostart", True, checked=autostart_on))
-    rows.append(MenuRow("Quit (Sellbird keeps running)" if up else "Quit", "quit", True))
+    rows.append(MenuRow("Quit (Fluxleads keeps running)" if up else "Quit", "quit", True))
     return rows
 
 
-# The Sellbird swallow, from sellbird/web/sellbird-mark.svg (viewBox 0 0 1040 640).
-BIRD_PATH = ("M83 0C246 47 417 91 562 157C676 209 759 258 744 314C813 257 896 239 954 301"
-             "L1034 324L944 359C837 473 731 548 563 524C506 516 464 513 427 519L0 631L407 406"
-             "L224 213L555 300L420 428L663 315L630 281C407 229 264 237 83 0Z")
+# The Fluxleads mark (it replaced the Sellbird swallow), from sellbird/web/sellbird-mark.svg (viewBox 0 0 1040 640).
+BIRD_PATH = ("M340 20L880 20L825 180L445 180L410 280L7"
+             "25 280L670 430L357 430L290 620L110 620Z")
 BIRD_BOX = (1040, 640)
 
 
@@ -475,7 +474,7 @@ class TrayApp:
         def show():
             if self.icon is not None:
                 try:
-                    self.icon.notify(message, "Sellbird")
+                    self.icon.notify(message, "Fluxleads")
                 except Exception:
                     logger.debug("Notification not shown")
         self._ui(show)
@@ -590,7 +589,7 @@ def run_tray(data_dir: Path, port: int | None = None, *,
             if refresh_every:
                 threading.Thread(target=refresher, daemon=True).start()
 
-        icon = pystray.Icon("sellbird", icon=make_icon("stopped"), title="Sellbird",
+        icon = pystray.Icon("sellbird", icon=make_icon("stopped"), title="Fluxleads",
                             menu=pystray.Menu(app.menu_items))
         _sharp_on_retina(icon)
         app.icon = icon

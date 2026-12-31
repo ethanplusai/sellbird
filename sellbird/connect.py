@@ -32,15 +32,15 @@ from sellbird.workspace_home import NotOnHosted, require_self_hosted
 
 TARGETS = ("claude", "claude_desktop", "codex")
 NONE_FOUND = ("No agent found on this machine: no Claude Code, no Claude desktop, no Codex.\n"
-              "Install one, then run sellbird connect again. To add Sellbird by hand, "
+              "Install one, then run sellbird connect again. To add Fluxleads by hand, "
               "sellbird mcp install --print shows the entry.")
-CHATGPT_NOTE = ("ChatGPT and claude.ai in a browser can't reach Sellbird on this machine. "
+CHATGPT_NOTE = ("ChatGPT and claude.ai in a browser can't reach Fluxleads on this machine. "
                 "Use Codex: it comes with a ChatGPT plan.")
 AFTER = {
-    "claude": "In Claude Code, start a new session and ask: \"Open Sellbird\".",
+    "claude": "In Claude Code, start a new session and ask: \"Open Fluxleads\".",
     "claude_desktop": ("In Claude desktop, quit it completely and open it again, then ask: "
-                       "\"Open Sellbird\"."),
-    "codex": "In Codex, start a new session and ask: \"Open Sellbird\".",
+                       "\"Open Fluxleads\"."),
+    "codex": "In Codex, start a new session and ask: \"Open Fluxleads\".",
 }
 
 
@@ -100,7 +100,7 @@ def _keep_other_install(change: mi.PlannedChange) -> mi.PlannedChange:
         return change
     agent = change.client.replace("_", "-")
     return mi.PlannedChange(change.client, "none", change.path, "",
-                            f"left alone: it uses a Sellbird with another folder ({elsewhere}). "
+                            f"left alone: it uses a Fluxleads with another folder ({elsewhere}). "
                             f"To remove it anyway: sellbird connect {agent} --remove")
 
 
@@ -142,11 +142,11 @@ def run_command(target: str | None = None, *, remove: bool = False, yes: bool = 
         changes = [_keep_other_install(c) for c in changes]
     todo = [c for c in changes if c.action not in ("none", "refuse")]
 
-    verb = "Remove Sellbird from" if remove else "Connect Sellbird to"
+    verb = "Remove Fluxleads from" if remove else "Connect Fluxleads to"
     names = ", ".join(mi.CLIENT_NAMES[c.client] for c in changes)
     out(f"{verb}: {names}")
     if not remove:
-        out(f"Sellbird's folder: {PROJECT_ROOT} (passed as {HOME_ENV}; no key or token "
+        out(f"Fluxleads' folder: {PROJECT_ROOT} (passed as {HOME_ENV}; no key or token "
             "goes into any config).")
     for c in changes:
         name = mi.CLIENT_NAMES[c.client]
@@ -160,7 +160,7 @@ def run_command(target: str | None = None, *, remove: bool = False, yes: bool = 
             out(f"{name}: {where}")
             elsewhere = other_home(c)
             if elsewhere:
-                out(f"Note: {name} uses a Sellbird with another folder ({elsewhere}). "
+                out(f"Note: {name} uses a Fluxleads with another folder ({elsewhere}). "
                     "This points it at this one instead.")
             out(c.preview)
 
@@ -177,8 +177,8 @@ def run_command(target: str | None = None, *, remove: bool = False, yes: bool = 
             out(mi.NOT_TTY)
             return 2
         question = ("Remove these? [y/N] " if remove else
-                    ("Add Sellbird to these? [y/N] " if len(todo) > 1 else
-                     f"Add Sellbird to {mi.CLIENT_NAMES[todo[0].client]}? [y/N] "))
+                    ("Add Fluxleads to these? [y/N] " if len(todo) > 1 else
+                     f"Add Fluxleads to {mi.CLIENT_NAMES[todo[0].client]}? [y/N] "))
         if ask(question).strip().lower() not in ("y", "yes"):
             out("Nothing was changed.")
             return 1
@@ -210,7 +210,7 @@ def offer(*, out: Callable[[str], None] = print, **kwargs) -> int | None:
                    platform=kwargs.get("platform", sys.platform))
     if not found:
         return None
-    out("Sellbird works best inside your agent: ask it to open the dashboard, show what "
+    out("Fluxleads works best inside your agent: ask it to open the dashboard, show what "
         "needs you, or draft a reply.")
     code = run_command(out=out, **kwargs)
     if code != 0:
@@ -221,7 +221,7 @@ def offer(*, out: Callable[[str], None] = print, **kwargs) -> int | None:
 # ── The dashboard's Connect buttons (Set up, Your agent) ──
 
 LABELS = {"connected": "Connected", "not_connected": "Not connected",
-          "elsewhere": "Points at another Sellbird folder", "moved": "Points at an older copy",
+          "elsewhere": "Points at another Fluxleads folder", "moved": "Points at an older copy",
           "blocked": "Can't connect"}
 BUTTON = {"connected": "remove", "not_connected": "connect", "elsewhere": "reconnect",
           "moved": "reconnect", "blocked": ""}

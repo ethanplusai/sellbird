@@ -129,7 +129,7 @@ async def record_unreadable(state, *, subject: str, body: str, dedup_key: str, m
     it yourself; nothing is drafted."""
     return await state.add_lead(
         source="form", via="form_email", form_name=_clean(subject, 120), message=str(body or "")[:MAX_MESSAGE],
-        status="unreadable", note="Sellbird could not find who sent this. Read it and add the lead by hand.",
+        status="unreadable", note="Fluxleads could not find who sent this. Read it and add the lead by hand.",
         mailbox_id=mailbox_id, dedup_key=dedup_key)
 
 

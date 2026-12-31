@@ -72,14 +72,14 @@ def company_status(company: dict, prospects: list[dict], outbox: list[dict],
         return "Queued", "Staged for a campaign"
     if any(p.get("status") == "write_failed" for p in prospects) and \
             not any(p.get("status") in LIVE for p in prospects):
-        return "Not contacted", ("Sellbird couldn't write a draft after several tries; "
+        return "Not contacted", ("Fluxleads couldn't write a draft after several tries; "
                                  "see the log, and fix the cause to retry")
     live = [p for p in prospects if p.get("status") in LIVE]
     statuses = {(p.get("email_status") or "") for p in live}
     has_form = any(o.get("signal_code") == "CONTACT_FORM_URL" for o in observations)
     form = " Contact form available." if has_form else ""
     if "verified" in statuses or (send_to_risky and "risky" in statuses):
-        return "Ready", "Deliverable email found; Sellbird will write to it on a coming cycle"
+        return "Ready", "Deliverable email found; Fluxleads will write to it on a coming cycle"
     if "risky" in statuses:
         return "Not contacted", ("Only a risky (catch-all) email, which your rules don't send to. "
                                  "Try phone, LinkedIn or the cold-email domain later." + form)
@@ -94,7 +94,7 @@ def company_status(company: dict, prospects: list[dict], outbox: list[dict],
     if company.get("prospects_checked_at"):
         return "Not contacted", "Website read, but no named person or usable email on it." + form
     if company.get("profile_checked_at"):
-        return "Not processed yet", "Website read; Sellbird hasn't looked for contacts here yet." + form
+        return "Not processed yet", "Website read; Fluxleads hasn't looked for contacts here yet." + form
     return "Not processed yet", "Found by search; website not read yet"
 
 

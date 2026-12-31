@@ -644,7 +644,7 @@ def compliance_notice(config) -> str:
     return (
         "Cold emails will go out without " + " or ".join(missing) + ". US law "
         "(CAN-SPAM) requires both in every cold email. Set them in sellbird.yaml "
-        "(or sellbird.local.yaml if you trained Sellbird)."
+        "(or sellbird.local.yaml if you trained Fluxleads)."
     )
 
 
@@ -1014,7 +1014,7 @@ def load_config(config_path: str | None = None) -> SellbirdConfig:
         raise ConfigError(f"Could not read {config_path}: {e}")
 
     if data is None:
-        raise ConfigError(f"{config_path} is empty. Run 'sellbird setup' to configure Sellbird.")
+        raise ConfigError(f"{config_path} is empty. Run 'sellbird setup' to configure Fluxleads.")
     if not isinstance(data, dict):
         raise ConfigError(
             f"{config_path} must contain a YAML mapping (key: value pairs), "

@@ -1031,7 +1031,7 @@ class Handler:
 
         if handed_off:
             logger.info(f"Handler: {lead_email} wrote again. Added to the conversation "
-                        "that's with you; Sellbird won't answer.")
+                        "that's with you; Fluxleads won't answer.")
             return
 
         if listed:
@@ -1044,7 +1044,7 @@ class Handler:
                          "reply_preview": reply_text[:200]},
             )
             logger.info(f"Handler: {lead_email} wrote back but is on the do-not-contact list. "
-                        "Handed to you; Sellbird won't answer.")
+                        "Handed to you; Fluxleads won't answer.")
             return
 
         if intent == "not_interested":
@@ -1133,7 +1133,7 @@ class Handler:
                 action_type="escalation",
                 agent="handler",
                 details={"prospect_email": lead_email,
-                         "reason": "Sellbird's answer was held: " + "; ".join(held_reasons)[:200],
+                         "reason": "Fluxleads' answer was held: " + "; ".join(held_reasons)[:200],
                          "reply_preview": reply_text[:200]},
             )
             logger.warning(f"Handler: answer to {lead_email} held ({held_reasons}). Handed to you.")

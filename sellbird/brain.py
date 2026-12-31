@@ -387,7 +387,7 @@ class Brain:
                     if any(p in error.lower() for p in _NON_RETRYABLE_PATTERNS):
                         logger.error(
                             "Non-retryable Claude error (auth). "
-                            "Run 'claude login' and restart Sellbird."
+                            "Run 'claude login' and restart Fluxleads."
                         )
                         return ""
                     continue  # retry transient failures

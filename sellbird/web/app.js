@@ -313,7 +313,7 @@ function logLine(e) {
     '<span class="mk' + (you ? ' you' : '') + '" title="' + (you ? 'You' : escHtml(agentName())) + '">' +
       (you ? CHECK_SVG : SPARK_SVG) + '</span>' +
     '<span class="lb">' + text +
-      (e.via === 'sellbird' ? '<span class="ls">Through Sellbird</span>' : '') + '</span></div>';
+      (e.via === 'sellbird' ? '<span class="ls">Through Fluxleads</span>' : '') + '</span></div>';
 }
 function logHtml(entries, empty) {
   if (!entries || !entries.length) return '<p class="log-empty">' + escHtml(empty) + '</p>';
@@ -408,7 +408,7 @@ function actionText(a) {
     case 'meeting_booked': return 'Meeting booked' + (d.cancelled ? ' · ' + n(d.cancelled, 'queued email', 'queued emails') + ' cancelled' : '');
     case 'agent_connect': {
       const name = own({'claude': 'Claude Code', 'claude-desktop': 'Claude desktop', 'codex': 'Codex'}, d.agent) || 'an agent';
-      return d.action === 'remove' ? 'You took Sellbird out of ' + name : 'You connected Sellbird to ' + name;
+      return d.action === 'remove' ? 'You took Fluxleads out of ' + name : 'You connected Fluxleads to ' + name;
     }
     case 'pane_link_made': return 'Opened the dashboard in its browser pane';
     case 'agent_access_off': return 'You cut your agent off';
@@ -416,7 +416,7 @@ function actionText(a) {
     case 'panes_signed_out': return 'You signed your agent\'s browser panes out';
     case 'conversation_status':
       return d.to === 'closed' ? 'You closed a conversation'
-        : d.from === 'needs_human' ? 'You handed a conversation back to Sellbird' : 'You reopened a conversation';
+        : d.from === 'needs_human' ? 'You handed a conversation back to Fluxleads' : 'You reopened a conversation';
   }
   const text = escHtml(String(a.action_type || '').replace(/_/g, ' '));
   return a.agent === 'main' ? 'Heartbeat: ' + text : text;
@@ -664,7 +664,7 @@ function showTab(id, opts) {
   // The tab's title follows the page (a stat page sets its own once it loads).
   const pageHead = document.querySelector('#' + id + ' .section-head h1');
   const pageName = pageHead ? pageHead.textContent.trim() : '';
-  document.title = id === 'today' || !pageName ? 'Sellbird' : pageName + ' · Sellbird';
+  document.title = id === 'today' || !pageName ? 'Fluxleads' : pageName + ' · Fluxleads';
   if (!opts.fromHash) {
     const frag = '#' + (id === 'person' && _personId ? 'person/' + encodeURIComponent(_personId)
                         : id === 'stat' ? 'stat/' + _statKey : id);
@@ -772,7 +772,7 @@ async function loadToday() {
   if (data.error) {
     // A failed check must never read as "Nothing needs you".
     el.innerHTML = emptyState(icon('alert'), 'Couldn\'t check what needs you',
-      'The dashboard hit an error reading Sellbird\'s data: ' + escHtml(data.error));
+      'The dashboard hit an error reading Fluxleads\' data: ' + escHtml(data.error));
     return;
   }
 
@@ -792,7 +792,7 @@ async function loadToday() {
     el.innerHTML = '<div class="w"><div class="row">' +
       '<span class="who tone-good" aria-hidden="true">' + icon('check') + '</span><div class="grow">' +
       '<p class="t">Nothing needs you</p>' +
-      '<p class="s">Sellbird has everything it needs. Anything that takes a decision, ' +
+      '<p class="s">Fluxleads has everything it needs. Anything that takes a decision, ' +
       'like an email to approve or a signal to confirm, shows up here.</p>' +
       '</div></div></div>';
     return;
@@ -854,8 +854,8 @@ async function loadLiveStatus() {
   if (!d || !Array.isArray(d.steps)) {
     // Keep the last good numbers on screen, but never let them pass for live.
     const flag = el.querySelector('.live-flag');
-    if (flag) flag.textContent = "Can't reach Sellbird right now. The numbers below may be old.";
-    else el.innerHTML = '<p class="muted live-flag">Can\'t reach Sellbird right now. ' +
+    if (flag) flag.textContent = "Can't reach Fluxleads right now. The numbers below may be old.";
+    else el.innerHTML = '<p class="muted live-flag">Can\'t reach Fluxleads right now. ' +
       'Is the dashboard window still open?</p>';
     return;
   }
@@ -1008,7 +1008,7 @@ async function loadTodayActivity() {
   if (title) title.textContent = 'What ' + agentName() + ' did';
   if (!r) return;  // offline: Today's queue says so
   el.innerHTML = logHtml(r.log.slice(0, 5), 'Nothing yet. Everything ' + agentName() +
-    ' does through Sellbird, and everything you decide, shows up here.');
+    ' does through Fluxleads, and everything you decide, shows up here.');
 }
 
 function navCount(id, n) {
@@ -1254,7 +1254,7 @@ async function setSignals(codes, status) {
     showToast(
       status === 'confirmed'
         ? 'Confirmed ' + data.changed + ' signal' + (data.changed === 1 ? '' : 's') +
-          '. Sellbird will collect ' + (data.changed === 1 ? 'it' : 'them') + ' from now on.'
+          '. Fluxleads will collect ' + (data.changed === 1 ? 'it' : 'them') + ' from now on.'
         : data.changed + ' signal' + (data.changed === 1 ? '' : 's') + ' turned off.',
       'success');
   } else {
@@ -1402,7 +1402,7 @@ function renderProfileCard(pending, running) {
   if (!pending) { el.innerHTML = ''; return; }
   el.innerHTML = '<div class="subhead">Read websites</div><div class="w"><div class="row">' +
     '<div class="grow"><p class="t">' + pending + ' compan' + (pending === 1 ? 'y' : 'ies') +
-    ' not looked at yet</p><p class="s">Free, no account needed. Sellbird reads each site for ' +
+    ' not looked at yet</p><p class="s">Free, no account needed. Fluxleads reads each site for ' +
     'who their agency is, what they are missing, and whether they run ads. Up to 200 per run.</p></div>' +
     '<button class="btn btn-primary btn-sm rowbtn" onclick="runProfile(this)"' + (running ? ' disabled' : '') + '>' +
     (running ? 'Busy…' : 'Read their sites') + '</button></div></div>';
@@ -1425,7 +1425,7 @@ function renderDiscoverResult(report, running) {
   const el = document.getElementById('discover-result');
   if (running) {
     el.innerHTML = '<div class="card"><h2>Running…</h2>' +
-      '<p class="muted" style="font-size:13px">Sellbird is working through the ' +
+      '<p class="muted" style="font-size:13px">Fluxleads is working through the ' +
       'queries. Results land under People, Companies, and the run log is on Today.</p></div>';
     return;
   }
@@ -1824,7 +1824,7 @@ async function loadSellbirdStatus() {
 
   headerDot.className = 'status-dot ' + (running ? 'running' : 'stopped');
   headerText.textContent = running ? 'Running' : 'Stopped';
-  document.getElementById('header-status').title = running ? 'Sellbird is running. Open the engine controls.' : 'Sellbird is stopped. Open the engine controls.';
+  document.getElementById('header-status').title = running ? 'Fluxleads is running. Open the engine controls.' : 'Fluxleads is stopped. Open the engine controls.';
   document.getElementById('control-dot').className = 'dot ' + (running ? 'running' : 'stopped');
   const label = document.getElementById('control-label');
   label.className = 'label ' + (running ? 'running' : 'stopped');
@@ -1836,7 +1836,7 @@ async function loadSellbirdStatus() {
     if (data.started_at) info += ' &middot; started ' + formatDate(data.started_at);
     meta.innerHTML = info;
   } else {
-    meta.innerHTML = 'Sellbird wakes every few minutes, does what needs doing, and sleeps.';
+    meta.innerHTML = 'Fluxleads wakes every few minutes, does what needs doing, and sleeps.';
   }
 
   document.getElementById('btn-start').style.display = running ? 'none' : '';
@@ -1847,7 +1847,7 @@ async function startSellbird() {
   const btn = document.getElementById('btn-start');
   btn.disabled = true;
   const data = await api('/api/sellbird/start', {method: 'POST'});
-  if (data && data.success) showToast('Sellbird started.', 'success');
+  if (data && data.success) showToast('Fluxleads started.', 'success');
   else showToast((data && data.message) || 'Failed to start.', 'error');
   btn.disabled = false;
   loadSellbirdStatus();
@@ -1857,7 +1857,7 @@ async function stopSellbird() {
   const btn = document.getElementById('btn-stop');
   btn.disabled = true;
   const data = await api('/api/sellbird/stop', {method: 'POST'});
-  if (data && data.success) showToast('Sellbird stopped.', 'success');
+  if (data && data.success) showToast('Fluxleads stopped.', 'success');
   else showToast((data && data.message) || 'Failed to stop.', 'error');
   btn.disabled = false;
   loadSellbirdStatus();
@@ -1871,7 +1871,7 @@ async function loadLogs() {
     el.textContent = data.lines.join('\n');
     if (stick) el.scrollTop = el.scrollHeight;
   } else {
-    el.textContent = 'No logs yet. Start Sellbird to see activity.';
+    el.textContent = 'No logs yet. Start Fluxleads to see activity.';
   }
 }
 
@@ -1923,9 +1923,9 @@ function quotaCardHtml(data) {
   let html = '<h2>' + escHtml(title) + '</h2>';
   if (!data.quota || !Object.keys(data.quota).length) {
     const why = provider === 'codex'
-      ? "Quota unavailable: Sellbird couldn't read your ChatGPT plan's limits (check codex login, the Codex CLI version, and network)."
-      : "Quota unavailable: Sellbird couldn't read your Claude subscription's limits (check claude login and network).";
-    return html + '<p class="muted">' + escHtml(why) + ' Until it can, budgets count Sellbird\'s own calls.</p>';
+      ? "Quota unavailable: Fluxleads couldn't read your ChatGPT plan's limits (check codex login, the Codex CLI version, and network)."
+      : "Quota unavailable: Fluxleads couldn't read your Claude subscription's limits (check claude login and network).";
+    return html + '<p class="muted">' + escHtml(why) + ' Until it can, budgets count Fluxleads\' own calls.</p>';
   }
   const labels = {five_hour: '5-hour window', seven_day: 'Weekly', primary: 'Primary window',
                   secondary: 'Secondary window', limit_reached: 'Usage limit reached'};
@@ -2010,7 +2010,7 @@ async function loadUsage() {
   const anyRows = (data.by_agent || []).length || (data.by_task || []).length;
   if (!anyRows) {
     tablesEl.innerHTML = emptyState(icon('usage'), 'No usage recorded yet',
-      'Once Sellbird starts making model calls (Claude or Codex), every one is logged here with exact calls and tokens by provider, agent and task.');
+      'Once Fluxleads starts making model calls (Claude or Codex), every one is logged here with exact calls and tokens by provider, agent and task.');
   } else {
     const providers = data.by_provider || [];
     const showProviders = providers.length > 1 || (providers.length === 1 && providers[0].provider !== 'claude');
@@ -2086,8 +2086,8 @@ async function loadOutbox() {
   desk.innerHTML = pending.length ? renderDesk(pending) :
     '<div class="card">' + emptyState(icon('check'), 'Nothing to review',
       _sendingMode && _sendingMode.mode === 'autopilot'
-        ? 'Autopilot is on, so Sellbird sends on its own. Anything it holds for you shows up here.'
-        : 'Every draft Sellbird writes lands here first. Approve one and it sends on schedule.') +
+        ? 'Autopilot is on, so Fluxleads sends on its own. Anything it holds for you shows up here.'
+        : 'Every draft Fluxleads writes lands here first. Approve one and it sends on schedule.') +
     '</div>';
 
   // Each group is a panel: a title, its count, one action.
@@ -2179,7 +2179,7 @@ function sendingModeBanner(m) {
   if (!m) return '';
   if (m.mode === 'autopilot') {
     return '<div class="banner wait mode-banner">' + icon('alert') + '<div><b>Autopilot is on</b>' +
-      '<p>Sellbird sends email on its own. It holds anything that links to a site that isn’t yours or ' +
+      '<p>Fluxleads sends email on its own. It holds anything that links to a site that isn’t yours or ' +
       'quotes its own instructions; those wait here' + (m.held ? ' (' + m.held + ' now)' : '') + '.</p></div>' +
       '<button class="btn btn-secondary btn-sm" onclick="setSendingMode(\'approval\')"' +
         (_modeBusy ? ' disabled' : '') + '>Turn off autopilot</button></div>';
@@ -2188,7 +2188,7 @@ function sendingModeBanner(m) {
   return '<div class="banner mode-banner">' + icon('check') + '<div><b>Approval mode</b>' +
     '<p>' + (instantly
       ? 'Instantly can’t hold single emails, so campaigns aren’t sent to Instantly until you turn on autopilot.'
-      : 'Every email Sellbird writes waits here until you approve it.') +
+      : 'Every email Fluxleads writes waits here until you approve it.') +
     ' <a href="#" onclick="goTab(\'settings\');return false">About autopilot</a></p></div></div>';
 }
 
@@ -2198,16 +2198,16 @@ function sendingModeCard(m) {
   const instantly = m.provider === 'instantly';
   const domains = (m.your_domains || []).map(escHtml).join(', ') || 'none yet';
   let html = '<div class="card mode-card"><h3>Sending mode: ' + (auto ? 'Autopilot' : 'Approval') + '</h3>' +
-    '<p><b>Approval</b> (the default): every email Sellbird writes, first emails, follow-ups and replies, ' +
+    '<p><b>Approval</b> (the default): every email Fluxleads writes, first emails, follow-ups and replies, ' +
       'waits in the Outbox until you approve it.' +
       (instantly ? ' On Instantly, which can’t hold single emails, that means campaigns aren’t deployed.' : '') + '</p>' +
-    '<p><b>Autopilot</b>: Sellbird sends on its own, on schedule, within your daily limit and quiet hours. ' +
+    '<p><b>Autopilot</b>: Fluxleads sends on its own, on schedule, within your daily limit and quiet hours. ' +
       'Opt-outs, bounces and Pause all sending work the same. It still holds an email for you when it links ' +
-      'to, or gives an address at, a site that isn’t yours, or quotes Sellbird’s own instructions: text from ' +
+      'to, or gives an address at, a site that isn’t yours, or quotes Fluxleads’ own instructions: text from ' +
       'websites and replies can try to steer what it writes. The first reply after you undo an opt-out waits too.</p>' +
     '<p class="muted">Counted as yours: ' + domains + (m.booking_page ? '; your booking page ' + escHtml(m.booking_page) : '') +
       '. Add others under <code>channels.email.link_domains</code> in <code>' + escHtml(m.file) + '</code>, or ' +
-      '<button type="button" class="linklike" onclick="copyPrompt(\'Add my other websites to channels.email.link_domains in Sellbird.\')">ask your agent</button>.</p>';
+      '<button type="button" class="linklike" onclick="copyPrompt(\'Add my other websites to channels.email.link_domains in Fluxleads.\')">ask your agent</button>.</p>';
   if (auto) {
     html += '<div class="convo-actions"><span class="muted">Turning it off works at once: emails autopilot ' +
       'approved that haven’t gone out come back to the Outbox.' +
@@ -2216,7 +2216,7 @@ function sendingModeCard(m) {
         (_modeBusy ? ' disabled' : '') + '>Turn off autopilot</button></div>';
   } else if (_autopilotArmed) {
     html += '<div class="convo-actions mode-confirm"><span class="muted">Approve a batch or two by hand first ' +
-      'and read what Sellbird writes. Type <b>autopilot</b> to turn it on. It starts from Sellbird’s next cycle.</span>' +
+      'and read what Fluxleads writes. Type <b>autopilot</b> to turn it on. It starts from Fluxleads’ next cycle.</span>' +
       '<input class="form-input" id="autopilot-confirm" autocomplete="off" aria-label="Type autopilot to confirm" ' +
         'oninput="document.getElementById(\'autopilot-go\').disabled = this.value.trim().toLowerCase() !== \'autopilot\'" ' +
         'onkeydown="if (event.key === \'Enter\' && this.value.trim().toLowerCase() === \'autopilot\') setSendingMode(\'autopilot\')">' +
@@ -2258,7 +2258,7 @@ async function setSendingMode(mode) {
     if (res && res.success) {
       _autopilotArmed = false;
       showToast(mode === 'autopilot'
-        ? 'Autopilot is on from Sellbird’s next cycle. Held emails still wait for you.'
+        ? 'Autopilot is on from Fluxleads’ next cycle. Held emails still wait for you.'
         : 'Autopilot is off. Every email waits for you' +
           (res.requeued ? '; ' + res.requeued + ' queued by autopilot came back to the Outbox.' : '.') +
           (_sendingMode && _sendingMode.provider === 'instantly'
@@ -2303,7 +2303,7 @@ function renderDraft(it) {
   const unsaved = (editing && _desk.unsaved) || {subject: it.subject || '', body: it.body || ''};
   const fixedSubject = it.kind === 'reply' ? ' readonly title="A reply keeps its subject so it stays in the thread"' : '';
   const added = it.kind === 'sequence' && !(it.body || '').trimEnd().endsWith(_desk.footer) ? _desk.footer : '';
-  const kind = held ? '<span class="tag t-bad" title="Sellbird held this instead of sending it">Held</span>'
+  const kind = held ? '<span class="tag t-bad" title="Fluxleads held this instead of sending it">Held</span>'
     : '<span class="tag">' + (it.kind === 'reply' ? 'Reply' : 'Email ' + escHtml(String(it.step || 1))) + '</span>';
   const draft = editing
     ? '<input id="desk-subject" class="desk-edit-subject" aria-label="Subject" value="' + escHtml(unsaved.subject) + '"' +
@@ -2331,8 +2331,8 @@ function renderDraft(it) {
       '<div class="agentnote">' + SPARK_SVG + '<div><b>Why ' + escHtml(first) + ':</b> ' +
         (why.text ? escHtml(why.text) : 'no reason was recorded for this one, so check their site before you approve.') +
         (why.role ? ' ' + escHtml(why.role) + '.' : '') + '</div></div>' +
-      (held ? '<div class="banner wait">' + icon('alert') + '<div><b>Sellbird held this instead of sending it</b>' +
-        '<p>' + escHtml(held) + '. Read it first: text from a website or an email can try to steer what Sellbird writes.</p></div></div>' : '') +
+      (held ? '<div class="banner wait">' + icon('alert') + '<div><b>Fluxleads held this instead of sending it</b>' +
+        '<p>' + escHtml(held) + '. Read it first: text from a website or an email can try to steer what Fluxleads writes.</p></div></div>' : '') +
       '<p class="draft-to">To ' + escHtml(it.to_email) + ' · sends ' + escHtml(formatDate(it.send_at)) + '</p>' +
       draft + (added ? '<div class="desk-footer" title="Added when it sends">' + escHtml(added) + '</div>' : '') +
       '<div class="draft-acts">' + acts + '</div>' +
@@ -2346,7 +2346,7 @@ function renderDesk(items) {
       ? ' <span class="hint" style="margin-left:0">the first ' + items.length + ' of ' + _desk.total + '</span>' : '') +
     ' <span class="h-right">' + onlyYou() +
       (free && !_desk.paused ? '<button class="btn btn-primary btn-sm" onclick="outboxApproveAll()" ' +
-        'title="Emails Sellbird held are left for you to approve one by one">Approve all ' + free + '</button>' : '') +
+        'title="Emails Fluxleads held are left for you to approve one by one">Approve all ' + free + '</button>' : '') +
     '</span></h2><div class="drafts">' + items.map(renderDraft).join('') + '</div>' +
     '<p class="w-f" style="margin:0;padding:10px 20px 12px;border-top:1px solid var(--line)">Keys: <kbd>J</kbd> <kbd>K</kbd> move, ' +
       '<kbd>A</kbd> approve, <kbd>E</kbd> edit, <kbd>R</kbd> skip.</p></section>';
@@ -2382,7 +2382,7 @@ function askAboutDraft(id) {
   const it = _desk.items.find(x => x.id === id);
   if (!it) return;
   const c = it.context || {};
-  copyPrompt('In Sellbird, rewrite the draft to ' + (c.contact || it.to_email) + (c.company ? ' at ' + c.company : '') +
+  copyPrompt('In Fluxleads, rewrite the draft to ' + (c.contact || it.to_email) + (c.company ? ' at ' + c.company : '') +
     ' (outbox id ' + id + '). Keep the reason it found, keep it short, and leave it waiting for my approval.');
 }
 
@@ -2509,7 +2509,7 @@ async function outboxApproveAll() {
   if (deskBusy()) return;
   const data = await api('/api/outbox/approve-all', {method: 'POST'});
   if (data && data.success) showToast('Approved ' + data.approved + ' email(s).' + (data.held
-    ? ' ' + data.held + ' Sellbird held ' + (data.held === 1 ? 'is' : 'are') + ' left for you to read and approve one by one.'
+    ? ' ' + data.held + ' Fluxleads held ' + (data.held === 1 ? 'is' : 'are') + ' left for you to read and approve one by one.'
     : ''), 'success');
   else showToast(failMsg(data, 'Approve-all failed.'), 'error');
   loadOutbox();
@@ -2667,19 +2667,19 @@ async function submitFeedback(entityType, entityId, promptText) {
     body: JSON.stringify({entity_type: entityType, entity_id: entityId, comment: comment})
   });
   if (data && data.success) showToast(entityType === 'campaign'
-    ? 'Saved. Sellbird follows it in the emails it writes from now on.'
-    : 'Saved. Sellbird uses it if it writes this person\'s first email (Gmail, SMTP or Microsoft 365).', 'success');
+    ? 'Saved. Fluxleads follows it in the emails it writes from now on.'
+    : 'Saved. Fluxleads uses it if it writes this person\'s first email (Gmail, SMTP or Microsoft 365).', 'success');
   else showToast((data && data.message) || 'Could not save feedback.', 'error');
 }
 
 function fbProspect(i) {
   const p = _prospects[i];
-  if (p) submitFeedback('contact', p.id, 'Anything Sellbird should know before writing to this person?');
+  if (p) submitFeedback('contact', p.id, 'Anything Fluxleads should know before writing to this person?');
 }
 
 function fbCampaign(i) {
   const c = _campaigns[i];
-  if (c) submitFeedback('campaign', c.id, 'What should Sellbird do differently in the emails it writes next? (e.g. "shorter; don\'t mention reviews")');
+  if (c) submitFeedback('campaign', c.id, 'What should Fluxleads do differently in the emails it writes next? (e.g. "shorter; don\'t mention reviews")');
 }
 
 // Search and the stage filter live outside the list, so the 15-second refresh
@@ -2717,7 +2717,7 @@ async function loadProspects() {
   lookingFor();
   if (!data.length) {
     el.innerHTML = emptyState(icon('contacts'), 'No one here yet',
-      'Sellbird hasn\'t found any prospects. Once it\'s running, the Scout agent searches the web for people matching your ideal customer profile in <b>sellbird.yaml</b>.');
+      'Fluxleads hasn\'t found any prospects. Once it\'s running, the Scout agent searches the web for people matching your ideal customer profile in <b>sellbird.yaml</b>.');
     return;
   }
   if (!document.getElementById('contact-rows')) {
@@ -2799,7 +2799,7 @@ function contactRow(p, i) {
     relTime(p.created_at)].filter(Boolean).join(' · ');
   const optOut = p.status === 'opted_out' || p.opt_out_undone || _optOut.id === p.id
     ? '<button class="btn btn-ghost btn-sm" onclick="toggleOptOut(' + i + ')" ' +
-      'aria-expanded="' + (_optOut.id === p.id) + '" title="What made Sellbird stop emailing them">' +
+      'aria-expanded="' + (_optOut.id === p.id) + '" title="What made Fluxleads stop emailing them">' +
       (p.status === 'opted_out' ? 'Why?' : 'Opt-out history') + '</button>' : '';
   return '<div class="row rowlink">' +
     '<span class="who" aria-hidden="true">' + initials(p.first_name, p.last_name) + '</span>' +
@@ -2818,7 +2818,7 @@ function contactRow(p, i) {
         '<option value="">Move to</option>' + Object.keys(stageNames()).filter(k => k !== stageOf(p)).map(k =>
           '<option value="' + k + '">' + escHtml(stageNames()[k]) + '</option>').join('') + '</select>') +
       '<button class="btn btn-ghost btn-sm" onclick="fbProspect(' + i + ')" ' +
-      'title="Tell Sellbird something before it writes to this person">Feedback</button></div>' +
+      'title="Tell Fluxleads something before it writes to this person">Feedback</button></div>' +
     '</div>' +
     (_optOut.id === p.id ? '<div class="row-detail">' + optOutPanel(p) + '</div>' : '');
 }
@@ -2885,13 +2885,13 @@ function optOutPanel(p) {
   const name = escHtml([p.first_name, p.last_name].filter(Boolean).join(' ') || p.email);
   if (!d) return '<div class="optout-panel muted">Loading…</div>';
   if (d.error) return '<div class="optout-panel muted">Couldn’t load the opt-out record. Try again.</div>';
-  let html = '<div class="optout-panel"><h4>' + (d.opted_out ? 'Why Sellbird stopped emailing ' : 'Opt-out history for ') +
+  let html = '<div class="optout-panel"><h4>' + (d.opted_out ? 'Why Fluxleads stopped emailing ' : 'Opt-out history for ') +
     name + '</h4>';
   if (d.recorded) {
     html += '<p>' + escHtml(d.why) + '</p><div class="optout-meta">' +
       escHtml(own(OPT_OUT_RULES, d.rule) || d.rule || '') + (d.at ? ' · ' + relTime(d.at) : '') + '</div>';
   } else if (d.opted_out || (d.history || []).length) {
-    html += '<p>They opted out before Sellbird kept a record of why.' +
+    html += '<p>They opted out before Fluxleads kept a record of why.' +
       (d.message ? ' The last thing they wrote:' : ' There’s no reply from them on file.') + '</p>';
   }
   if (d.message) {
@@ -2906,8 +2906,8 @@ function optOutPanel(p) {
     html += '<div class="convo-actions"><span class="muted">Not opted out now (' +
       escHtml(statusMeta(d.status).label) + ').</span></div>';
   } else if (_optOut.armed) {
-    html += '<div class="convo-actions"><span class="muted">Sellbird will treat them as having replied. Nothing is ' +
-      'sent automatically, emails the opt-out cancelled stay cancelled, and Sellbird’s answer to their next ' +
+    html += '<div class="convo-actions"><span class="muted">Fluxleads will treat them as having replied. Nothing is ' +
+      'sent automatically, emails the opt-out cancelled stay cancelled, and Fluxleads’ answer to their next ' +
       'reply waits for your approval, even on autopilot. Only undo it if they didn’t mean to opt out.</span>' +
       '<button class="btn btn-primary btn-sm" onclick="undoOptOut()"' + (_optOut.busy ? ' disabled' : '') +
         '>Confirm undo</button>' +
@@ -2928,7 +2928,7 @@ async function undoOptOut() {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({confirm: true}),
   });
-  if (res && res.success) showToast('Opt-out undone. They’re marked as replied; Sellbird sends nothing on its own.', 'success');
+  if (res && res.success) showToast('Opt-out undone. They’re marked as replied; Fluxleads sends nothing on its own.', 'success');
   else showToast(failMsg(res, 'Could not undo the opt-out. Try again.'), 'error');
   if (_optOut.id !== id) return;
   _optOut.armed = false;
@@ -3052,7 +3052,7 @@ async function loadCampaigns() {
   _campaigns = data;
   if (!data.length) {
     el.innerHTML = emptyState(icon('campaigns'), 'No campaigns yet',
-      'The Writer agent hasn\'t drafted any sequences. It kicks in automatically once Sellbird has scored prospects to write for.');
+      'The Writer agent hasn\'t drafted any sequences. It kicks in automatically once Fluxleads has scored prospects to write for.');
     return;
   }
   const pipe = await api('/api/pipeline');
@@ -3076,7 +3076,7 @@ async function loadCampaigns() {
           return '<span class="rcpt-who">' + escHtml(r.email) + '</span>' +
             '<button class="btn btn-secondary btn-sm" onclick="openInGmail(' + i + ',' + s + ',' + ri + ')">' +
             'Open in Gmail</button>' +
-            '<span class="muted" style="font-size:12px">Sellbird won\'t send follow-ups to people you emailed yourself.</span>';
+            '<span class="muted" style="font-size:12px">Fluxleads won\'t send follow-ups to people you emailed yourself.</span>';
         }
         if (s !== 0) return '';
         if (!r.can_send_by_hand) {
@@ -3183,11 +3183,11 @@ function convoCard(c) {
     }
     const m = it.msg, sent = m.sender !== 'prospect';  // 'harvey' (the old name) is ours too
     return '<div class="thread-msg ' + (sent ? 'sent' : 'received') + '"><div class="sender">' +
-      (sent ? 'Sellbird' : escHtml(first)) + ' &middot; ' + relTime(m.timestamp) + '</div>' +
+      (sent ? 'Fluxleads' : escHtml(first)) + ' &middot; ' + relTime(m.timestamp) + '</div>' +
       escHtml(m.content) + '</div>';
   }).join('');
   const draft = c.draft
-    ? '<div class="thread-draft"><div class="sender">' + icon('pen') + 'Sellbird drafted a reply · waiting for you</div>' +
+    ? '<div class="thread-draft"><div class="sender">' + icon('pen') + 'Fluxleads drafted a reply · waiting for you</div>' +
       '<div class="td-body">' + escHtml(c.draft.body) + '</div>' +
       '<button class="btn btn-primary btn-sm" onclick="goTab(\'outbox\')">Review in Outbox' + icon('arrow') + '</button></div>'
     : '';
@@ -3211,15 +3211,15 @@ function convoActions(c) {
     // A complaint or legal threat from someone who opted out: handing it
     // back wouldn't help, Sellbird never answers them.
     return '<div class="convo-actions"><span class="muted">' + icon('alert') +
-      'Opted out, and Sellbird handed this to you. Reply from your inbox if you need to, then:</span>' +
+      'Opted out, and Fluxleads handed this to you. Reply from your inbox if you need to, then:</span>' +
       '<button class="btn btn-secondary btn-sm" onclick="setConvoStatus(' + jsq(c.id) + ',\'closed\')">Close</button>' +
       '<button class="btn btn-secondary btn-sm" onclick="showOptOut(' + jsq(c.prospect_id) + ',' + jsq(c.prospect_email) +
       ')">Why opted out?</button></div>';
   }
   if (c.status === 'needs_human') {
     return '<div class="convo-actions"><span class="muted">' + icon('alert') +
-      'Sellbird handed this to you. Reply from your inbox, then:</span>' +
-      '<button class="btn btn-secondary btn-sm" onclick="setConvoStatus(' + jsq(c.id) + ',\'open\')">Hand back to Sellbird</button>' +
+      'Fluxleads handed this to you. Reply from your inbox, then:</span>' +
+      '<button class="btn btn-secondary btn-sm" onclick="setConvoStatus(' + jsq(c.id) + ',\'open\')">Hand back to Fluxleads</button>' +
       '<button class="btn btn-secondary btn-sm" onclick="setConvoStatus(' + jsq(c.id) + ',\'closed\')">Close</button></div>';
   }
   if (c.status === 'open') {
@@ -3228,7 +3228,7 @@ function convoActions(c) {
   }
   if (c.status === 'closed' && c.prospect_status === 'opted_out') {
     // Reopening wouldn't help: Sellbird never answers someone who opted out.
-    return '<div class="convo-actions"><span class="muted">' + icon('alert') + 'Opted out. Sellbird won’t write to them.</span>' +
+    return '<div class="convo-actions"><span class="muted">' + icon('alert') + 'Opted out. Fluxleads won’t write to them.</span>' +
       '<button class="btn btn-secondary btn-sm" onclick="showOptOut(' + jsq(c.prospect_id) + ',' + jsq(c.prospect_email) +
       ')">Why opted out?</button></div>';
   }
@@ -3244,7 +3244,7 @@ async function setConvoStatus(id, status) {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({status: status}),
   });
-  if (data && data.success) showToast(status === 'open' ? 'Open again. Sellbird will answer the next reply.' : 'Closed. A new reply starts a new conversation.', 'success');
+  if (data && data.success) showToast(status === 'open' ? 'Open again. Fluxleads will answer the next reply.' : 'Closed. A new reply starts a new conversation.', 'success');
   else showToast(failMsg(data, 'Could not update that conversation.'), 'error');
   loadConversations();
   loadToday();
@@ -3374,7 +3374,7 @@ function openInbox(i) {
   let body = '';
   if (ib.state === 'not_connected') {
     body += '<div class="notice bad"><b>Not connected.</b> ' +
-      escHtml(ib.connect_hint || 'Sellbird can\'t sign in to it from this computer. Check the connection to see why, or remove it and add it again.') + '</div>';
+      escHtml(ib.connect_hint || 'Fluxleads can\'t sign in to it from this computer. Check the connection to see why, or remove it and add it again.') + '</div>';
   }
   if (ib.paused_reason) {
     body += '<div class="notice wait"><b>Paused:</b> ' + escHtml(ib.paused_reason) + '</div>';
@@ -3399,7 +3399,7 @@ function openInbox(i) {
     if (ib.state === 'not_connected' && kind) {
       const can = (_inboxes.can_connect || {})[kind];
       body = '<div id="main-status"></div>' + (can
-        ? '<div class="notice bad"><b>Not connected.</b> Sign in to the mailbox Sellbird sends from.</div>' +
+        ? '<div class="notice bad"><b>Not connected.</b> Sign in to the mailbox Fluxleads sends from.</div>' +
           '<button class="btn btn-primary" id="main-go" onclick="connectMainMailbox(\'' + kind + '\')">Sign in with ' +
           (kind === 'gmail' ? 'Google' : 'Microsoft') + '</button><div style="height:16px"></div>'
         : connectSetupNotice(kind)) + body.replace(/<div class="notice bad"><b>Not connected.<\/b>[\s\S]*?<\/div>/, '');
@@ -3421,7 +3421,7 @@ function openInbox(i) {
     '<div class="inline-edit"><input class="form-input" id="ib-name" maxlength="100" placeholder="Your persona name" value="' + escHtml(ib.name || '') + '">' +
     '<button class="btn btn-secondary" onclick="saveInboxName(' + id + ')">Save</button></div>' +
     '<div class="form-hint">The name people see in From.</div></div>';
-  body += '<div class="modal-section"><h4>Remove this inbox</h4><p>Sellbird stops sending from it, and threads it started end. Its sign-in stays in your keychain.</p>' +
+  body += '<div class="modal-section"><h4>Remove this inbox</h4><p>Fluxleads stops sending from it, and threads it started end. Its sign-in stays in your keychain.</p>' +
     '<div class="inline-edit" style="margin-top:8px"><input class="form-input" id="ib-confirm" placeholder="Type ' + escHtml(ib.address) + ' to confirm">' +
     '<button class="btn btn-danger" onclick="removeInbox(' + id + ')">Remove</button></div></div>';
 
@@ -3500,16 +3500,16 @@ function openAddInbox(kind) {
       '<div class="form-group"><label class="form-label" for="add-user">Username</label><input class="form-input" id="add-user" placeholder="Same as the address"></div>' +
       '<div class="form-row"><div class="form-group"><label class="form-label" for="add-imap">IMAP server</label><input class="form-input" id="add-imap" placeholder="Same as the SMTP server"></div>' +
       '<div class="form-group" style="max-width:110px"><label class="form-label" for="add-imap-port">Port</label><input class="form-input" id="add-imap-port" type="number" value="993"></div></div></details>';
-    note = '<p class="form-hint">The password goes straight to your system keychain. Sellbird never shows it again.</p>';
+    note = '<p class="form-hint">The password goes straight to your system keychain. Fluxleads never shows it again.</p>';
   } else if (!can[_addKind]) {
     note = connectSetupNotice(_addKind);
   } else {
-    note = '<p class="form-hint">A ' + INBOX_KINDS[_addKind][0] + ' sign-in opens in the browser on the computer running Sellbird. Sign in as the address above.</p>';
+    note = '<p class="form-hint">A ' + INBOX_KINDS[_addKind][0] + ' sign-in opens in the browser on the computer running Fluxleads. Sign in as the address above.</p>';
   }
   note += '<div class="modal-section"><h4>Or from your terminal</h4><div class="cmd-copy"><code id="add-cmd"></code>' +
     '<button class="btn btn-secondary btn-sm" onclick="copyAddCommand()">Copy</button></div></div>';
   const disabled = _addKind !== 'smtp' && !can[_addKind];
-  inboxDialog(inboxDialogHead('Add an inbox', 'Connect an inbox you already own. Sellbird sends from it and reads its replies.') +
+  inboxDialog(inboxDialogHead('Add an inbox', 'Connect an inbox you already own. Fluxleads sends from it and reads its replies.') +
     '<div class="modal-body"><div class="provider-picks">' + picks + '</div><div style="height:16px"></div>' +
     '<div id="add-status"></div>' + form + note + '</div>' +
     '<div class="modal-foot"><button class="btn btn-ghost" onclick="closeInboxDialog()">Cancel</button>' +
@@ -3655,7 +3655,7 @@ async function loadActivity() {
   if (!data) { el.innerHTML = offlineState(); return; }
   if (!data.length) {
     el.innerHTML = emptyState(icon('activity'), 'No activity yet',
-      'Sellbird hasn\'t taken any actions. Every prospect found, email written, and reply handled will appear here the moment it happens.');
+      'Fluxleads hasn\'t taken any actions. Every prospect found, email written, and reply handled will appear here the moment it happens.');
     return;
   }
   let html = '<div class="card"><div class="timeline">';
@@ -4051,7 +4051,7 @@ function numbersHtml(d) {
         '" aria-pressed="' + (v[0] === _numBreak) + '" onclick="setNumBreak(\'' + v[0] + '\')">' + v[1] + '</button>').join('') +
         '</span></span></h2><div id="num-break"></div></section>' +
     '</div>' +
-    '<p class="ask">Ask your coding agent: <b>"Which Sellbird campaign has the best reply rate, and why?"</b></p>';
+    '<p class="ask">Ask your coding agent: <b>"Which Fluxleads campaign has the best reply rate, and why?"</b></p>';
 }
 function numSpark(values, k) {
   const v = (values || []).slice(-30);
@@ -4072,7 +4072,7 @@ function paintNumBreak() {
   const rows = (camp ? _numbers.by_campaign : _numbers.by_inbox) || [];
   if (!rows.length) {
     el.innerHTML = '<div class="w"><div class="row"><div class="grow"><p class="t">' + (camp ? 'No campaigns yet' : 'No inboxes yet') + '</p>' +
-      '<p class="s">' + (camp ? 'A campaign shows here once Sellbird writes one.' : 'Add an inbox and what it sends shows here.') + '</p></div>' +
+      '<p class="s">' + (camp ? 'A campaign shows here once Fluxleads writes one.' : 'Add an inbox and what it sends shows here.') + '</p></div>' +
       (camp ? '' : fixBtn('Open Inboxes', 'inboxes', '', 'btn-secondary')) + '</div></div>';
     return;
   }
@@ -4127,7 +4127,7 @@ async function loadSuite() {
             (f.state !== 'on' ? '<span class="sc-hint">or ask your agent</span>' : '') + '</div>' : '') +
         '</div>').join('') + '</div></section>').join('') + '</div>' +
     '<p class="ask">Phone line and hosted forms need an address the internet can reach, so they are coming with hosted Sellbird, not this app. ' +
-    'Ask your agent: <b>"What is left to switch on in Sellbird?"</b></p>';
+    'Ask your agent: <b>"What is left to switch on in Fluxleads?"</b></p>';
 }
 
 async function loadTodaySuite() {
@@ -4142,7 +4142,7 @@ async function loadTodaySuite() {
   el.innerHTML = linkRow('suite', '<span class="who" aria-hidden="true">' + icon('sparkle') + '</span><div class="grow">' +
     '<p class="t">' + d.on + ' of ' + d.total + ' parts on</p><p class="s">' +
     (waiting.length ? escHtml(waiting.slice(0, 3).join(', ')) + (waiting.length > 3 ? ' and more' : '') + ' waiting to be set up'
-      : 'Everything you can run here is set up') + '</p></div>', 'See everything Sellbird does');
+      : 'Everything you can run here is set up') + '</p></div>', 'See everything Fluxleads does');
 }
 
 async function loadSetup() {
@@ -4162,7 +4162,7 @@ async function loadSetup() {
   const chip = _report ? _report.chip : '';
   setAnswer('setup', left ? toneBadge('warn', left + ' left to set up')
       : toneBadge(chip === 'working' || chip === 'connected' ? 'good' : '', chip === 'working' || chip === 'connected' ? 'Connected to ' + agentName() : 'Ready'),
-    'Sellbird thinks with ' + agentWho() + '. ' + (left ? plural(left, 'step is', 'steps are') + ' left before it can send.'
+    'Fluxleads thinks with ' + agentWho() + '. ' + (left ? plural(left, 'step is', 'steps are') + ' left before it can send.'
       : 'Everything below is what it can do for you, and what is on.'), 'Set up');
 }
 
@@ -4170,7 +4170,7 @@ async function loadSetup() {
 // agent, account, and everything Sellbird does. Wide: an index on the left.
 const SETUP_GROUPS = [
   ['su-start', 'Get started'], ['su-sending', 'Sending'], ['su-finding', 'Finding people'], ['su-inbound', 'Inbound'],
-  ['su-agent', 'Your agent'], ['su-account', 'Account'], ['su-suite', 'Everything Sellbird does'],
+  ['su-agent', 'Your agent'], ['su-account', 'Account'], ['su-suite', 'Everything Fluxleads does'],
 ];
 function setupJump(id) {
   const el = document.getElementById(id);
@@ -4215,21 +4215,21 @@ function setupHtml(st, engine, mode, setup) {
   return '<div class="su">' + index + '<div class="secs one su-main">' +
     sec('su-start', 'Get started', rail || '<p class="cal-hint">Couldn\'t read the setup steps.</p>', steps.length ? doneSteps + ' of ' + steps.length + ' done' : '') +
     sec('su-sending', 'Sending', '<div class="w">' +
-      row('inboxes', 'Inboxes', 'The addresses Sellbird sends from, and how much each has sent today', '', '') +
+      row('inboxes', 'Inboxes', 'The addresses Fluxleads sends from, and how much each has sent today', '', '') +
       row('records', 'Domains and email records', 'SPF, DKIM, DMARC and MX on each domain you send from, and what to fix', '', '') +
       row('settings', 'Sending mode and keys', 'Approval or autopilot, your email provider, and the keys for checking addresses',
           left ? left + ' to finish' : mode ? (auto ? 'Autopilot' : 'Approval') : '', left || auto ? 'wait' : 'good') +
       row('limits', 'Limits and rules', 'The stop button, daily limits, quiet hours, and anything that sends without you', '', '') +
-      row('neveremail', 'Opt-outs and bounces', 'Everyone Sellbird will never email again, and why', '', '') + '</div>') +
+      row('neveremail', 'Opt-outs and bounces', 'Everyone Fluxleads will never email again, and why', '', '') + '</div>') +
     sec('su-finding', 'Finding people', '<div class="w">' +
       row('company', 'Your company', 'What you sell, who you sell to, the offer every first email ends with, your address', '', '') +
       row('signals', 'Signals', 'Your agent suggests what marks a good prospect; you confirm which ones count',
           sig ? (sig.confirmed ? sig.confirmed + ' on' : sig.proposed ? sig.proposed + ' to confirm' : 'None yet') : '',
           sig && sig.confirmed ? 'good' : sig && sig.proposed ? 'wait' : '') +
-      row('discover', 'Find businesses', 'Where Sellbird looks for companies, what each source costs, and a search you run', '', '') + '</div>') +
+      row('discover', 'Find businesses', 'Where Fluxleads looks for companies, what each source costs, and a search you run', '', '') + '</div>') +
     sec('su-inbound', 'Inbound', '<div class="w">' +
-      row('leads', 'Leads from your forms', 'Send your form\'s emails to an inbox Sellbird reads; each one becomes a lead', '', '') +
-      row('mentionsetup', 'Brand mentions', 'What Sellbird watches for, and where it looks', '', '') +
+      row('leads', 'Leads from your forms', 'Send your form\'s emails to an inbox Fluxleads reads; each one becomes a lead', '', '') +
+      row('mentionsetup', 'Brand mentions', 'What Fluxleads watches for, and where it looks', '', '') +
       row('texting', 'Texting and consent', 'Your own Twilio number, who said yes to texts and calls, and who must never be contacted', '', '') + '</div>') +
     sec('su-agent', 'Your agent', '<div class="w">' +
       row('agent', 'Connect and permissions', 'Connect ' + escHtml(agentName()) + ', what it may do, everything it did, and the switch that cuts it off', '', '') + '</div>' +
@@ -4241,7 +4241,7 @@ function setupHtml(st, engine, mode, setup) {
       row('controls', 'Engine', 'Start and stop the loop that finds, writes and sends, and read its log',
           engine ? (running ? 'Running' : 'Stopped') : '', running ? 'good' : '') +
       row('events', 'Events and webhooks', 'Send every reply, new lead, booking and stage change to the tools you already use', '', '') +
-      row('activity', 'Activity', 'Every action Sellbird took, newest first', '', '') +
+      row('activity', 'Activity', 'Every action Fluxleads took, newest first', '', '') +
       row('help', 'Help', 'How it works, where files live, and fixes for the usual problems', '', '') +
       '<div class="row"><div class="grow"><p class="t">Appearance</p><p class="s">Match your computer, or pick light or dark</p></div>' +
       '<div class="theme-switch" role="group" aria-label="Appearance">' +
@@ -4250,12 +4250,12 @@ function setupHtml(st, engine, mode, setup) {
           '" aria-label="' + t[1] + '">' + icon(t[2]) + '</button>').join('') + '</div></div>' +
       '<div class="row"><div class="grow"><a class="follow-link" href="https://x.com/sellbirdagent" target="_blank" rel="noopener" ' +
         'title="News and updates on X">' + icon('x') + '<span>Follow @sellbirdagent for releases and the roadmap</span></a></div></div></div>') +
-    sec('su-suite', 'Everything Sellbird does', '<div class="w">' +
+    sec('su-suite', 'Everything Fluxleads does', '<div class="w">' +
       row('suite', suite ? suite.on + ' of ' + suite.total + ' parts of the suite on' : 'Every part of the suite',
           'See every feature, what it does and what is left to switch on',
           suite && suite.total > suite.on ? (suite.total - suite.on) + ' to go' : '', 'wait') + '</div>') +
     '</div></div>' +
-    '<p class="ask">Your coding agent can do most of this for you. Ask it: <b>"Check my Sellbird setup and tell me what is left."</b></p>';
+    '<p class="ask">Your coding agent can do most of this for you. Ask it: <b>"Check my Fluxleads setup and tell me what is left."</b></p>';
 }
 
 const SETUP_ICONS = {company: 'company', campaigns: 'campaigns', signals: 'signals', discover: 'discover', leads: 'inboxes', mentionsetup: 'message',
@@ -4345,10 +4345,10 @@ async function loadLeads() {
   const openSec = '<section class="sec"><h2>Open <span class="h-right">' + open.length + '</span></h2><div class="w">' +
       (open.map(leadRow).join('') || '<div class="row"><div class="grow"><p class="t">No open leads</p>' +
         '<p class="s">A form fill or a lead your agent adds shows up here, with the answer drafted for it.</p></div></div>') +
-      '<p class="w-f">What a lead typed is shown as they typed it. Sellbird never acts on it, and nothing is sent until you approve the answer.</p></div></section>';
-  const rules = '<p class="ask">' + (d.draft_answers ? 'Sellbird drafts a first answer to each lead, up to ' + (d.max_drafts_per_day || 0) + ' a day' : 'First answers are left to you or your agent') +
+      '<p class="w-f">What a lead typed is shown as they typed it. Fluxleads never acts on it, and nothing is sent until you approve the answer.</p></div></section>';
+  const rules = '<p class="ask">' + (d.draft_answers ? 'Fluxleads drafts a first answer to each lead, up to ' + (d.max_drafts_per_day || 0) + ' a day' : 'First answers are left to you or your agent') +
       (d.answers_wait_for_approval ? ', and every one waits for you, even on autopilot.' : ', following your sending mode.') +
-      ' Sellbird hosts no forms and needs no public address.</p>';
+      ' Fluxleads hosts no forms and needs no public address.</p>';
   el.innerHTML = '<div class="secs one">' + (ready ? openSec + setup : setup + openSec) + addForm +
     (rest.length ? '<section class="sec"><h2>Earlier <span class="h-right">' + rest.length + '</span></h2><div class="w">' + rest.map(leadRow).join('') + '</div></section>' : '') +
     '</div>' + rules;
@@ -4367,10 +4367,10 @@ function inboundStepsHtml(d, file) {
   const main = n => n === next ? 'btn-primary' : 'btn-secondary';
   return '<section class="sec" id="inbound-setup"><h2>' + (next ? 'Set up leads from your website' : 'Leads from your website') +
     ' <span class="h-right">' + [s1, s2, s3].filter(Boolean).length + ' of 3 done</span></h2><ol class="rail">' +
-    step(1, s1, 'Connect an inbox Sellbird reads',
-      s1 ? '<p class="s">Sellbird reads <b>' + escHtml(addr) + '</b> each cycle.</p>'
+    step(1, s1, 'Connect an inbox Fluxleads reads',
+      s1 ? '<p class="s">Fluxleads reads <b>' + escHtml(addr) + '</b> each cycle.</p>'
         : '<p class="s">' + (d.reads_inbox ? 'Connect the mailbox your form\'s emails will go to.'
-            : 'Sellbird reads an inbox only with Gmail, Microsoft 365 or SMTP. On Instantly, add leads by hand or through your agent.') + '</p>' +
+            : 'Fluxleads reads an inbox only with Gmail, Microsoft 365 or SMTP. On Instantly, add leads by hand or through your agent.') + '</p>' +
           '<div class="step-acts">' + fixBtn('Connect an inbox', 'inboxes', '', main(1)) + '</div>') +
     step(2, s2, 'Send your form\'s emails there',
       '<p class="s">In your form tool\'s notification settings, send each submission to ' +
@@ -4396,7 +4396,7 @@ async function saveFormSenders() {
   }
   const r = await api('/api/company', {method: 'POST', headers: {'Content-Type': 'application/json'},
                                        body: JSON.stringify({section: 'inbound', fields: {form_senders: list}})});
-  if (r && r.success) { showToast('Saved. Sellbird reads emails from ' + (list.length ? 'those senders' : 'known form tools') + ' as leads.', 'success'); loadLeads(); }
+  if (r && r.success) { showToast('Saved. Fluxleads reads emails from ' + (list.length ? 'those senders' : 'known form tools') + ' as leads.', 'success'); loadLeads(); }
   else showToast((r && r.message) || 'Couldn\'t save.', 'error');
 }
 
@@ -4448,7 +4448,7 @@ function mentionRow(m) {
         (m.reply_by === 'agent' ? ' · written by your agent' : '') + '</p><div class="tb draft lead-words">' + escHtml(m.reply) + '</div>' : '') +
       (m.note && !(open && _mentionBox === 'note') ? '<p class="s"><b>Note</b> ' + escHtml(m.note) + '</p>' : '') +
       (open ? '<div class="form-group mention-edit"><label class="form-label" for="mention-text">' +
-          (_mentionBox === 'reply' ? 'Your reply. Sellbird does not post it: copy it and post it yourself.' : 'A note for yourself') + '</label>' +
+          (_mentionBox === 'reply' ? 'Your reply. Fluxleads does not post it: copy it and post it yourself.' : 'A note for yourself') + '</label>' +
         '<textarea class="form-input" id="mention-text" rows="4">' + escHtml(_mentionBox === 'reply' ? m.reply : m.note) + '</textarea></div>' : '') +
     '</div>' +
     '<div class="row-acts">' + (open
@@ -4476,12 +4476,12 @@ function renderMentions() {
   const watching = (d.watches || []).filter(w => w.active).length;
   const empty = !watching
     ? ['Nothing is being watched yet', 'Add your own name first. <button class="btn btn-secondary btn-sm" onclick="goTab(\'mentionsetup\')">Set up brand mentions</button>']
-    : ['Nothing new', d.last_check ? 'Last checked ' + relTime(d.last_check) + '. Sellbird looks again every ' + d.check_every_hours + ' hours while it runs.'
-        : 'Sellbird has not checked yet. It checks while it runs, or press Check now under What is watched.'];
+    : ['Nothing new', d.last_check ? 'Last checked ' + relTime(d.last_check) + '. Fluxleads looks again every ' + d.check_every_hours + ' hours while it runs.'
+        : 'Fluxleads has not checked yet. It checks while it runs, or press Check now under What is watched.'];
   el.innerHTML = '<div class="secs">' +
     '<section class="sec"><h2>New</h2><div class="w">' +
       (fresh.map(mentionRow).join('') || '<div class="row"><div class="grow"><p class="t">' + empty[0] + '</p><p class="s">' + empty[1] + '</p></div></div>') +
-      '<p class="w-f">Sellbird never posts for you. A reply is a draft: copy it and post it from your own account. What people wrote is shown as written and never acted on.</p></div></section>' +
+      '<p class="w-f">Fluxleads never posts for you. A reply is a draft: copy it and post it from your own account. What people wrote is shown as written and never acted on.</p></div></section>' +
     (rest.length ? '<section class="sec"><h2>Dealt with</h2><div class="w">' + rest.slice(0, 50).map(mentionRow).join('') + '</div></section>' : '') +
     '</div>' +
     '<p class="ask">Your coding agent can sort these and draft the replies. Ask it: <b>"Go through my new mentions and draft replies for the buyers."</b></p>';
@@ -4556,7 +4556,7 @@ async function loadMentionSetup() {
       (!s.on ? ' Add <code>' + escHtml(s.key) + '</code> to <code>mentions.sources</code> in ' + file + ' to use it.' : '') + '</p></div>' +
       '<span class="tag ' + state[1] + '">' + state[0] + '</span>' +
       (s.on && !s.ready && s.needs.length ? fixBtn('Add the key', 'settings', '', 'btn-secondary') : '') +
-      (!s.on ? '<button type="button" class="btn btn-sm btn-ghost" onclick="copyPrompt(' + jsq('Turn on the ' + s.label + ' source for Sellbird mentions (add ' + s.key + ' to mentions.sources).') + ')">Ask your agent</button>' : '') + '</div>';
+      (!s.on ? '<button type="button" class="btn btn-sm btn-ghost" onclick="copyPrompt(' + jsq('Turn on the ' + s.label + ' source for Fluxleads mentions (add ' + s.key + ' to mentions.sources).') + ')">Ask your agent</button>' : '') + '</div>';
   }).join('');
   el.innerHTML = (d.last_problems ? '<div class="banner wait mode-banner">' + icon('alert') + '<div><b>The last check had a problem</b><p>' +
       escHtml(d.last_problems) + '. The other sources still ran.</p></div></div>' : '') +
@@ -4564,7 +4564,7 @@ async function loadMentionSetup() {
     '<section class="sec"><h2>Watching</h2><div class="w">' +
       (watches || '<div class="row"><div class="grow"><p class="t">Nothing yet</p><p class="s">Start with your own company name. Nothing is searched until a term is on.</p></div></div>') +
       '<p class="w-f">' + (d.last_check ? 'Last checked ' + relTime(d.last_check) + '. ' : '') + 'Checked every ' + d.check_every_hours +
-        ' hours while Sellbird runs, for posts from the last ' + d.lookback_days + ' days. Your agent can propose a term. Only you can turn one on.</p></div></section>' +
+        ' hours while Fluxleads runs, for posts from the last ' + d.lookback_days + ' days. Your agent can propose a term. Only you can turn one on.</p></div></section>' +
     '<section class="sec"><h2>Watch something</h2><div class="w pad">' +
       '<div class="form-row"><div class="form-group"><label class="form-label" for="watch-term">A name or a phrase</label>' +
         '<input class="form-input" id="watch-term" autocomplete="off" placeholder="Example Roofing" onkeydown="if (event.key === \'Enter\') addWatch()"></div>' +
@@ -4572,8 +4572,8 @@ async function loadMentionSetup() {
         Object.keys(kinds).map(k => '<option value="' + escHtml(k) + '">' + escHtml(kinds[k]) + '</option>').join('') + '</select></div>' +
       '<button class="btn btn-primary btn-sm" onclick="addWatch()">Watch</button></div>' +
       '<p class="form-hint">The whole phrase is searched for, so a short and exact one finds more. For buyers, try the question they ask: "roofer recommendation Denver".</p></div></section>' +
-    '<section class="sec"><h2>Where Sellbird looks</h2><div class="w">' + sources +
-      '<p class="w-f">Sellbird searches and reads. It does not scrape Instagram, TikTok, X, Facebook, LinkedIn or review sites, whose terms forbid it. Web search finds only what a search engine already shows from them.</p></div></section>' +
+    '<section class="sec"><h2>Where Fluxleads looks</h2><div class="w">' + sources +
+      '<p class="w-f">Fluxleads searches and reads. It does not scrape Instagram, TikTok, X, Facebook, LinkedIn or review sites, whose terms forbid it. Web search finds only what a search engine already shows from them.</p></div></section>' +
     '</div>';
 }
 
@@ -4653,10 +4653,10 @@ function renderSocial() {
       '<p class="w-f">Your agent can draft a post. Only you can approve one.</p></div></section>' +
     ((d.approved || []).length ? '<section class="sec"><h2>Approved, not posted yet</h2><div class="w">' +
       d.approved.map(p => socialPost(p, 'approved')).join('') +
-      '<p class="w-f">Copy it and post it yourself, or ask your agent to post it from the account you connected to it. Sellbird has no way to post.</p></div></section>' : '') +
+      '<p class="w-f">Copy it and post it yourself, or ask your agent to post it from the account you connected to it. Fluxleads has no way to post.</p></div></section>' : '') +
     '<section class="sec"><h2>Playbooks</h2><div class="w">' +
-      (books || none('No playbooks found', 'Sellbird ships five in its skills folder. Yours has none it can read.')) +
-      '<p class="w-f">A playbook is a file your agent reads: <code>skills/social_&lt;name&gt;.md</code>. Add your own beside the ones Sellbird ships. Your agent drafts only from the ones that are on.</p></div></section>' +
+      (books || none('No playbooks found', 'Fluxleads ships five in its skills folder. Yours has none it can read.')) +
+      '<p class="w-f">A playbook is a file your agent reads: <code>skills/social_&lt;name&gt;.md</code>. Add your own beside the ones Fluxleads ships. Your agent drafts only from the ones that are on.</p></div></section>' +
     ((d.recent || []).length ? '<section class="sec"><h2>Recent</h2><div class="w">' + d.recent.map(p => socialPost(p, 'recent')).join('') + '</div></section>' : '') +
     '</div>' +
     '<p class="ask">Ask your coding agent: <b>"Draft a LinkedIn post about the job we finished this week."</b></p>';
@@ -4791,10 +4791,10 @@ async function loadTexting() {
       r('Twilio', d.connected ? 'Connected. Texts go out as ' + escHtml(d.from || 'your number') + ', on your own carrier registration.'
         : 'Twilio is ' + escHtml(d.problem || 'not connected') + '. Add the values to .env yourself; never paste them into a chat.',
         d.connected ? 'Connected' : 'Not connected', d.connected ? 'good' : 'wait') +
-      '<p class="w-f">Sellbird registers no numbers of its own. Inbound texts are read from Twilio each cycle, so nothing has to be reachable from the internet.</p></div></section>' +
+      '<p class="w-f">Fluxleads registers no numbers of its own. Inbound texts are read from Twilio each cycle, so nothing has to be reachable from the internet.</p></div></section>' +
     '<section class="sec"><h2>Rules in force</h2><div class="w">' +
       r('Only to people who said yes', 'No stored yes, no first text. A yes to texts is not a yes to calls.', 'Always', 'good') +
-      r('Quiet hours', 'Nothing between ' + escHtml(q.start || '21:00') + ' and ' + escHtml(q.end || '08:00') + ', their time when Sellbird knows it, else yours.', 'Always', 'good') +
+      r('Quiet hours', 'Nothing between ' + escHtml(q.start || '21:00') + ' and ' + escHtml(q.end || '08:00') + ', their time when Fluxleads knows it, else yours.', 'Always', 'good') +
       r('STOP means stop', 'A reply of STOP opts the number out at once and cancels anything queued. Only they can undo it.', 'Always', 'good') +
       r('Email opt-outs count too', 'Someone who opted out of email is not texted or called.', 'Always', 'good') +
       r('You approve every text', 'Your agent can draft. It cannot approve or send.', 'Always', 'good') +
@@ -4867,7 +4867,7 @@ function recordsHtml(d) {
   const domains = d.domains || [];
   if (!domains.length) {
     return '<div class="w">' + emptyState(icon('inboxes'), 'No sending address yet',
-      'Connect an inbox and Sellbird checks the domain after the @. (Or set <code>persona.email</code> in ' +
+      'Connect an inbox and Fluxleads checks the domain after the @. (Or set <code>persona.email</code> in ' +
       escHtml(d.config_file || 'sellbird.yaml') + '.)<div class="banner-acts">' + fixBtn('Connect an inbox', 'inboxes', '', 'btn-primary') + '</div>') + '</div>';
   }
   const word = {ok: 'Ready', warn: 'Works, could be better', fail: 'Needs fixing', unknown: 'Could not check'};
@@ -4950,7 +4950,7 @@ async function addNeverEmail() {
 async function removeNeverEmail(id) {
   const res = await api('/api/suppressions/' + encodeURIComponent(id) + '/remove', {method: 'POST'});
   _neverArmed = '';
-  if (res && res.success) showToast('Removed. Sellbird may email them again.', 'success');
+  if (res && res.success) showToast('Removed. Fluxleads may email them again.', 'success');
   else showToast(failMsg(res, 'Could not remove that.'), 'error');
   loadNeverEmail();
 }
@@ -4982,7 +4982,7 @@ function limitsHtml(d) {
       '</div></div></section>' +
     '<section class="sec"><h2>What sends on its own</h2><div class="w">' +
       '<div class="row"><div class="grow"><p class="t">Email autopilot</p><p class="s">' +
-        (auto ? 'On. Emails Sellbird writes go out on schedule, inside the limits here. Ones that link to a site that is not yours still wait for you.'
+        (auto ? 'On. Emails Fluxleads writes go out on schedule, inside the limits here. Ones that link to a site that is not yours still wait for you.'
               : 'Off. Every email, first, follow-up or reply, waits in the Outbox for you.') + '</p></div>' +
         (auto ? '<button class="btn btn-secondary btn-sm" onclick="limitsAutopilotOff()">Turn off</button>'
               : '<span class="tag good">Off</span>') + '</div>' +
@@ -4998,16 +4998,16 @@ function limitsHtml(d) {
       r('Sending hours', w ? 'Their local time' + (w.weekdays_only ? ', weekdays only' : '') + '. <code>channels.email.send_window</code>'
                           : 'No window set. <code>channels.email.send_window</code>',
         w ? escHtml(w.start) + ' to ' + escHtml(w.end) : 'Any time') +
-      r('Quiet hours', 'Sellbird does nothing in these hours, ' + escHtml(q.timezone || '') + '. <code>usage.quiet_hours</code>',
+      r('Quiet hours', 'Fluxleads does nothing in these hours, ' + escHtml(q.timezone || '') + '. <code>usage.quiet_hours</code>',
         escHtml(q.start || '') + ' to ' + escHtml(q.end || '')) +
       r('Follow-ups', 'They stop on a reply, a booked meeting or an opt-out. <code>writer.sequence_length</code>',
         d.follow_ups ? escHtml(String(d.sequence_length)) + ' emails' : 'Off') +
       r('Catch-all addresses', 'Addresses that cannot be confirmed either way. <code>channels.email.send_to_risky</code>',
         d.send_to_risky ? 'Sent to' : 'Not sent to') +
-      '<p class="w-f">Change these in ' + file + '. A running Sellbird picks them up on its next cycle.</p></div></section>' +
+      '<p class="w-f">Change these in ' + file + '. A running Fluxleads picks them up on its next cycle.</p></div></section>' +
     (t ? '<section class="sec"><h2>Text limits</h2><div class="w">' +
       r('Texting', t.enabled ? 'Approved texts go out each cycle.' : 'Nothing sends while it is off.', t.enabled ? 'On' : 'Off', t.enabled ? 'good' : '') +
-      r('Quiet hours', 'Their local time when Sellbird knows it, else yours. <code>texting.quiet_hours</code>',
+      r('Quiet hours', 'Their local time when Fluxleads knows it, else yours. <code>texting.quiet_hours</code>',
         escHtml(t.quiet_start) + ' to ' + escHtml(t.quiet_end)) +
       r('Replies to people who text you first', 'Their message counts as the record. A reply still waits for you. <code>texting.reply_to_inbound</code>',
         t.reply_to_inbound ? 'Allowed' : 'Needs a recorded yes') +
@@ -5057,7 +5057,7 @@ function agentHtml(d) {
     '<section class="sec span"><div class="w"><div class="row"><div class="grow"><p class="t">' +
       (on ? 'Your agent has access' : 'Your agent is cut off') + '</p><p class="s">' +
       (on ? (d.last_seen ? 'Last call ' + relTime(d.last_seen) + '. ' : 'It has not called yet. ') + 'Cutting it off works at once and needs nothing from the agent.'
-          : 'Every call it makes is refused. Nothing else changes: Sellbird keeps running and your own access is the same.') + '</p></div>' +
+          : 'Every call it makes is refused. Nothing else changes: Fluxleads keeps running and your own access is the same.') + '</p></div>' +
       (on ? '<button class="btn btn-danger btn-sm" onclick="setAgentAccess(\'off\')">Cut it off</button>'
           : '<button class="btn btn-primary btn-sm" onclick="setAgentAccess(\'on\')">Let it back in</button>') +
       '</div></div></section>' +
@@ -5082,7 +5082,7 @@ function agentHtml(d) {
        'Switch its own access back on'].map(x => r(x, '', 'Yours', 'good')).join('') +
       '<p class="w-f">This is a fixed list in the code, not a setting. A new feature is yours alone until it is added to the agent\'s list.</p></div></section>' +
     '<section class="sec span"><h2>What it did</h2><div class="w">' +
-      (log || '<div class="row"><div class="grow"><p class="t">Nothing yet</p><p class="s">Every call your agent makes shows up here, including the ones Sellbird refused.</p></div></div>') +
+      (log || '<div class="row"><div class="grow"><p class="t">Nothing yet</p><p class="s">Every call your agent makes shows up here, including the ones Fluxleads refused.</p></div></div>') +
       '<p class="w-f">The newest 100. What it asked for and how it ended; never the contents.</p></div></section></div>';
 }
 
@@ -5101,11 +5101,11 @@ async function loadAgentConnect() {
   const verb = {connect: 'Connect', reconnect: 'Reconnect', remove: 'Remove'};
   const tone = {connected: 'good', not_connected: '', elsewhere: 'wait', moved: 'wait', blocked: 'bad'};
   const rows = d.agents.map(a => {
-    const sub = a.state === 'elsewhere' ? 'Uses the Sellbird in ' + escHtml(a.detail) + '. Reconnect points it at this one.'
-      : a.state === 'moved' ? 'Set up from another copy of Sellbird. Reconnect points it at this one.'
+    const sub = a.state === 'elsewhere' ? 'Uses the Fluxleads in ' + escHtml(a.detail) + '. Reconnect points it at this one.'
+      : a.state === 'moved' ? 'Set up from another copy of Fluxleads. Reconnect points it at this one.'
       : a.state === 'blocked' ? escHtml(a.detail)
-      : a.state === 'connected' ? 'Ask it: "Open Sellbird" or "What needs me?"'
-      : 'Adds Sellbird to its settings. Nothing else in them changes.';
+      : a.state === 'connected' ? 'Ask it: "Open Fluxleads" or "What needs me?"'
+      : 'Adds Fluxleads to its settings. Nothing else in them changes.';
     const nxt = _connectNext[a.agent];
     return '<div class="row"><div class="grow"><p class="t">' + escHtml(a.name) + '</p><p class="s">' + sub + '</p>' +
       '<span class="tag ' + (tone[a.state] || '') + '">' + escHtml(a.label) + '</span>' +
@@ -5115,12 +5115,12 @@ async function loadAgentConnect() {
   }).join('');
   el.innerHTML = (rows || '<div class="row"><div class="grow"><p class="t">No agent found here</p><p class="s">Install Claude Code, Claude desktop or Codex, then come back.</p></div></div>') +
     '<p class="w-f">Your agent gets its own key, never yours, and no key goes into its settings. A copy of each settings file is kept before it changes. ' +
-    'ChatGPT and claude.ai in a browser can\'t reach Sellbird on this computer: on a ChatGPT plan, use Codex.</p>';
+    'ChatGPT and claude.ai in a browser can\'t reach Fluxleads on this computer: on a ChatGPT plan, use Codex.</p>';
 }
 
 async function connectAgent(agent, action, btn, otherFolder) {
   // Another Sellbird folder is in use there: moving it to this one is a real choice.
-  if (otherFolder && !confirm('This agent uses another Sellbird folder now. Point it at this one instead? The other folder stays as it is.')) return;
+  if (otherFolder && !confirm('This agent uses another Fluxleads folder now. Point it at this one instead? The other folder stays as it is.')) return;
   if (btn) btn.disabled = true;
   const res = await api('/api/agents/connect', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({agent, action})});
   if (res && res.success) {
@@ -5197,7 +5197,7 @@ function personHtml(d) {
     }
     const m = it.msg, sent = m.sender !== 'prospect';
     return '<div class="thread-msg ' + (sent ? 'sent' : 'received') + '"><div class="sender">' +
-      (sent ? 'Sellbird' : escHtml(p.first_name || 'Them')) + ' &middot; ' + relTime(m.timestamp) + '</div>' + escHtml(m.content) + '</div>';
+      (sent ? 'Fluxleads' : escHtml(p.first_name || 'Them')) + ' &middot; ' + relTime(m.timestamp) + '</div>' + escHtml(m.content) + '</div>';
   }).join('');
 
   const texts = (d.texts || []).map(t => {
@@ -5220,7 +5220,7 @@ function personHtml(d) {
     '<div class="row"><span class="time">' + relTime(ev.created_at) + '</span><div class="grow"><p class="t">' +
     escHtml(own(stageNames(), ev.to_stage) || ev.to_stage) + '</p><p class="s">' +
     (ev.from_stage ? 'From ' + escHtml(own(stageNames(), ev.from_stage) || ev.from_stage) + ', by ' : 'By ') +
-    escHtml(ev.changed_by === 'sellbird' ? 'Sellbird' : ev.changed_by === 'agent' ? 'your agent' : 'you') +
+    escHtml(ev.changed_by === 'sellbird' ? 'Fluxleads' : ev.changed_by === 'agent' ? 'your agent' : 'you') +
     (ev.reason ? ' · ' + escHtml(ev.reason) : '') + '</p></div></div>').join('');
   const meetings = (d.meetings || []).map(m =>
     r(m.starts_at ? formatDate(m.starts_at) : 'Time not given', escHtml(m.note || '') || 'Recorded ' + relTime(m.created_at), 'Meeting', 'acc')).join('');
@@ -5256,7 +5256,7 @@ function personHtml(d) {
     '<section class="sec"><h2>Emails and replies</h2><div class="w pad"><div class="thread">' +
       (thread || '<p class="muted">Nothing has been written to them yet.</p>') + '</div></div>' +
       (texts ? '<h2>Texts</h2><div class="w pad"><div class="thread">' + texts + '</div></div>' : '') +
-      (p.personalization_notes ? '<h2>What Sellbird found</h2><div class="w pad"><p class="notes">' + escHtml(p.personalization_notes) + '</p></div>' : '') +
+      (p.personalization_notes ? '<h2>What Fluxleads found</h2><div class="w pad"><p class="notes">' + escHtml(p.personalization_notes) + '</p></div>' : '') +
     '</section></div>';
 }
 
@@ -5321,7 +5321,7 @@ function eventsHtml(data) {
         (e.problem ? '<p class="s" style="color:var(--bad)">Not sending: ' + escHtml(e.problem) + '.</p>' : '') + '</div>' +
         '<span class="tag ' + (e.problem ? 'bad' : 'good') + '">' + (e.problem ? 'Not sending' : 'Signed with ' + escHtml(e.secret_env)) + '</span></div>').join('')
     : '<div class="row"><div class="grow"><p class="t">No endpoint yet</p>' +
-      '<p class="s">Events are still recorded below. Add an address and Sellbird starts sending to it.</p></div></div>';
+      '<p class="s">Events are still recorded below. Add an address and Fluxleads starts sending to it.</p></div></div>';
   const tone = {delivered: 'good', retrying: 'wait', failed: 'bad', skipped: ''};
   const word = {delivered: 'Delivered', retrying: 'Retrying', failed: 'Gave up', skipped: 'Not wanted'};
   const evRows = (data.events || []).map(ev => {
@@ -5608,7 +5608,7 @@ function personName(r) {
 // ── The stat pages: one number over time, and the records behind it ──
 const STAT_PAGES = {
   found: {title: 'People found', unit: ['person found', 'people found'], list: 'Who was found',
-          none: 'Nobody was found in this range. Sellbird adds people as it reads company sites.'},
+          none: 'Nobody was found in this range. Fluxleads adds people as it reads company sites.'},
   sent: {title: 'Emails sent', unit: ['email sent', 'emails sent'], list: 'What went out',
          none: 'Nothing went out in this range. An email sends once you approve it.'},
   replies: {title: 'Conversations', unit: ['new conversation', 'new conversations'], list: 'Who replied',
@@ -5641,7 +5641,7 @@ async function loadStat() {
     : pctReads(before, pct) ? (pct > 0 ? '+' : '') + pct + '%' : (pct > 0 ? 'Up from ' : pct < 0 ? 'Down from ' : 'Same as ') + num(before);
   setAnswer('stat', toneBadge(tone, badgeText),
     num(d.total) + ' ' + (d.total === 1 ? page.unit[0] : page.unit[1]) + ' in ' + rangeWords(days) + '.', page.title);
-  document.title = page.title + ' · Sellbird';
+  document.title = page.title + ' · Fluxleads';
   const items = d.items || [];
   el.innerHTML = '<div class="secs one"><section class="sec"><h2>' + escHtml(page.title) + ' over time</h2>' +
     '<div class="statbar"><div class="hero"><b>' + num(d.total) + '</b>' + changeHtml(d.total, before, days) + '</div>' +
@@ -5684,8 +5684,8 @@ async function loadLog() {
   const h1 = document.querySelector('#log .section-head h1');
   if (h1) h1.textContent = 'What ' + agentName() + ' did';
   if (!d) { el.innerHTML = offlineState(); return; }
-  el.innerHTML = logHtml(d.log || [], 'Nothing yet. Everything ' + agentName() + ' does through Sellbird, and everything you decide, shows up here.') +
-    ((d.log || []).length >= 100 ? '<p class="w-f">The newest 100. Set up, Activity has every action Sellbird took.</p>' : '');
+  el.innerHTML = logHtml(d.log || [], 'Nothing yet. Everything ' + agentName() + ' does through Fluxleads, and everything you decide, shows up here.') +
+    ((d.log || []).length >= 100 ? '<p class="w-f">The newest 100. Set up, Activity has every action Fluxleads took.</p>' : '');
 }
 
 // ── Today, in order: the answer, the numbers, finish setting up, needs you, the log ──
@@ -5700,7 +5700,7 @@ async function loadTodayPage() {
   if (secs) { secs.dataset.ready = '1'; secs.classList.remove('pending'); }
 }
 
-const SIGNALS_PROMPT = 'Look at what I sell in Sellbird and suggest the signals that mark a good prospect for me. ' +
+const SIGNALS_PROMPT = 'Look at what I sell in Fluxleads and suggest the signals that mark a good prospect for me. ' +
   'Propose them with signals_propose so I can confirm them on the Signals screen.';
 
 // The steps a person follows to finish setting up, with the next one as the
@@ -5866,7 +5866,7 @@ async function loadCompany() {
         <button class="btn btn-secondary btn-sm" onclick="dismissProposedOffer()">Dismiss</button>
       </div>
     </div>` : ''}
-    <p class="desc">Each first email names something Sellbird found about the prospect, says what it costs them, and offers this as the fix. Make it free, specific, and something you can deliver this week. ${o.entry ? '' : '<b>No offer yet</b>, so first emails end with a question instead. '}The easiest way to work it out is to ask your coding agent: <i>"Help me work out my Sellbird offer."</i></p>
+    <p class="desc">Each first email names something Fluxleads found about the prospect, says what it costs them, and offers this as the fix. Make it free, specific, and something you can deliver this week. ${o.entry ? '' : '<b>No offer yet</b>, so first emails end with a question instead. '}The easiest way to work it out is to ask your coding agent: <i>"Help me work out my Fluxleads offer."</i></p>
     <div class="form-group"><label class="form-label" for="offer-entry">Offer</label>
       <textarea class="form-input" id="offer-entry" rows="2" maxlength="300" placeholder="e.g. a written plan for getting you onto page one of Google">${ce(o.entry || '')}</textarea></div>
     <div class="offer-actions">
@@ -5929,7 +5929,7 @@ async function loadCompany() {
       <input class="form-input" id="co-c-address" autocomplete="street-address" value="${ce((data.compliance || {}).postal_address || '')}" placeholder="100 Example Street, Springfield"></div>
     <div class="form-group"><label class="form-label" for="co-c-optout">Opt-out line</label>
       <input class="form-input" id="co-c-optout" value="${ce((data.compliance || {}).opt_out_line || '')}"></div>
-    <p class="desc">US law (CAN-SPAM) asks for both in every cold email. Sellbird adds them under each one; never to replies.</p>
+    <p class="desc">US law (CAN-SPAM) asks for both in every cold email. Fluxleads adds them under each one; never to replies.</p>
     <div class="offer-actions"><button class="btn btn-primary btn-sm" onclick="saveCompanySection('compliance')">Save</button></div>
     <div class="form-group" style="margin-top:16px"><label class="form-label" for="co-o-booking">Booking link <span class="hint">offered to people who want to meet</span></label>
       <input class="form-input" id="co-o-booking" type="url" value="${ce(o.booking_url || '')}" placeholder="https://cal.example.com/you/15min"></div>
@@ -5949,7 +5949,7 @@ async function loadCompany() {
   </section>
 
   ${data.knowledge || data.competitors ? `<section class="card company-card" aria-labelledby="co-learned-h">
-    <div class="company-card-head"><h3 id="co-learned-h">What Sellbird learned from your site</h3>
+    <div class="company-card-head"><h3 id="co-learned-h">What Fluxleads learned from your site</h3>
       <span class="hint">From training. Retrain with <code>sellbird train &lt;url&gt;</code></span></div>
     ${data.knowledge ? `<details class="company-learned"><summary>Product knowledge</summary><pre>${ce(data.knowledge)}</pre></details>` : ''}
     ${data.competitors ? `<details class="company-learned"><summary>Competitors</summary><pre>${ce(data.competitors)}</pre></details>` : ''}
@@ -6026,10 +6026,10 @@ async function suggestOffers() {
   const btn = document.getElementById('offer-suggest-btn');
   btn.disabled = true; btn.textContent = 'Thinking...';
   document.getElementById('offer-ideas').innerHTML =
-    '<p class="desc">Sellbird is reading your product and coming up with offers that fit it...</p>';
+    '<p class="desc">Fluxleads is reading your product and coming up with offers that fit it...</p>';
   const r = await api('/api/offer/suggest', {method: 'POST'});
   btn.disabled = false; btn.textContent = 'Suggest ideas';
-  if (!r || r.error || !r.ideas) { renderOfferIdeas(); showToast((r && r.error) || 'Sellbird couldn\'t come up with offers just now. Try again.', 'error'); return; }
+  if (!r || r.error || !r.ideas) { renderOfferIdeas(); showToast((r && r.error) || 'Fluxleads couldn\'t come up with offers just now. Try again.', 'error'); return; }
   _offerIdeas = r.ideas;
   renderOfferIdeas();
 }

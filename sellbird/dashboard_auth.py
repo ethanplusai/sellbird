@@ -508,7 +508,7 @@ class DashboardGuard:
             origins = headers.get("origin", [])
             origin = origins[0] if len(origins) == 1 else ""
             if not card_origin_ok(origin):
-                return await deny(403, "cross_origin", "Only a Sellbird card can post here.")
+                return await deny(403, "cross_origin", "Only a Fluxleads card can post here.")
             cors = card_cors_headers(origin)
             if method == "OPTIONS":
                 await send_secured({"type": "http.response.start", "status": 204,

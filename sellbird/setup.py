@@ -27,7 +27,7 @@ CONFIG_FILE = PROJECT_ROOT / "sellbird.yaml"
 
 def _print_sellbird(message: str):
     """Print a message as Sellbird."""
-    print(f"\n  Sellbird: {message}")
+    print(f"\n  Fluxleads: {message}")
 
 
 def _print_step(step: int, total: int, title: str):
@@ -202,7 +202,7 @@ def _ask_brain_config() -> BrainConfig:
         print("    (type claude or codex)")
     if provider == "codex":
         from sellbird.codex import SUGGESTED_MODEL
-        print(f"    {SUGGESTED_MODEL} is the Codex model Sellbird has verified as text-only")
+        print(f"    {SUGGESTED_MODEL} is the Codex model Fluxleads has verified as text-only")
         print("    (no code-execution tools). Press Enter to use it, or type another.")
     while True:
         if provider == "codex":
@@ -247,12 +247,12 @@ class SetupWizard:
         print(f"""
 ╔══════════════════════════════════════════════════════════╗
 ║                                                          ║
-║   Sellbird Setup Wizard                                  ║
+║   Fluxleads Setup Wizard                                 ║
 ║   Let's get you closing deals.                           ║
 ║                                                          ║
 ╚══════════════════════════════════════════════════════════╝""")
 
-        _print_sellbird("Hey. I'm Sellbird. Let's get me set up so I can start")
+        _print_sellbird("Hey. I'm Fluxleads. Let's get me set up so I can start")
         _print_sellbird("closing deals for you. I'll walk you through everything.")
         _print_sellbird("This takes about 5 minutes.\n")
 
@@ -275,7 +275,7 @@ class SetupWizard:
         self._setup_cloudflare()
 
         # Step 5: Train on product
-        _print_step(5, total_steps, "Train Sellbird on Your Product")
+        _print_step(5, total_steps, "Train Fluxleads on Your Product")
         await self._setup_product()
 
         # Step 6: Configure behavior
@@ -565,7 +565,7 @@ class SetupWizard:
                 booking_url = _ask("Booking URL")
                 booking_method = "calendar_link"
             else:
-                print("\n  How should Sellbird suggest meeting times?")
+                print("\n  How should Fluxleads suggest meeting times?")
                 print("    1. Suggest specific times ('How about Thursday at 2pm?')")
                 print("    2. Ask for their preference ('What does your calendar look like?')")
                 method_choice = _ask("Method (1/2)", default="1")
@@ -806,7 +806,7 @@ class SetupWizard:
         has_key = bool(saved_key or os.getenv("PRECLEARED_API_KEY", "").strip())
         if not has_key:
             _print_sellbird("Without a key Precleared allows 10 checks a day. A free key")
-            _print_sellbird("gives Sellbird 100 a day for its first 14 days, then 25 a day.")
+            _print_sellbird("gives Fluxleads 100 a day for its first 14 days, then 25 a day.")
             key = self._get_free_precleared_key()
             if key:
                 self.env_vars["PRECLEARED_API_KEY"] = key
@@ -947,7 +947,7 @@ class SetupWizard:
     - .env (your credentials)
     - {_config_file().name} (your configuration)
 
-  To start Sellbird:
+  To start Fluxleads:
     sellbird run          (or: python -m sellbird)
 
   To re-train on a different product:

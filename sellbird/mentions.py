@@ -306,7 +306,7 @@ async def check(state, config, *, env=None, allow_paid: bool = True, client=None
     try:
         for key in settings.sources:
             if key not in _FETCHERS:
-                report["problems"].append(f"{key}: not a source Sellbird knows")
+                report["problems"].append(f"{key}: not a source Fluxleads knows")
                 continue
             if not source_ready(key, env):
                 report["skipped"].append(f"{SOURCES[key]['label']}: no key")
@@ -377,7 +377,7 @@ async def add_watch(state, term: str, kind: str = "brand", *, by: str = "you") -
     if len(term) < 3:
         return {"success": False, "message": "A term to watch needs at least three characters."}
     if len(await state.get_mention_watches()) >= MAX_WATCHES:
-        return {"success": False, "message": f"{MAX_WATCHES} terms is the most Sellbird watches. Remove one first."}
+        return {"success": False, "message": f"{MAX_WATCHES} terms is the most Fluxleads watches. Remove one first."}
     watch_id = await state.add_mention_watch(term, kind, active=by != "agent", added_by=by)
     if watch_id is None:
         return {"success": False, "message": "That term is already on the list."}
@@ -408,7 +408,7 @@ async def update(state, mention_id: str, *, kind=None, note=None, reply=None, by
     if not fields:
         return {"success": False, "message": "Nothing to change."}
     await state.update_mention(mention_id, **fields)
-    return {"success": True, "message": "Saved. A reply is a draft to copy; Sellbird never posts."
+    return {"success": True, "message": "Saved. A reply is a draft to copy; Fluxleads never posts."
             if "reply" in fields else "Saved."}
 
 
