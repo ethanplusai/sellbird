@@ -197,7 +197,7 @@ def _is_name_token(token: str) -> bool:
 # Block-level tags separate a name, its title, and the bio that follows; the
 # first text chunk after the name heading is the title, nothing further.
 _BLOCK_BREAK = re.compile(r"(?i)<(?:/?(?:p|div|li|ul|ol|section|article|td|tr)\b[^>]*|br\s*/?)>")
-_CONNECTORS = frozenset("of and the for & to in at de du des la le et en au aux a".split())
+_CONNECTORS = frozenset("of and the for & to in at de du des la le et en au aux a do da dos das e em".split())
 
 
 def _title_chunks(raw_after: str) -> list[str]:
@@ -220,6 +220,8 @@ def _reads_like_title(text: str) -> bool:
     words = text.split()
     if not words or len(words) > 10:
         return False
+    if words[0] in ("e", "et", "and"):      # "<b>Acme</b> e seu fundador": mid-sentence
+        return False
     # "Directrice des ventes et du service" is a title: French joins its
     # words with lower-case articles.
     lower = [w for w in words[1:] if w[:1].islower() and w.lower() not in _CONNECTORS
@@ -236,6 +238,9 @@ DECISION_MAKER_TITLES = (
     # fondateur/fondatrice, directeur/directrice, gérant(e), associé(e).
     "proprietaire", "president", "pdg", "fondat", "directeur", "directrice",
     "gerant", "associe",
+    # Portuguese: diretor(a), gerente. Owners come from people.is_owner_title
+    # ("sócia" as a substring would also flag "Associate").
+    "diretor", "gerente",
 )
 
 
@@ -253,7 +258,13 @@ ROLE_HINT = re.compile(
     r"estimat(?:eur|rice)|representante?|conseill(?:er|ere)|coordonnat(?:eur|rice)|contremaitre|"
     r"superviseure?|responsable|chargee?|ventes|comptable|administrat(?:eur|rice)|ingenieure?|"
     r"frigoriste|mecanicien(?:ne)?|installat(?:eur|rice)|repartit(?:eur|rice)|secretaire|"
-    r"receptionniste)\b", re.I)
+    r"receptionniste|"
+    # Portuguese (Brazil). "Técnico" only with what follows: "Suporte técnico"
+    # and "Assistência técnica" are services.
+    r"soci[oa]|(?:co-?)?proprietari[oa]|don[oa]|(?:co-?)?fundadora?|diretora?|gerente|coordenadora?|"
+    r"supervisora?|gestora?|administradora?|consultora?|vendedora?|analista|assistente|auxiliar|atendente|"
+    r"contadora?|advogad[oa]|engenheir[oa]|nutricionista|encarregad[oa]|responsavel|"
+    r"tecnic[oa]\s+(?:em|de))\b", re.I)
 
 
 def title_looks_like_role(text: str) -> bool:
@@ -1059,7 +1070,7 @@ class ProfileCollector:
         customer quoted as "Founder at Quillnest") are rejected.
         """
         from sellbird.collectors.people import (
-            drop_quoted, people_from_lines, split_person_name, title_names_other_org,
+            drop_quoted, is_owner_title, people_from_lines, split_person_name, title_names_other_org,
         )
 
         text_html = _strip_code(drop_quoted(nfc(html)))
@@ -1079,7 +1090,8 @@ class ProfileCollector:
                 "first_name": first, "last_name": last,
                 "full_name": full_name or f"{first} {last}",
                 "title": title[:80],
-                "is_decision_maker": any(t in fold_accents(title.lower()) for t in DECISION_MAKER_TITLES),
+                "is_decision_maker": any(t in fold_accents(title.lower()) for t in DECISION_MAKER_TITLES)
+                                     or is_owner_title(title),
             })
 
         # Name in a heading, title in the nearby text.
@@ -1087,7 +1099,7 @@ class ProfileCollector:
         # "Customer care" passes the Firstname Lastname capitalisation test.
         for m in re.finditer(
             r"(?s)<((?i:h[1-5]|strong|b))[^>]*>\s*((?:Dre?\.?\s+)?[A-Z][a-z'’\-]+(?:\s+[A-Z]\.?)?"
-            r"(?:\s+(?:[A-Z][a-zA-Z'’\-]+|van|von|de|der|del|du|la|le|di|da)){1,3}"
+            r"(?:\s+(?:[A-Z][a-zA-Z'’\-]+|van|von|de|der|del|du|la|le|di|da|do|dos|das)){1,3}"
             r"(?:,?\s+(?:DDS|DMD|MD|Esq\.?|CPA|Jr\.?|Sr\.?|II|III))?)\s*</(?i:\1)>(?=(.{0,220}))",
             folded_html
         ):

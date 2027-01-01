@@ -2610,6 +2610,7 @@ function companyInfoCard(company, profile) {
     '<span class="meta">' + (typeof company.fit === 'number' ? 'Fit ' + company.fit + ' / 100' : '') + '</span></div>' +
     '<table><tbody>' +
     row('Website', link(website, c.domain || website)) +
+    row('Phone', escHtml(c.phone)) +
     row('Sector', escHtml(c.industry)) +
     row('Area', escHtml(c.location)) +
     row('Why selected', escHtml(reg.why_selected || (company.fit_reasons || []).join(' · '))) +

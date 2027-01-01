@@ -2182,22 +2182,25 @@ Respond ONLY with the JSON array."""
             return ""
         t = fold_accents(title).lower()
         # "Directeur général adjoint", "Adjointe à la présidence": below the top.
-        deputy = re.search(r"\b(?:adjointe?|assistante?|sous-\w+)\b", t)
+        deputy = re.search(r"\b(?:adjointe?|assistante?|sous-\w+|adjunt[oa]|assistente|auxiliar|"
+                           r"secretari[oa]|sub-?(?:diretora?|gerente))\b", t)
         vice = re.search(r"\bvice[- ]president", t)
-        if any(kw in t for kw in ["ceo", "cto", "cfo", "cmo", "coo", "cro",
-                                  "chief", "founder", "co-founder", "owner",
-                                  "president", "pdg", "p.-d.g", "proprietaire",
-                                  "fondat"]) and not vice and not deputy:
+        # Whole words: "director" contains "cto" and "coordinator" "coo".
+        top = re.search(r"\b(?:c[etfmor]o|coo|soci[oa]|(?:co-?)?proprietari[oa]|don[oa]|(?:co-?)?fundadora?|"
+                        r"diretora?[- ](?:geral|executiv[oa]))\b", t)
+        if (top or any(kw in t for kw in ["chief", "founder", "owner", "president", "pdg", "p.-d.g",
+                                          "proprietaire", "fondat"])) and not vice and not deputy:
             return "c_suite"
         # The directeur général runs a Québec small business.
         if re.search(r"\bdirect(?:eur|rice) generale?\b", t) and not deputy:
             return "c_suite"
         if vice or any(kw in t for kw in ["vp", "svp", "evp", "head of"]):
             return "vp"
-        if any(kw in t for kw in ["director", "directeur", "directrice"]):
+        if any(kw in t for kw in ["director", "directeur", "directrice", "diretor"]):
             return "director"
         if any(kw in t for kw in ["manager", "team lead", "lead ", "gerant", "gestionnaire",
-                                  "superviseur", "contremaitre", "chef d'equipe"]):
+                                  "superviseur", "contremaitre", "chef d'equipe",
+                                  "gerente", "gestor", "coordenador", "supervisor", "encarregad"]):
             return "manager"
         return "individual"
 
