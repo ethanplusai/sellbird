@@ -869,16 +869,22 @@ _LINK_WEIGHTS = (
         r"lawyers?|physicians?|providers?|owners?|founders?|principals?|partners|who-?we-?are|bios?|"
         # French (Québec), accents folded: équipe, direction, qui sommes-nous
         r"equipe|direction|dirigeants|personnel|proprietaires?|fondat(?:eurs?|rices?)|"
-        r"qui[- ]sommes[- ]nous|rencontrez[- ]\w+"),
+        r"qui[- ]sommes[- ]nous|rencontrez[- ]\w+|"
+        # Portuguese (Brazil), accents folded: quem somos, nosso time, sócios.
+        # "time" (team) only after "nosso": alone it's the English word.
+        r"quem[- ]somos|nosso[- ]time|diretoria|socios|fundador(?:a|es|as)?"),
     (2, r"about|story|history|company|firm|practice|family|"
-        r"a[- ]propos|apropos|histoire|entreprise|compagnie|famille"),
-    (1, r"contact|nous[- ]joindre|joindre|coordonnees"),
+        r"a[- ]propos|apropos|histoire|entreprise|compagnie|famille|"
+        # Portuguese. "empresa" only as the whole label or after an article:
+        # "Abrir empresa" is a service accountants sell, not an About page.
+        r"sobre(?:[- ](?:nos|a[- ]empresa))?|^empresa$|(?:conheca[- ]a|nossa|a)[- ]empresa|historia"),
+    (1, r"contact|nous[- ]joindre|joindre|coordonnees|contato|fale[- ]conosco"),
 )
 # A keyword counts in a whole path segment ("/our-team/", "/attorneys/",
 # "/meet-the-dentists.html") or a short menu label ("Meet the Team") — not
 # inside a practice-area slug ("/child-custody-lawyer-riverton/").
 _SKIP_LINK = re.compile(
-    r"(?i)\.(?:pdf|jpe?g|png|gif|webp|svg|zip|docx?|mp4|mp3)(?:$|\?)|/(?:blog|blogue|news|nouvelles|posts?|articles?|"
+    r"(?i)\.(?:pdf|jpe?g|png|gif|webp|svg|zip|docx?|mp4|mp3)(?:$|\?)|/(?:blog|blogue|news|nouvelles|noticias|posts?|articles?|"
     r"category|tag|author|feed|wp-json|cart|checkout|login|account|careers?|jobs?)/|/\d{4}/\d{2}/|"
     r"[?&](?:replytocom|share)=|/:param")
 
@@ -922,7 +928,7 @@ def menu_links(html: str, page_url: str, limit: int = 5) -> list[str]:
         label = text if len(text.split()) <= 4 else ""
         score = 0
         for weight, pattern in _LINK_WEIGHTS:
-            whole = (rf"^(?:our-|the-|meet-(?:the-|our-)?|about-|notre-|nos-|l-|la-)?(?:{pattern})"
+            whole = (rf"^(?:our-|the-|meet-(?:the-|our-)?|about-|notre-|nos-|l-|la-|nossa-|nossos-)?(?:{pattern})"
                      rf"(?:-(?:us|team|page|bios?|staff|de-nous|nous))?$")
             if any(re.search(whole, seg) for seg in segments) \
                     or (segments and re.match(r"^meet-", segments[-1]) and weight == 3) \

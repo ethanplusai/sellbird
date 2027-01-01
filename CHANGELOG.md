@@ -14,6 +14,11 @@ minor versions can still change behaviour.
   "OpenStreetMap has no category". `restaurant`, `cafe` and `coffee` now map
   to `amenity=restaurant` and `amenity=cafe`, along with the Turkish
   `restoran`, `lokanta`, `meyhane` (restaurants and bars) and `kafe`.
+- **The people finder follows Portuguese menus.** Links such as "Quem somos",
+  "Sobre nós", "Nossa equipe", "A empresa" and "Contato" are now read like
+  their English and French equivalents. Before, a Brazilian site was often
+  read from its homepage alone. Job titles in Portuguese aren't covered yet.
+- **A company's phone number shows on its page**, when Sellbird has one.
 
 ### Fixed
 
