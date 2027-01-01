@@ -589,7 +589,10 @@
           <input type="password" class="form-input" id="zerobounce-key" placeholder="100 free/mo, best for M365/Workspace catch-alls" autocomplete="off"></div>
         <div class="form-group"><label class="form-label" for="hunter-key">Hunter API key <span id="hunter-status" class="email-tag"></span></label>
           <input type="password" class="form-input" id="hunter-key" placeholder="50 free/mo + email-pattern lookup" autocomplete="off"></div>
-        <button class="btn btn-primary btn-sm" onclick="saveVerifiers()">Save verification keys</button>
+        <div class="form-group"><label class="form-label" for="firecrawl-key">Firecrawl API key <span id="firecrawl-status" class="email-tag"></span></label>
+          <input type="password" class="form-input" id="firecrawl-key" placeholder="Free plan, firecrawl.dev" autocomplete="off">
+          <p class="hint">Optional. Looks for a company's info@ or office@ address elsewhere on the web when its own site has none.</p></div>
+        <button class="btn btn-primary btn-sm" onclick="saveVerifiers()">Save keys</button>
       </div>
     </div>
   </div>

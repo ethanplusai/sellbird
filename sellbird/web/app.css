@@ -847,6 +847,8 @@ details[open] > summary::before { rotate: 45deg; }
 .prov-card .row { display: flex; align-items: flex-start; gap: 8px; padding: 0; border-radius: 0; font-size: var(--fs-caption); }
 .prov-card .row .k { color: var(--text-3); min-width: 44px; flex: none; }
 .prov-card .row .v { color: var(--text-2); }
+.prov-keys { display: grid; gap: 6px; margin-top: 4px; cursor: default; }
+.prov-keys .btn { justify-self: start; margin-top: 4px; }
 .prov-card .caveat {
   font-size: var(--fs-caption); color: var(--wait); background: var(--wait-bg);
   padding: 8px 10px; border-radius: var(--r-sm); text-wrap: pretty;

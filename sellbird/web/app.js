@@ -350,6 +350,7 @@ const SOURCE_LABELS = {
   job_board: 'Job board', web_search: 'Web search', company_inbox: 'Company inbox',
   osm: 'OpenStreetMap', dataforseo_listings: 'DataForSEO', dataforseo_serp: 'DataForSEO SERP', dataforseo_maps: 'DataForSEO Maps',
   serper: 'Serper', tinyfish: 'TinyFish', scavio_maps: 'Scavio Maps', scavio_search: 'Scavio Search',
+  theirstack: 'TheirStack',
 };
 function sourceLabel(s) {
   if (!s) return '';
@@ -1273,6 +1274,10 @@ async function loadDiscoverProviders() {
   const el = document.getElementById('discover-providers');
   const data = await api('/api/discover/providers');
   if (!data || !data.providers) { el.innerHTML = offlineState(); return; }
+  // A run refreshes this every few seconds: keep what's being typed.
+  const typed = {};
+  el.querySelectorAll('input[data-env]').forEach(i => { if (i.value) typed[i.dataset.env] = i.value; });
+  const focused = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.env : '';
 
   _provider = _provider || data.selected || data.default;
   el.innerHTML = '<div class="prov-grid">' + data.providers.map(p => {
@@ -1289,13 +1294,17 @@ async function loadDiscoverProviders() {
         escHtml(p.free_tier) + '</span></div>' +
       (p.needs_key
         ? '<div class="row"><span class="k">Setup</span><span class="v">' +
-          escHtml(p.env_keys.join(', ')) + ' in .env &middot; ' +
+          escHtml(p.env_keys.join(', ')) + ' &middot; ' +
           '<a href="' + safeHref(p.signup_url) + '" target="_blank" rel="noopener noreferrer">get a key</a>' +
-          '</span></div>'
+          '</span></div>' + (p.key === _provider ? providerKeyForm(p) : '')
         : '') +
       (p.caveat ? '<div class="caveat">' + escHtml(p.caveat) + '</div>' : '') +
     '</div>';
   }).join('') + '</div>';
+  el.querySelectorAll('input[data-env]').forEach(i => {
+    if (typed[i.dataset.env]) i.value = typed[i.dataset.env];
+    if (i.dataset.env === focused) i.focus({preventScroll: true});
+  });
 
   const running = data.running;
   // Reading sites can't be stopped part-way; only a discovery run can.
@@ -1315,7 +1324,31 @@ async function loadDiscoverProviders() {
   renderDiscoverResult(data.last_report, running);
 }
 
+// The chosen source's key, typed here instead of into .env by hand. A saved
+// key is never sent back to the page.
+function providerKeyForm(p) {
+  return '<form class="prov-keys" onclick="event.stopPropagation()" onsubmit="saveProviderKeys(event)">' +
+    p.env_keys.map(k => '<label class="form-label" for="prov-' + escHtml(k) + '">' + escHtml(k) + '</label>' +
+      '<input class="form-input" id="prov-' + escHtml(k) + '" data-env="' + escHtml(k) + '" autocomplete="off" spellcheck="false" type="' +
+      (/LOGIN$/.test(k) ? 'text' : 'password') + '" placeholder="' +
+      (p.configured ? 'Saved. Type a new one to replace it' : 'Paste it here') + '">').join('') +
+    '<button class="btn btn-primary btn-sm">Save</button></form>';
+}
+
+async function saveProviderKeys(event) {
+  event.preventDefault();
+  const payload = {};
+  event.target.querySelectorAll('input[data-env]').forEach(i => {
+    if (i.value.trim()) payload[i.dataset.env] = i.value.trim();
+  });
+  if (!Object.keys(payload).length) { showToast('Paste the key first.', 'error'); return; }
+  if (!await saveEnv(payload, 'Saved.')) return;
+  event.target.reset();
+  loadDiscoverProviders();
+}
+
 function pickProvider(key) {
+  if (key === _provider) return;   // a click inside the open card keeps its form
   _provider = key;
   document.getElementById('disc-run').disabled = true;
   document.getElementById('disc-run').textContent = 'Estimate first';
@@ -1691,6 +1724,7 @@ async function loadSettings() {
   savedPh('reoon-key', data.reoon_api_key_set, '600 free/mo, reoon.com/email-verifier');
   savedPh('zerobounce-key', data.zerobounce_api_key_set, '100 free/mo, best for M365/Workspace catch-alls');
   savedPh('hunter-key', data.hunter_api_key_set, '50 free/mo + email-pattern lookup');
+  savedPh('firecrawl-key', data.firecrawl_api_key_set, 'Free plan, firecrawl.dev');
   savedPh('linkedin-password', data.linkedin_password_set, 'Enter password');
   savedPh('cf-api-token', data.cloudflare_api_token_set, 'Your Cloudflare API Token');
 
@@ -1714,6 +1748,7 @@ async function loadSettings() {
   tag('reoon-status', data.reoon_api_key_set, 'set');
   tag('zerobounce-status', data.zerobounce_api_key_set, 'set');
   tag('hunter-status', data.hunter_api_key_set, 'set');
+  tag('firecrawl-status', data.firecrawl_api_key_set, 'set');
 }
 
 function saveGmail() {
@@ -1758,8 +1793,10 @@ function saveVerifiers() {
   if (r) payload.REOON_API_KEY = r;
   if (z) payload.ZEROBOUNCE_API_KEY = z;
   if (h) payload.HUNTER_API_KEY = h;
+  const f = document.getElementById('firecrawl-key').value;
+  if (f) payload.FIRECRAWL_API_KEY = f;
   if (!Object.keys(payload).length) { showToast('Enter at least one key first.', 'error'); return; }
-  saveEnv(payload, 'Verification keys saved.').then(loadSettings);
+  saveEnv(payload, 'Keys saved.').then(loadSettings);
 }
 
 async function saveEnv(payload, okMsg) {
@@ -1767,8 +1804,10 @@ async function saveEnv(payload, okMsg) {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(payload)
   });
-  if (data && data.success) showToast(okMsg, 'success');
+  const ok = !!(data && data.success);
+  if (ok) showToast(okMsg, 'success');
   else showToast((data && data.message) || 'Save failed. Is the dashboard still running?', 'error');
+  return ok;
 }
 
 // Secrets are only sent when typed: an empty box means "keep the saved one".

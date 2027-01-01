@@ -674,7 +674,8 @@ def cmd_discover(args):
             print(f"\n  {problem}\n")
             sys.exit(2)
         queries = build_queries(config, cities=cities,
-                                depth=args.depth, limit=args.limit, preset=preset)
+                                depth=args.depth, limit=args.limit, preset=preset,
+                                provider_key=args.provider)
 
         report = await run_discovery(state, config, args.provider, queries,
                                      max_spend=args.max_spend, dry_run=True)
@@ -1446,7 +1447,8 @@ def main():
                      help="Hard cap in dollars (default: 1.00)")
     sub.add_argument("--preset", default="", choices=["", "yc", "hiring", "accelerator", "funding"],
                      help="A built-in search instead of your ICP's industries "
-                          "(each needs a search provider like tinyfish, serper or dataforseo_serp). "
+                          "(each needs a search provider like tinyfish, serper or dataforseo_serp; "
+                          "hiring also runs on theirstack, which needs no preset). "
                           "yc: startups whose own site says they're YC-backed; "
                           "hiring: companies whose own careers pages list one of "
                           "your hiring_signals roles (else ICP titles); "

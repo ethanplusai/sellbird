@@ -69,6 +69,7 @@ sellbird discover               # go
 | **Serper** | ~$0.30–1.00 / 1,000 | 2,500 free, no card | The easiest paid one to try. |
 | **Scavio Google Maps** | $0.01 / page (up to 20 listings) | 50 credits, no card | Google Maps listings around each city: phone, website, category, rating and reviews, including businesses with no website. |
 | **Scavio Google Search** | ~$0.03 / depth-30 search | same 50 credits | Rank as the signal, on the same key as Scavio Google Maps. |
+| **TheirStack** | up to $0.0127 / job | 350 credits a month, no card | Companies hiring for your roles, from job postings on career sites, hosted boards and job sites. Records the role itself (`HIRING_ROLE`). |
 
 **Selling to startups?** Sellbird has a built-in startup skill, made of three
 parts:
@@ -114,6 +115,17 @@ are left out of the search, since a board page names a board, not a website
 to profile. Confirm `HIRING_ROLE` and profiling reads the board their site links
 to and records the role; the search hit alone records nothing.
 
+`sellbird discover --provider theirstack --limit 25` asks for the same companies
+by job posting instead of by web search, so it needs no preset. It searches your
+roles in the United States, or in the places you pass with `--city`, for
+postings from the last 30 days; leaves out recruiting agencies; applies
+`icp.company_size`, keeping companies whose size isn't known; and records each
+role with its posting as evidence. A job is one credit, and a job you already
+fetched is free for 90 days. `--limit` is jobs per role, so four roles at 25 use
+up to 100 of the free plan's 350 credits a month. Some companies come without a
+website, because the posting doesn't give one: they're saved with their role, but
+there's nothing to profile until you add it.
+
 Cities geocode themselves (cached forever, one lookup each). Directories, aggregators and institutions are filtered by pattern, not a blocklist — `en.wikipedia.org` and `biz.yelp.com` never make it in.
 
 > **Depth 20–30, not 100.** Google removed 100-results-per-page in September 2025, so depth 100 is now billed as ten pages nearly everywhere. Below rank 30 it is mostly directories anyway.
@@ -144,6 +156,8 @@ The owner, from the company's own site. Sellbird reads the homepage and follows 
 Owners rank first, and at most two people per company become prospects. Headings made of ordinary words ("Team of Experts"), customers quoted in testimonials or tweets ("Founder at Quillnest"), other organisations' officers ("KTR President Vic Hale"), former or late owners ("Past President", "the late Harold Smith"), and taglines are not people. Titles match your ICP by whole word: "Vice President" doesn't count as "President" unless you list it, and Proprietor, Principal, Managing Partner, Founder and CEO all count as an owner. With `LIKELY_OWNER` confirmed, each owner is recorded as an observation with the evidence that says so.
 
 When a company's site names nobody, or names an owner whose address is only a guess, and Sellbird has no contact there yet — common for small trades — it also uses a general address the company prints on its own pages (only general mailboxes such as `owner@`, `office@`, `info@` or `hello@`, never a person's own address). Sellbird reads whole pages for it, including schema.org and addresses hidden from scrapers, and accepts an address on another domain only when that domain leads to the company's own site. It is never guessed, it is verified like any other address, and those emails greet the company's team instead of a first name.
+
+When the company's own pages print none either and `FIRECRAWL_API_KEY` is set, Sellbird searches the web for one of those general addresses at the company's own domain: a directory or licence register often has it when the site has only a contact form. That copy can be old, so it is used only when it comes back `verified`. Each company is searched once, for up to 50 searches a month (`FIRECRAWL_MONTHLY_SEARCHES`), about 10 credits each.
 
 A site behind a bot challenge (SiteGround's "sgcaptcha", Cloudflare's "Just a moment…") is reported as challenged, not unreachable, and isn't retried.
 

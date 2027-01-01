@@ -373,6 +373,7 @@ class Business:
     source_url: str = ""
     provider: str = ""
     raw_title: str = ""             # SERP evidence for junk filtering before normalization
+    roles: tuple[str, ...] = ()     # open roles the provider saw, each as Posting.summary()
 
     def identity(self) -> str:
         return self.domain or self.external_id
@@ -389,6 +390,7 @@ class DiscoveryQuery:
     depth: int = 30                  # SERP depth; ignored by listings providers
     limit: int = 100                 # max records to take from one query
     preset: str = ""                 # PRESETS key that built it, if any
+    company_size: str = ""           # icp.company_size, for providers that can filter on it
 
     def keyword(self) -> str:
         return f"{self.term} {self.location}".strip()
@@ -475,7 +477,7 @@ class DiscoveryProvider:
 
     key: str = ""
     label: str = ""
-    kind: str = "listings"           # listings | serp
+    kind: str = "listings"           # listings | serp | jobs
     blurb: str = ""
     cost_note: str = ""
     free_tier: str = ""
@@ -1486,6 +1488,194 @@ class ScavioSearch(ScavioProvider):
         return out
 
 
+class TheirStack(DiscoveryProvider):
+    """Companies with a matching job open now, from TheirStack's job
+    postings: career sites, hosted boards and job sites in one API.
+
+    The web-search version of the ``hiring`` preset finds careers pages and
+    leaves the role to profiling. Here the posting is the result, so the role
+    is recorded straight away (HIRING_ROLE), with the job's own page as
+    evidence, including for companies whose site links to no board.
+
+    Each job returned costs one credit, so the same company advertising one
+    role in forty cities would use up a run. Pages are short, and every page
+    leaves out the companies the run already has.
+    """
+    key = "theirstack"
+    label = "TheirStack"
+    kind = "jobs"
+    blurb = ("Companies with one of your hiring_signals roles open now, from job "
+             "postings. Records the role, so an email can name it.")
+    cost_note = "up to $0.0127 / job ($19 plan; less on larger ones)"
+    free_tier = "350 credits a month (1 per job), no card"
+    signup_url = "https://app.theirstack.com"
+    env_keys = ("theirstack_api_key",)
+    caveat = ("Searches for icp.hiring_signals (else icp.titles), not your industries. Recruiting "
+              "agencies are left out and icp.company_size is applied. United States "
+              "unless you name a place. Start small: --limit 25 is 25 credits a role.")
+
+    API = "https://api.theirstack.com"
+    CREDIT_PRICE = 19 / 1500     # the smallest paid plan, so never an underestimate
+    PAGE = 10
+    MAX_AGE_DAYS = 30            # an older posting is often filled or forgotten
+    MAX_WAIT = 60.0              # the free plan allows 10 requests a minute
+
+    def __init__(self):
+        self._places: dict[str, int] = {}
+
+    def estimate(self, queries: list[DiscoveryQuery]) -> float:
+        return sum(max(0, q.limit) for q in queries) * self.CREDIT_PRICE
+
+    async def _request(self, client, env, method: str, path: str, **kwargs):
+        headers = {"Authorization": f"Bearer {env['theirstack_api_key'].strip()}"}
+        for attempt in range(2):
+            try:
+                r = await client.request(method, f"{self.API}{path}", headers=headers, **kwargs)
+            except httpx.HTTPError:
+                raise RuntimeError("TheirStack: request failed; try again later") from None
+            if r.status_code != 429:
+                break
+            try:
+                wait = float(r.headers.get("Retry-After", ""))
+            except ValueError:
+                wait = self.MAX_WAIT
+            if attempt or not math.isfinite(wait) or wait > self.MAX_WAIT:
+                raise ProviderExhausted("TheirStack: rate limit reached (the free plan allows 10 "
+                                        "requests a minute and 50 an hour). Try again later.")
+            await asyncio.sleep(max(1.0, wait))
+        # Never put response bodies in logs: upstream errors may echo secrets.
+        if r.status_code in (401, 402, 403):
+            raise ProviderExhausted("TheirStack " + {
+                401: "401: invalid API key. Check THEIRSTACK_API_KEY in .env",
+                402: "402: this month's credits are used up",
+                403: "403: access refused"}[r.status_code])
+        if r.status_code >= 400:
+            raise RuntimeError(f"TheirStack {r.status_code}: request failed")
+        try:
+            return r, r.json()
+        except ValueError:
+            raise RuntimeError("TheirStack: invalid JSON response") from None
+
+    async def _place_id(self, client, env, place: str) -> int:
+        """TheirStack's id for "Denver, CO" or "Germany". Free to look up."""
+        if place not in self._places:
+            _, data = await self._request(client, env, "GET", "/v0/catalog/locations",
+                                          params={"name": place, "limit": 1})
+            found = data[0] if isinstance(data, list) and data and isinstance(data[0], dict) else {}
+            if not isinstance(found.get("id"), int):
+                raise RuntimeError(f"TheirStack doesn't know the place {place!r}")
+            self._places[place] = found["id"]
+        return self._places[place]
+
+    async def fetch(self, client: httpx.AsyncClient, env: dict,
+                    query: DiscoveryQuery) -> list[Business]:
+        smallest, largest = company_size_range(query.company_size)
+        body: dict = {
+            # A comma is refused, and the words match in any order anyway.
+            "job_title_or": [re.sub(r"\s*,\s*", " ", query.term).strip()],
+            "posted_at_max_age_days": self.MAX_AGE_DAYS,
+            "company_type": "direct_employer",
+            "order_by": [{"field": "date_posted", "desc": True}],
+            "page": 0,
+        }
+        # A company whose size isn't known is kept: small ones often aren't.
+        if smallest is not None:
+            body["min_employee_count_or_null"] = smallest
+        if largest is not None:
+            body["max_employee_count_or_null"] = largest
+        if query.location:
+            body["job_location_or"] = [{"id": await self._place_id(client, env, query.location)}]
+        else:
+            body["job_country_code_or"] = ["US"]
+
+        found: dict[str, Business] = {}
+        domains: set[str] = set()
+        names: set[str] = set()
+        left = query.limit
+        while left > 0:
+            size = min(self.PAGE, left)
+            if self.last_cost + size * self.CREDIT_PRICE > self.remaining_budget + 1e-12:
+                self.stop_reason = "budget reached"
+                break
+            page = {**body, "limit": size}
+            if domains:
+                page["company_domain_not"] = sorted(domains)
+            if names:
+                page["company_name_not"] = sorted(names)
+            try:
+                r, data = await self._request(client, env, "POST", "/v1/jobs/search", json=page)
+                jobs = data.get("data") if isinstance(data, dict) else None
+                if not isinstance(jobs, list):
+                    raise RuntimeError("TheirStack: invalid results list")
+            except (ProviderExhausted, RuntimeError) as e:
+                if not found:
+                    raise
+                # Jobs already paid for are kept, and the run says why it stopped.
+                self.last_error = str(e)
+                if isinstance(e, ProviderExhausted):
+                    self.stop_reason = str(e)
+                break
+            self.last_cost += self._charged(r, len(jobs)) * self.CREDIT_PRICE
+            before = len(domains) + len(names)
+            for job in jobs:
+                biz = self._to_business(job, query) if isinstance(job, dict) else None
+                if biz is None:
+                    continue
+                domains |= {biz.domain} - {""}
+                names |= {biz.name} - {""}
+                known = found.get(biz.identity())
+                if known is None:
+                    found[biz.identity()] = biz
+                elif biz.roles[0] not in known.roles:
+                    known.roles += biz.roles
+            left -= size
+            # A short page is the last one. So is a page that adds no company:
+            # the next request would be the same one again.
+            if len(jobs) < size or len(domains) + len(names) == before:
+                break
+        return list(found.values())
+
+    @staticmethod
+    def _charged(r, jobs: int) -> float:
+        """Credits this response used. Jobs seen in the last 90 days are free."""
+        try:
+            charged = float(r.headers.get("X-Credits-Charged", ""))
+        except ValueError:
+            return jobs
+        return charged if math.isfinite(charged) and charged >= 0 else jobs
+
+    def _to_business(self, job: dict, query: DiscoveryQuery) -> Business | None:
+        from sellbird.collectors.ats import Posting
+
+        def text(value) -> str:
+            return value.strip() if isinstance(value, str) else ""
+
+        company = job.get("company_object") if isinstance(job.get("company_object"), dict) else {}
+        name = text(job.get("company")) or text(company.get("name"))
+        title = text(job.get("job_title"))
+        domain = normalize_domain(text(job.get("company_domain")) or text(company.get("domain")))
+        if not name or not title:
+            return None
+        place = text(job.get("location")) or text(job.get("short_location"))
+        url = text(job.get("url")) or text(job.get("source_url"))
+        role = Posting(title=title, location=place, posted=text(job.get("date_posted"))[:10], url=url)
+        return Business(
+            name=name,
+            domain=domain,
+            website=f"https://{domain}" if domain else "",
+            location=place,
+            category=text(company.get("industry")),
+            # No domain here means TheirStack doesn't know one, not that the
+            # company has no website: has_website stays unknown.
+            has_website=True if domain else None,
+            external_id="" if domain else f"{self.key}:{re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-')}",
+            source_url=url,
+            provider=self.key,
+            keyword=query.keyword(),
+            roles=(role.summary(),),
+        )
+
+
 PROVIDERS: dict[str, DiscoveryProvider] = {
     p.key: p for p in (
         OpenStreetMap(),
@@ -1496,6 +1686,7 @@ PROVIDERS: dict[str, DiscoveryProvider] = {
         Serper(),
         ScavioMaps(),
         ScavioSearch(),
+        TheirStack(),
     )
 }
 
@@ -1597,7 +1788,8 @@ PRESETS = {
     # role (HIRING_ROLE); the search hit alone records nothing.
     "hiring": {
         "label": "Companies hiring for your roles",
-        "kinds": ("serp",),
+        # A jobs provider is asked for the role itself, not this search.
+        "kinds": ("serp", "jobs"),
         "term": ('"{role}" careers {industry} -site:greenhouse.io -site:lever.co '
                  "-site:ashbyhq.com -site:workable.com -site:smartrecruiters.com "
                  "-site:jobvite.com -site:icims.com -site:bamboohr.com -site:recruitee.com "
@@ -1659,8 +1851,28 @@ def company_host(domain: str) -> str:
     return stripped
 
 
+def company_size_range(text: str) -> tuple[int | None, int | None]:
+    """(smallest, largest) from icp.company_size: "10-200 employees" is
+    (10, 200), "50+" is (50, None), and words alone are (None, None)."""
+    numbers = [int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", text or "")]
+    if not numbers:
+        return None, None
+    if len(numbers) == 1:
+        if re.search(r"\+|over|more|at least|from", text, re.I):
+            return numbers[0], None
+        return None, numbers[0]
+    return min(numbers[:2]), max(numbers[:2])
+
+
+def effective_preset(preset: str, provider_key: str) -> str:
+    """A jobs provider only answers "who is hiring", so that is its preset."""
+    provider = PROVIDERS.get(provider_key)
+    return preset or ("hiring" if provider is not None and provider.kind == "jobs" else "")
+
+
 def preset_problem(preset: str, provider_key: str, config=None) -> str | None:
     """Why ``preset`` can't run on ``provider_key`` (with ``config``), or None."""
+    preset = effective_preset(preset, provider_key)
     if not preset:
         return None
     spec = PRESETS.get(preset)
@@ -1669,8 +1881,8 @@ def preset_problem(preset: str, provider_key: str, config=None) -> str | None:
     provider = PROVIDERS.get(provider_key)
     if provider is None or provider.kind not in spec["kinds"]:
         names = ", ".join(k for k, p in PROVIDERS.items() if p.kind in spec["kinds"])
-        return (f"The {spec['label']} preset is a web search, so it needs a search "
-                f"provider ({names}), not {provider_key}.")
+        return (f"The {spec['label']} preset needs one of these providers: "
+                f"{names}. It can't run on {provider_key}.")
     if any("{role}" in tpl for tpl in preset_templates(spec)) and config is not None:
         from sellbird.collectors.ats import role_keywords
         if not role_keywords(getattr(config, "icp", None)):
@@ -1680,15 +1892,26 @@ def preset_problem(preset: str, provider_key: str, config=None) -> str | None:
 
 
 def build_queries(config, cities: list[str] | None = None,
-                  depth: int = 30, limit: int = 100, preset: str = "") -> list[DiscoveryQuery]:
+                  depth: int = 30, limit: int = 100, preset: str = "",
+                  provider_key: str = "") -> list[DiscoveryQuery]:
     """Turn the configured ICP into a concrete query list.
 
     One query per (industry or keyword variant x city). Coordinates come from
     ``icp.geo_coordinates`` when present, because listings providers need a
     radius, not a place name. A ``preset`` (PRESETS) rewrites each industry
-    into its search; a non-local one only uses cities you pass.
+    into its search; a non-local one only uses cities you pass. A jobs
+    provider gets one query per role instead.
     """
     icp = config.icp
+    provider = PROVIDERS.get(provider_key)
+    if provider is not None and provider.kind == "jobs":
+        from sellbird.collectors.ats import role_keywords
+        return [
+            DiscoveryQuery(term=role, location=place, limit=limit, preset="hiring",
+                           company_size=getattr(icp, "company_size", "") or "")
+            for role in dict.fromkeys(role_keywords(icp))
+            for place in (cities or [""])
+        ]
     terms = list(icp.industries) or [config.product.name]
     spec = PRESETS.get(preset) if preset else None
     if spec:
@@ -1745,7 +1968,7 @@ async def run_discovery(
     if provider is None:
         raise ValueError(f"unknown discovery provider: {provider_key!r}")
 
-    queries = queries or build_queries(config)
+    queries = queries or build_queries(config, provider_key=provider_key)
     if provider.needs_coordinates:
         queries = await resolve_coordinates(state, queries)
     report = DiscoveryReport(provider=provider_key, queries=len(queries))
@@ -1796,6 +2019,7 @@ async def run_discovery(
     best_ranks: dict[tuple[str, str], tuple] = {}
     company_ids: dict[str, str] = {}
     ranked_in_run: dict[tuple[str, str], set[str]] = {}
+    roles_in_run: set[tuple[str, str]] = set()
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True) as client:
             for i, query in enumerate(queries):
@@ -1885,6 +2109,11 @@ async def run_discovery(
                             name: (new if new is not None and (old is None or new < old)
                                    else None)
                             for name, new, old in zip(RANK_FIELDS, ranks, previous)})
+                    if biz.roles:
+                        # One posting can match two of your roles: one row.
+                        new = [r for r in biz.roles if (company_id, r) not in roles_in_run]
+                        roles_in_run.update((company_id, r) for r in new)
+                        biz = replace(biz, roles=tuple(new))
                     if improved:
                         best_ranks[rank_key] = tuple(
                             _best(old, new) for new, old in
@@ -1972,7 +2201,8 @@ def _observations(biz: Business, company_id: str, confirmed: set[str],
 
     Rank rows carry the search phrase in ``value_text``: "#14 for 'roofer
     Denver, CO'" is a fact; "#14" on its own isn't. ``ranks_only`` is for a
-    business already recorded this run, found again by another search.
+    business already recorded this run, found again by another search: only
+    its ranks and newly seen roles are added.
     """
     rows: list[dict] = []
 
@@ -1992,6 +2222,8 @@ def _observations(biz: Business, company_id: str, confirmed: set[str],
         add("IN_LOCAL_PACK", num=float(biz.local_pack_rank), text=keyword)
     if biz.maps_rank is not None:
         add("MAPS_RANK", num=float(biz.maps_rank), text=keyword)
+    for role in biz.roles:
+        add("HIRING_ROLE", text=role)
     if ranks_only:
         return rows
 

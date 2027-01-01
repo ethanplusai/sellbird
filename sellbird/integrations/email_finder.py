@@ -463,6 +463,85 @@ async def hunter_domain_people(
     return emails if isinstance(emails, list) else None
 
 
+# ── A company's inbox, published somewhere other than its own site ──
+
+# Each search reads up to five pages, about 10 Firecrawl credits. Counted per
+# calendar month so a large discovery run can't empty the account.
+FIRECRAWL_MONTHLY_SEARCHES = 50
+
+
+def _firecrawl_monthly_cap() -> int:
+    try:
+        return max(int(os.getenv("FIRECRAWL_MONTHLY_SEARCHES", "").strip() or FIRECRAWL_MONTHLY_SEARCHES), 0)
+    except ValueError:
+        return FIRECRAWL_MONTHLY_SEARCHES
+
+
+async def find_inbox_on_web(domain: str, local_parts: tuple[str, ...], env=None,
+                            state=None) -> tuple[str, str]:
+    """(address, page it's on) for a company whose own site prints none.
+
+    Directories, licence registers and social profiles often carry a small
+    company's info@ when its site has only a contact form. Only an address at
+    the company's own domain whose name is in ``local_parts`` counts, never a
+    person's and never one built from a pattern. The page may be old, so
+    callers must verify it. ("", "") without FIRECRAWL_API_KEY, over the
+    month's searches, or when nothing is found. A domain is searched once.
+    """
+    domain = _clean_domain(domain)
+    key = (getattr(env, "firecrawl_api_key", "") or "").strip()
+    if not key or not domain or state is None:
+        return "", ""
+    searched, used = f"web_inbox_searched:{domain}", f"firecrawl_search_count:{datetime.now(timezone.utc):%Y-%m}"
+    try:
+        if await state.get_setting(searched):
+            return "", ""
+        if int(await state.get_setting(used, "0") or "0") >= _firecrawl_monthly_cap():
+            logger.debug(f"Firecrawl: this month's searches are used; not looking up {domain}")
+            return "", ""
+        # Counted before the request, so a call that dies mid-way still counts.
+        await state.increment_setting(used)
+    except Exception as e:
+        logger.debug(f"Firecrawl usage read failed: {e}")
+        return "", ""
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0)) as client:
+            resp = await client.post(
+                "https://api.firecrawl.dev/v2/search",
+                headers={"Authorization": f"Bearer {key}"},
+                json={"query": f'"@{domain}"', "limit": 5,
+                      "scrapeOptions": {"formats": ["markdown"], "onlyMainContent": False}})
+    except httpx.HTTPError as e:
+        logger.debug(f"Firecrawl search failed for {domain}: {_redact(e, key)}")
+        return "", ""
+    if resp.status_code != 200:
+        # Never the body: an upstream error may echo the key.
+        logger.warning(f"Firecrawl search for {domain}: HTTP {resp.status_code}")
+        return "", ""
+    try:
+        data = (resp.json() or {}).get("data") or {}
+        pages = data.get("web") if isinstance(data, dict) else data
+    except (ValueError, AttributeError):
+        return "", ""
+    try:
+        await state.set_setting(searched, datetime.now(timezone.utc).date().isoformat())
+    except Exception as e:
+        logger.debug(f"Firecrawl: couldn't remember the search for {domain}: {e}")
+    found: dict[str, str] = {}
+    address = re.compile(rf"(?<![\w.+-])([a-z]+)@{re.escape(domain)}(?![\w-]|\.\w)", re.I)
+    for page in pages if isinstance(pages, list) else []:
+        if not isinstance(page, dict):
+            continue
+        text = " ".join(str(page.get(k) or "") for k in ("markdown", "description"))[:500_000]
+        for m in address.finditer(text):
+            if m.group(1).lower() in local_parts:
+                found.setdefault(m.group(1).lower(), str(page.get("url") or ""))
+    for local in local_parts:
+        if local in found:
+            return f"{local}@{domain}", found[local]
+    return "", ""
+
+
 async def derive_pattern(
     domain: str,
     known_emails: Optional[list[tuple[str, str, str]]] = None,

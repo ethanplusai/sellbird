@@ -93,9 +93,11 @@ INSTANTLY_API_KEY=
 REOON_API_KEY=              # 600 free/mo — best free tier
 ZEROBOUNCE_API_KEY=         # 100 free/mo — best for M365/Workspace catch-alls
 HUNTER_API_KEY=             # 50 free/mo + pattern lookup
+FIRECRAWL_API_KEY=          # finds an info@ elsewhere on the web when a site prints none
 
 # --- Discovery (optional — the free OpenStreetMap source needs no key) ---
 TINYFISH_API_KEY=                         # free web search (30/min, 500/hr); no rank signals
+THEIRSTACK_API_KEY=                       # companies hiring for your roles (350 jobs/mo free)
 DATAFORSEO_LOGIN=  DATAFORSEO_PASSWORD=   # cheapest local-business + SERP data
 DATAFORSEO_SANDBOX=                       # any value routes to the free sandbox
 

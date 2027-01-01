@@ -43,7 +43,7 @@ from sellbird.collectors.profile import _reads_like_title, fold_accents, looks_l
 from sellbird.config import SellbirdConfig, EnvConfig, live_do_not_contact
 from sellbird.gate import do_not_contact_domain_match
 from sellbird.integrations.email_finder import (
-    DEFAULT_PATTERN, SMALL_BUSINESS_PATTERN, find_email, site_email_evidence,
+    DEFAULT_PATTERN, SMALL_BUSINESS_PATTERN, find_email, find_inbox_on_web, site_email_evidence,
     verify_published_address,
 )
 from sellbird.integrations.linkedin import LinkedInAutomation
@@ -1762,10 +1762,17 @@ Respond ONLY with the JSON array."""
 
         Small trade businesses rarely list a team, but most publish an
         info@ or office@ address that the owner or office manager reads.
-        Only an address printed on the company's own site is used, never a
-        guessed one, and it is verified like any other before sending.
+        Only a published address is used, never a guessed one, and it is
+        verified like any other before sending. When the company's own site
+        prints none and FIRECRAWL_API_KEY is set, the rest of the web is
+        searched once; that address is kept only when it verifies, since a
+        directory's copy can be years old.
         """
-        email = await self._find_inbox_address(domain)
+        email, page = await self._find_inbox_address(domain), f"https://{domain}"
+        elsewhere = not email
+        if elsewhere:
+            email, page = await find_inbox_on_web(
+                domain, INBOX_PREFERRED, env=self.env, state=self.state)
         if not email:
             return None
         try:
@@ -1773,6 +1780,9 @@ Respond ONLY with the JSON array."""
         except Exception as e:
             logger.debug(f"Inbox verification failed for {email}: {e}")
             status = "guess"
+        if elsewhere and status != "verified":
+            logger.debug(f"Scout: {email} (from {page}) is {status}; not used")
+            return None
         prospect = Prospect(
             email=email,
             email_status=status,
@@ -1782,7 +1792,7 @@ Respond ONLY with the JSON array."""
             title="General inbox",
             industry=industry,
             source=COMPANY_INBOX_SOURCE,
-            source_url=f"https://{domain}",
+            source_url=page,
             personalization_notes=signal_note,
         )
         if not prospect.is_valid() or await self._is_duplicate_prospect(prospect):
