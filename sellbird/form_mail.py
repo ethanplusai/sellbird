@@ -50,11 +50,11 @@ _LABELS = {
     "email": re.compile(r"\b(e-?mail|email address)\b", re.I),
     "first_name": re.compile(r"^(first|given)\s*name$", re.I),
     "last_name": re.compile(r"^(last|family)\s*name$|^surname$", re.I),
-    "name": re.compile(r"^(your |full |contact )?name$", re.I),
-    "phone": re.compile(r"\b(phone|mobile|cell|telephone|tel)\b", re.I),
-    "company": re.compile(r"\b(company|business|organi[sz]ation|practice|firm)\b", re.I),
+    "name": re.compile(r"^(your |full |contact )?name$|^(celé |vaše )?jméno( a příjmení)?$", re.I),
+    "phone": re.compile(r"\b(phone|mobile|cell|telephone|tel|telefon|mobil|telefonní číslo)\b", re.I),
+    "company": re.compile(r"\b(company|business|organi[sz]ation|practice|firm|firma|společnost)\b", re.I),
     "message": re.compile(r"\b(message|comments?|details|question|enquiry|inquiry|notes?|description|"
-                          r"how can we help|what can we help|tell us)\b", re.I),
+                          r"how can we help|what can we help|tell us|zpráva|dotaz|poznámka|popis)\b", re.I),
     "form": re.compile(r"^form( name)?$", re.I),
 }
 _SUBJECT_FORM = re.compile(
@@ -112,9 +112,10 @@ def plain_text(body: str) -> str:
     return "\n".join(lines).strip()
 
 
-def read_fields(text: str) -> dict:
+def read_fields(text: str, loose: list[str] | None = None) -> dict:
     """The question and answer pairs in a notification: "Label: value" on one
-    line, or a label ending in a colon with the answer on the next lines."""
+    line, or a label ending in a colon with the answer on the next lines.
+    Lines after the first pair that belong to no label are added to ``loose``."""
     fields: dict[str, str] = {}
     label = ""
     for line in text.splitlines():
@@ -133,6 +134,8 @@ def read_fields(text: str) -> dict:
             label = head
         elif label and len(fields) < MAX_FIELDS:
             fields[label] = _clean((fields.get(label, "") + " " + line), MAX_VALUE)
+        elif loose is not None and fields and any(c.isalnum() for c in line):
+            loose.append(line)
     return fields
 
 
@@ -157,7 +160,8 @@ def parse(*, sender: str, subject: str, body: str, headers: dict | None = None,
     own = {str(a or "").strip().lower() for a in own_addresses if a}
     own.add(sender.strip().lower())
     text = plain_text(body)
-    fields = read_fields(text)
+    loose: list[str] = []
+    fields = read_fields(text, loose)
 
     def usable(address: str) -> bool:
         return bool(address) and address not in own and not _NO_PERSON.match(address) \
@@ -182,8 +186,9 @@ def parse(*, sender: str, subject: str, body: str, headers: dict | None = None,
     if "@" in name:
         name = ""
     message = _field(fields, "message")
-    if not message and not fields:
-        message = text
+    if not message:
+        # Some forms print the message on its own, with no label above it.
+        message = "\n".join(loose) if fields else text
     subject = _clean(subject, 200)
     form_name = _field(fields, "form")
     if not form_name:

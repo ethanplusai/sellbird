@@ -17,6 +17,11 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **A form's message is kept when it has no label.** Some forms print the
+  message on its own under the other answers. Sellbird dropped it, so the lead
+  arrived without what they asked. Czech labels (`Jméno`, `Telefon`, `Firma`,
+  `Zpráva` and similar) are now read too.
+
 - **An Overpass refusal is an error, not an empty market.** Overpass answers
   a ban or a runtime error (a query timeout, say) with a 200 and an `error` or
   `remark` instead of elements, and some mirrors answer with an HTML page. All

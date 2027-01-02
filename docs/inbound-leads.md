@@ -26,7 +26,7 @@ inbound:
     - "forms@example.com"
 ```
 
-The submitter's address is read from the email's Reply-To when the tool sets it, else from a field called Email, else from the first address in the text that is not yours. Their name, phone, company and message are read from the "Question: answer" lines. No model is involved in reading the email.
+The submitter's address is read from the email's Reply-To when the tool sets it, else from a field called Email, else from the first address in the text that is not yours. Their name, phone, company and message are read from the "Question: answer" lines, with labels in English or Czech. A message printed on its own, with no label, is kept as the message. No model is involved in reading the email.
 
 If a known tool's email has nobody's address in it (a receipt, a newsletter), it is not a lead and is ignored. If an email from a sender *you* listed cannot be read, it is kept under Inbound → Leads marked "Read it yourself", so nothing you pointed at Sellbird is dropped silently.
 
