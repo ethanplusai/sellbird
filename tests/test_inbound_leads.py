@@ -100,6 +100,16 @@ def test_an_html_table_reads_as_questions_and_answers():
 
 # ── adding a lead ──
 
+def test_a_czech_form_keeps_the_name_phone_and_unlabelled_message():
+    body = ("Nová poptávka z webu example.com\n----------\nJméno:     Jana Testová\n"
+            "Telefon:   +420 600 000 000\nE-mail:    jana@example.com\nTyp:       Hromosvod\n----------\n"
+            "Dobrý den, potřebuji nový hromosvod.\nKdy můžete přijet?\n\nOdesláno: 2. 1. 2027 20:00\n")
+    found = form_mail.parse(sender="web@example.com", subject="Poptávka", body=body)
+    assert (found["name"], found["phone"], found["email"]) == (
+        "Jana Testová", "+420 600 000 000", "jana@example.com")
+    assert found["message"] == "Dobrý den, potřebuji nový hromosvod.\nKdy můžete přijet?"
+
+
 @pytest.mark.asyncio
 async def test_a_new_lead_is_a_person_with_the_form_source_and_one_event(state):
     result = await leads.add_lead(state, None, email="Dana@Example.com", name="Dana Whitfield",
